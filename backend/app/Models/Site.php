@@ -13,6 +13,8 @@ class Site extends Model {
     protected function casts():array{return ['is_active'=>'boolean'];}
     /** La FOSA. */
     public function healthFacility():BelongsTo{return $this->belongsTo(HealthFacility::class);}
+    /** Le nom de la FOSA et de son site. Exemple : « CSI Nord · Pharmacie principale ». */
+    public function placeLabel():string{return collect([$this->healthFacility?->name,$this->name])->filter()->unique()->join(' · ');}
     /** L’organisation. */
     public function organization():BelongsTo{return $this->belongsTo(Organization::class);}
     /** Le service. */

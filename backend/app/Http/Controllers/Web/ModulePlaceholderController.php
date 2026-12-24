@@ -24,7 +24,6 @@ class ModulePlaceholderController extends Controller
         'inventories' => ['Inventaires', 'stocks', 'inventories.view'],
         'orders' => ['Commandes', 'list', 'orders.view'],
         'reports' => ['Rapports', 'reports', 'reports.view'],
-        'synchronization' => ['Synchronisation', 'sync', 'synchronization.view'],
         'settings' => ['Paramètres organisation', 'settings', 'settings.view'],
         'project-settings' => ['Paramètres du projet', 'settings', 'project_settings.view'],
         'site-settings' => ['Paramètres du site', 'settings', 'site_settings.view'],

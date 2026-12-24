@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Services\StockWatchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -25,6 +26,15 @@ class NotificationController extends Controller
             ]),
             'next_page' => $items->hasMorePages() ? $items->currentPage() + 1 : null,
             'unread_count' => $request->user()->unreadNotifications()->count(),
+        ]);
+    }
+
+    /** Du nouveau ? Rend le nombre de messages à lire et le numéro du stock. */
+    public function news(Request $request, StockWatchService $stock): JsonResponse
+    {
+        return response()->json([
+            'unread_count' => $request->user()->unreadNotifications()->count(),
+            'stock_version' => $stock->version($request->user()),
         ]);
     }
 

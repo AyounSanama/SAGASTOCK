@@ -27,7 +27,7 @@
             @endforeach
             <option value="new" data-new-batch @selected(old('batch_id') === 'new')>＋ Nouveau lot</option>
         </select>
-        <small class="hint">Lots classés par date d'expiration (FEFO).</small>
+        <small class="hint">Lots classés par date d'expiration : le premier de la liste sort d'abord.</small>
     </div>
     <div data-new-batch-field hidden>
         <label for="{{ $prefix }}-batch-number">Numéro du nouveau lot *</label>

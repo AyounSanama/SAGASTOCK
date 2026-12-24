@@ -78,6 +78,8 @@ class QuarantineCard extends StatelessWidget {
         ? 'Quarantaine'
         : 'Destruction';
     return Card(
+      // Un peu d'air entre deux cartes.
+      margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(

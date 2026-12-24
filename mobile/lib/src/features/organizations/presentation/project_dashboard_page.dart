@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../notifications/presentation/notification_bell.dart';
 import '../../../core/access/session_scope.dart';
 import '../../../core/connectivity/connectivity_service.dart';
+import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_banner_bar.dart';
@@ -27,7 +28,8 @@ class ProjectDashboardPage extends StatefulWidget {
 }
 
 /// Ce que « ProjectDashboardPage » retient pendant qu'on s'en sert.
-class _ProjectDashboardPageState extends State<ProjectDashboardPage> {
+class _ProjectDashboardPageState extends State<ProjectDashboardPage>
+    with RefreshAfterSync {
   late final ConnectivityService _connectivity =
       widget.connectivity ?? ConnectivityService();
   Map<String, dynamic> _data = const {};
@@ -37,6 +39,7 @@ class _ProjectDashboardPageState extends State<ProjectDashboardPage> {
   @override
   void initState() {
     super.initState();
+    refreshWhenStockMoves(_load);
     _load();
   }
 
@@ -253,7 +256,11 @@ class _ProjectDashboardPageState extends State<ProjectDashboardPage> {
                                     Text(
                                       facility['sync_status'] == 'none'
                                           ? '${facility['care_levels'] ?? facility['code']}'
-                                          : '${facility['care_levels'] ?? facility['code']} · ${dashboardAgo(facility['last_contact_days'])}',
+                                          : dashboardContact(
+                                              facility['care_levels'] ??
+                                                  facility['code'],
+                                              facility['last_contact_days'],
+                                            ),
                                       style: TextStyle(
                                         color: AppColors.textMuted,
                                         fontSize: 13,
@@ -301,11 +308,6 @@ class _ProjectDashboardPageState extends State<ProjectDashboardPage> {
                         _months(project['safety_stock_months']),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Ruptures et péremptions : disponibles avec les analyses de base.',
-                    style: TextStyle(color: AppColors.textMuted),
                   ),
                 ],
         ),

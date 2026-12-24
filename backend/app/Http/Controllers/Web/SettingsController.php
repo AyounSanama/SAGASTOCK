@@ -4,7 +4,12 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Services\AppSettingsService;
+use App\Models\Mission;
+use App\Models\Project;
+use App\Models\Site;
+use App\Models\User;
 use App\Services\AuditService;
+use App\Services\DelegatedRightsService;
 use App\Services\GovernanceService;
 use App\Services\TwoFactorService;
 use Illuminate\Http\RedirectResponse;
@@ -21,6 +26,7 @@ class SettingsController extends Controller
         private TwoFactorService $twoFactor,
         private AuditService $audit,
         private GovernanceService $governance,
+        private DelegatedRightsService $rights,
     ) {}
 
     /** Montre les paramètres du compte. */
@@ -113,6 +119,68 @@ class SettingsController extends Controller
         return redirect()->to(route('settings.show').'#application')->with('status', 'Paramètres de l’application enregistrés.');
     }
 
+    /** Lot D2 : Sago active ou désactive un droit d'une Coordination. */
+    public function coordinationRight(Request $request, Mission $mission, string $key): RedirectResponse
+    {
+        return $this->pressRight($request, 'mission', $mission->id, $key);
+    }
+
+    /** Lot D3 : la Coordination active ou désactive un droit des Admin Projet d'un de ses projets. */
+    public function projectRight(Request $request, Project $project, string $key): RedirectResponse
+    {
+        return $this->pressRight($request, 'project', $project->id, $key);
+    }
+
+    /** Lot D4 : l'Admin Projet active ou désactive un droit d'une de ses FOSA. */
+    public function siteRight(Request $request, Site $site, string $key): RedirectResponse
+    {
+        return $this->pressRight($request, 'site', $site->id, $key);
+    }
+
+    /** Lot D5 : l'Admin FOSA active ou désactive un droit d'un de ses Agents. */
+    public function agentRight(Request $request, User $user, string $key): RedirectResponse
+    {
+        return $this->pressRight($request, 'user', (string) $user->id, $key);
+    }
+
+    /** Touche le bouton, puis revient au même endroit. Le service vérifie tout et note au journal. */
+    private function pressRight(Request $request, string $scopeType, string $scopeId, string $key): RedirectResponse
+    {
+        $enabled = $request->validate(['enabled' => ['required', 'boolean']])['enabled'];
+        $this->rights->set($request, $scopeType, $scopeId, $key, (bool) $enabled);
+
+        return redirect()->to(route('settings.show', ['droits_pour' => $scopeId]).'#droits')
+            ->with('rights_status', $enabled ? 'Droit activé.' : 'Droit désactivé.');
+    }
+
+    /** Les adresses du site où chaque type de bouton est touché. */
+    private const RIGHTS_ROUTES = [
+        'mission' => 'sago.coordinations.right',
+        'project' => 'coordination.projects.right',
+        'site' => 'settings.sites.right',
+        'user' => 'settings.agents.right',
+    ];
+
+    /** Les boutons de droits à montrer, pour l'endroit choisi. La liste des endroits vient du service, comme pour le téléphone. */
+    private function rightsPanel(Request $request): ?array
+    {
+        $panel = $this->rights->panel($request->user());
+        if ($panel === null) {
+            return null;
+        }
+        $places = $panel['places'];
+        // Un seul endroit : inutile de le faire choisir.
+        $asked = (string) $request->query('droits_pour');
+        $selected = $places->has($asked) ? $asked : ($places->count() === 1 ? (string) $places->keys()->first() : null);
+
+        return [
+            ...$panel,
+            'route' => self::RIGHTS_ROUTES[$panel['type']],
+            'selected' => $selected,
+            'buttons' => $selected ? $this->rights->buttons($panel['type'], $selected) : [],
+        ];
+    }
+
     /** Revenir au bon endroit de la page. */
     private function backToSecurity(): RedirectResponse
     {
@@ -135,6 +203,7 @@ class SettingsController extends Controller
             'qrCode' => $pending ? $this->twoFactor->qrCode($user) : null,
             'recoveryCodes' => $recoveryCodes,
             'application' => $this->settings->all(),
+            'rights' => $this->rightsPanel($request),
             'isSago' => $this->governance->roleCode($user) === GovernanceService::SAGO_ADMIN,
         ]);
     }

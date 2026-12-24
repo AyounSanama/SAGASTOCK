@@ -57,7 +57,7 @@
 <body>
     <div class="card">
         <h1>Accès refusé</h1>
-        <p>{{ $message ?? 'Vous n’êtes pas autorisé à accéder à cette page.' }}</p>
+        <p>{{ $message ?? (isset($exception) && in_array($exception->getMessage(), [\App\Services\DelegatedRightsService::CUT_MESSAGE, \App\Services\DelegatedRightsService::SITE_CUT_MESSAGE], true) ? $exception->getMessage() : 'Vous n’êtes pas autorisé à accéder à cette page.') }}</p>
         <a href="{{ route('dashboard') }}">Retour au tableau de bord</a>
     </div>
 </body>

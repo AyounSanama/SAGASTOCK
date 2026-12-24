@@ -75,7 +75,8 @@ class UserPolicy
         if ($this->governance->roleCode($actor) !== GovernanceService::COORDINATION_ADMIN) {
             return Response::deny();
         }
-        if ($actor->read_only || $actor->is($target)) {
+        // Le droit « Gérer les comptes » peut être coupé par Sago (lot D2).
+        if ($actor->read_only || $actor->is($target) || ! $actor->hasPermission('users.manage')) {
             return Response::deny('Vous ne pouvez pas gérer ce compte.');
         }
 

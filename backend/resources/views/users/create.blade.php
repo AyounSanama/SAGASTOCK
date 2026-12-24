@@ -18,10 +18,10 @@
         @media(max-width:700px){.grid{grid-template-columns:1fr}.intro,.actions{flex-direction:column}.actions .button,.actions button{width:100%;text-align:center}}
     </style>
 </head>
+@section('page-title', 'Créer un utilisateur')
 <body class="pc-app ">
 @include('components.app-sidebar')
-<header><img class="brand-logo" src="{{ asset('images/pharmacare-logo.png') }}" alt="Logo PharmaCare"><a href="{{ route('users.index') }}">← Retour</a><strong>PharmaCare · Administration</strong></header>
-<main><section class="card">
+<main><x-back-link :href="route('users.index')">Comptes utilisateurs</x-back-link><section class="card">
 <div class="intro"><div><h1>Création d’un utilisateur</h1><div class="muted">Créez un compte personnel et attribuez-lui le niveau d’accès approprié.</div></div></div>
 <button type="button" class="secondary" data-sheet-open="administrative-form">Ouvrir le formulaire</button>
 <x-form-sheet id="administrative-form" title="Créer un utilisateur" :auto-open="true"><form method="post" action="{{ route('users.store') }}" data-single-submit novalidate>@csrf

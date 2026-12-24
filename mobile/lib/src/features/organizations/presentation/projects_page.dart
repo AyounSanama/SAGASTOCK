@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_button.dart';
@@ -168,15 +169,19 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 ),
               )
             else if (_projects.isEmpty)
-              const Card(
+              Card(
                 child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('Aucun projet enregistré.'),
+                  padding: const EdgeInsets.all(20),
+                  child: Text(
+                    NeverLoaded.text('projects', 'Aucun projet enregistré.'),
+                  ),
                 ),
               )
             else
               for (final project in _projects)
                 Card(
+                  // Un peu d'air entre deux cartes.
+                  margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
                     leading: const Icon(Icons.work_outline),
                     title: Text(project['name'] as String),

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AuditLog;
+use App\Models\DelegatedRight;
 use App\Models\HealthFacility;
 use App\Models\Mission;
 use App\Models\Project;
@@ -35,6 +36,8 @@ class CoordinationService
         'user.unlocked' => 'a débloqué le compte',
         'project.created' => 'a créé le projet',
         'project.updated' => 'a modifié le projet',
+        'delegated_right.enabled' => 'a activé le droit',
+        'delegated_right.disabled' => 'a désactivé le droit',
     ];
 
     public function __construct(
@@ -346,12 +349,16 @@ class CoordinationService
         $projectIds = Project::whereIn('mission_id', $this->scopes->coordinationMissionIds($actor))->pluck('id')->map(fn ($id) => (string) $id);
         $userIds = $this->manageableAccounts($actor)->pluck('id')->map(fn ($id) => (string) $id);
 
+        // Les boutons de droits touchés pour ses projets (lot D3).
+        $rightIds = DelegatedRight::where('scope_type', 'project')->whereIn('scope_id', $projectIds)->pluck('id')->map(fn ($id) => (string) $id);
+
         return AuditLog::query()->with('user:id,name')->withoutHealthData()
             ->whereIn('event', array_keys(self::JOURNAL_EVENTS))
             ->where(fn (Builder $query) => $query
                 ->where(fn ($q) => $q->where('auditable_type', HealthFacility::class)->whereIn('auditable_id', $facilityIds))
                 ->orWhere(fn ($q) => $q->where('auditable_type', Project::class)->whereIn('auditable_id', $projectIds))
-                ->orWhere(fn ($q) => $q->where('auditable_type', User::class)->whereIn('auditable_id', $userIds)))
+                ->orWhere(fn ($q) => $q->where('auditable_type', User::class)->whereIn('auditable_id', $userIds))
+                ->orWhere(fn ($q) => $q->where('auditable_type', DelegatedRight::class)->whereIn('auditable_id', $rightIds)))
             ->when($days, fn ($query) => $query->where('created_at', '>=', now()->subDays($days)))
             ->latest()->limit($limit)->get()
             ->map(function (AuditLog $log) use ($actor) {
@@ -359,6 +366,7 @@ class CoordinationService
                     HealthFacility::class => HealthFacility::withTrashed()->find($log->auditable_id)?->name,
                     Project::class => Project::withTrashed()->find($log->auditable_id)?->code,
                     User::class => User::withTrashed()->find($log->auditable_id)?->username,
+                    DelegatedRight::class => '« '.($log->new_values['droit'] ?? '').' » pour '.($log->new_values['pour'] ?? ''),
                     default => null,
                 };
 

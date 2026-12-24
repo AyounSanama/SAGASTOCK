@@ -131,6 +131,13 @@ String dashboardAgo(Object? days) => switch (days) {
   _ => 'il y a $days j',
 };
 
+/// La petite ligne d'une FOSA : ce qu'elle est, puis son dernier contact.
+/// Jamais synchronisée : l'étiquette à droite le dit déjà.
+String dashboardContact(Object? about, Object? days) => [
+  if ('${about ?? ''}'.isNotEmpty) '$about',
+  if (days != null) dashboardAgo(days),
+].join(' · ');
+
 /// Écrit la date et l'heure, par exemple 22/12 08:15.
 String dashboardStamp(Object? value) {
   final date = DateTime.tryParse('${value ?? ''}')?.toLocal();

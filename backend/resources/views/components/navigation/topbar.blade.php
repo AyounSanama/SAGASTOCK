@@ -6,7 +6,7 @@
 <header class="app-shell-topbar">
     <button class="sidebar-toggle material-symbols-outlined secondary" type="button" aria-label="Ouvrir ou fermer le menu" aria-expanded="true" aria-controls="pharmacare-sidebar">menu</button>
     <div class="topbar-heading">
-        <strong class="topbar-context">@yield('page-title', 'PharmaCare')</strong>
+        {{-- Le lieu seulement : le nom de la page est déjà le grand titre. --}}
         @if($trail)<nav class="topbar-breadcrumb" aria-label="{{ __('Périmètre') }}">@foreach($trail as $crumb)<span>{{ $crumb }}</span>@endforeach</nav>@endif
     </div>
     <span class="topbar-spacer"></span>

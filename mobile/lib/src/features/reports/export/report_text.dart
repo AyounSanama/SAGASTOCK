@@ -95,14 +95,6 @@ String reportDate(String value) {
   return match == null ? value : '${match[3]}/${match[2]}/${match[1]}';
 }
 
-/// Le texte d'un chiffre clé, avec son unité (« 340 unités », « 12 500 FCFA »).
-String reportSummaryText(Map<String, dynamic> item) {
-  final unit = item['unit'];
-  if (unit == 'money') return reportCellText(item['value'], 'money');
-  final text = reportCellText(item['value'], 'number');
-  return unit == null || '$unit'.isEmpty ? text : '$text $unit';
-}
-
 /// La date et l'heure où le serveur a fait le rapport, à l'heure du téléphone.
 DateTime? reportGeneratedAt(Map<String, dynamic> report) =>
     DateTime.tryParse('${report['generated_at'] ?? ''}')?.toLocal();
@@ -142,19 +134,6 @@ Map<String, dynamic>? reportTotals(Map<String, dynamic> section) {
   final totals = section['totals'];
   if (totals is Map && totals.isNotEmpty) return totals.cast<String, dynamic>();
   return null;
-}
-
-/// « Mensuel · Décembre 2026 » : le type de période et la période.
-String reportPeriodLine(Map<String, dynamic> report) {
-  final period = reportMap(report['period']);
-  return '${period['kind_label'] ?? ''} · ${period['label'] ?? ''}';
-}
-
-/// « ONG Essai · CS Ndogbong · édité par Awa » : qui et où.
-String reportScopeLine(Map<String, dynamic> report) {
-  final scope = reportMap(report['scope']);
-  return '${scope['organization'] ?? ''} · ${scope['label'] ?? ''} · '
-      'édité par ${report['generated_by'] ?? ''}';
 }
 
 /// Le nom du fichier, comme sur le site :
@@ -234,7 +213,7 @@ List<({String id, String name})> reportSites(Map<String, dynamic> report) => [
     (id: '${site['id']}', name: '${site['name']}'),
 ];
 
-/// La petite liste en haut à droite : Organisation, Structure, Période,
+/// La petite liste en haut à droite : Organisation, Structure, Type,
 /// Édité par, Édité le.
 List<(String, String)> reportMeta(Map<String, dynamic> report) {
   final scope = reportMap(report['scope']);
@@ -242,7 +221,7 @@ List<(String, String)> reportMeta(Map<String, dynamic> report) {
   return [
     ('Organisation', '${scope['organization'] ?? ''}'),
     ('Structure', '${scope['label'] ?? ''}'),
-    ('Période', '${period['kind_label'] ?? ''}'),
+    ('Type', '${period['kind_label'] ?? ''}'),
     ('Édité par', '${report['generated_by'] ?? ''}'),
     // Sans Internet, la date dit aussi l'heure des chiffres gardés : une
     // seule date dans la fiche, pas une deuxième ligne « Données du … ».
@@ -256,7 +235,5 @@ List<(String, String)> reportMeta(Map<String, dynamic> report) {
   ];
 }
 
-/// Le texte du bas de chaque page : « PharmaCare · titre · période ».
-String reportFooterText(Map<String, dynamic> report) =>
-    'PharmaCare · ${report['title'] ?? ''} · '
-    '${reportMap(report['period'])['label'] ?? ''}';
+/// Le texte du bas de chaque page. Le titre et la période sont déjà en haut.
+const reportFooterText = 'PharmaCare';

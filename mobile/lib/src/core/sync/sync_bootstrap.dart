@@ -9,6 +9,8 @@ import '../access/application_access.dart';
 import '../access/session_scope.dart';
 import '../data/local_first_repository.dart';
 import '../../features/reports/data/periodic_report_service.dart';
+import 'offline_form_data.dart';
+import 'stock_watch.dart';
 import 'sync_service.dart';
 import 'legacy_outbox_migrator.dart';
 
@@ -37,7 +39,15 @@ abstract final class SyncBootstrap {
     _service = SyncService(
       database: _database!,
       ownerUserId: ownerUserId,
-      afterSync: () => prefetchReports(storage),
+      afterSync: () async {
+        // Le stock a bougé : les écrans ouverts se rechargent, et les listes
+        // gardées pour travailler sans Internet sont reprises tout de suite.
+        if (await StockWatch.moved(ownerUserId, storage: storage)) {
+          OfflineFormData.renew();
+          StockWatch.tell();
+        }
+        await prefetch(storage);
+      },
     );
     await _service!.start();
     await primeProjectContext(
@@ -84,6 +94,19 @@ abstract final class SyncBootstrap {
     }
   }
 
+  /// Après une synchronisation réussie : garde d'abord les listes des
+  /// formulaires (pour travailler), puis les rapports (pour lire).
+  static Future<void> prefetch(FlutterSecureStorage storage) async {
+    final cached = await storage.read(key: 'cached_user');
+    if (cached == null || _database == null) return;
+    await OfflineFormData.prefetch(
+      (jsonDecode(cached) as Map).cast<String, dynamic>(),
+      storage: storage,
+      database: _database,
+    );
+    await prefetchReports(storage);
+  }
+
   /// Après une synchronisation réussie : garde les rapports du jour, de la semaine,
   /// du mois et de l'année en cours, pour les ouvrir sans Internet.
   static Future<void> prefetchReports(FlutterSecureStorage storage) async {
@@ -100,8 +123,9 @@ abstract final class SyncBootstrap {
   static String? get ownerUserId => _service?.ownerUserId;
 
   /// Envoie tout de suite ce qui attend.
-  static Future<SyncReport> syncNow() async =>
-      await _service?.syncNow() ?? const SyncReport.empty();
+  /// [force] : la personne a touché le bouton, on n'attend pas l'heure prévue.
+  static Future<SyncReport> syncNow({bool force = false}) async =>
+      await _service?.syncNow(force: force) ?? const SyncReport.empty();
 
   /// Arrête.
   static Future<void> stop() async {

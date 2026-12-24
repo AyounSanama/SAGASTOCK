@@ -176,6 +176,40 @@ void main() {
       await _close(tester, database);
     });
 
+    testWidgets('abandonner un envoi refusé prévient le serveur', (
+      tester,
+    ) async {
+      await tester.runAsync(
+        () => queue('c', status: 'failed', error: refusedCode),
+      );
+      final told = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PendingChangesPage(
+            database: database,
+            ownerUserId: 'moi',
+            tellServer: (operation) async => told.add(operation.idempotencyKey),
+          ),
+        ),
+      );
+      await _wait(tester);
+
+      // « Garder » : rien ne change, le serveur n'est pas prévenu.
+      await tester.tap(find.text('Abandonner'));
+      await _wait(tester);
+      await tester.tap(find.text('Garder'));
+      await _wait(tester);
+      expect(told, isEmpty);
+
+      await tester.tap(find.text('Abandonner'));
+      await _wait(tester);
+      await tester.tap(find.text('Abandonner').last);
+      await _wait(tester);
+      expect(told, hasLength(1));
+      expect(await tester.runAsync(() => database.operationById('c')), isNull);
+      await _close(tester, database);
+    });
+
     test('jamais de case « mot de passe » à corriger', () async {
       await queue(
         'd',

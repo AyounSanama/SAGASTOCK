@@ -6,7 +6,7 @@
     @foreach($blocked as $account)
         <li><span class="material-symbols-outlined is-danger" aria-hidden="true">lock</span>
             <div><strong>{{ $account->name }}</strong><small>{{ $account->roles->first()?->name ?? 'Sans rôle' }} · {{ $account->email }}</small>@if($account->locked_until?->isFuture())<small><span>Bloqué jusqu’à</span> {{ $account->locked_until->local()->format('H:i') }}</small>@endif @unless($account->is_active)<small>Désactivé</small>@endunless</div>
-            <x-app-action-menu>@include('accounts.actions')</x-app-action-menu></li>
+            @can('setActive', $account)<x-app-action-menu>@include('accounts.actions')</x-app-action-menu>@endcan</li>
     @endforeach
 </ul>
 @endif

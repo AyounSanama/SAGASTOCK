@@ -15,7 +15,8 @@ return [
     'navigation' => [
         // « reports » : rapports ouverts à l'Admin Projet et à la Coordination,
         // chacun pour ses FOSA seulement (décision du porteur, 23/12/2026).
-        'coordination_admin' => ['dashboard', 'missions', 'projects', 'standard-lists', 'reports', 'profile'],
+        // « inventories » : elle peut aussi valider les inventaires (porteur, 24/12/2026).
+        'coordination_admin' => ['dashboard', 'missions', 'projects', 'standard-lists', 'inventories', 'reports', 'profile'],
         // « inventories » : l'Admin Projet valide les inventaires de ses FOSA
         // (décision du porteur, 22/12/2026, document 04 « Validation projet »).
         'project_admin' => ['dashboard', 'projects', 'facilities', 'users', 'standard-lists', 'inventories', 'reports', 'profile'],
@@ -26,7 +27,7 @@ return [
         'project_admin' => ['dashboard', 'projects', 'standard-lists', 'inventories', 'reports', 'profile'],
     ],
     'web_paths' => [
-        'coordination_admin' => ['dashboard', 'missions', 'coordination', 'projects', 'funding', 'standard-lists', 'reports', 'suggestions', 'profile'],
+        'coordination_admin' => ['dashboard', 'missions', 'coordination', 'projects', 'funding', 'standard-lists', 'inventories', 'reports', 'suggestions', 'profile'],
         'project_admin' => ['dashboard', 'projects', 'health-facilities', 'users', 'standard-lists', 'inventories', 'reports', 'suggestions', 'profile'],
     ],
     // Adresses Web plus longues, permises en plus de la liste « web_paths ».
@@ -34,6 +35,8 @@ return [
         'coordination_admin' => [
             // Créer, modifier et archiver les bailleurs et les programmes.
             '#^organizations/[^/]+/(?:donors|programs)(?:/|$)#',
+            // Lire, valider ou refuser les inventaires de ses FOSA (porteur, 24/12/2026).
+            '#^organizations/[^/]+/inventories(?:/[^/]+/(?:validate|export))?$#',
         ],
         'project_admin' => [
             // Déclarer et modifier les FOSA de son projet.
@@ -58,6 +61,8 @@ return [
             '#^api/v1/organizations/[^/]+/(?:donors|programs)(?:/|$)#',
             '#^api/v1/organizations/[^/]+/projects/[^/]+/(?:funding|donors|programs)(?:/|$)#',
             '#^api/v1/organizations/[^/]+/catalog/(?:lists|references|products)(?:/|$)#',
+            // Lire, valider ou refuser les inventaires de ses FOSA (porteur, 24/12/2026).
+            '#^api/v1/organizations/[^/]+/inventories(?:/[^/]+/(?:validate|export))?/?$#',
             // Lire et télécharger les rapports de ses FOSA (décision du porteur, 23/12/2026).
             '#^api/v1/organizations/[^/]+/reports(?:/export)?/?$#',
         ],

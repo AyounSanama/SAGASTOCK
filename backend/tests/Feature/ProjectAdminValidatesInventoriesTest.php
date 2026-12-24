@@ -109,13 +109,31 @@ class ProjectAdminValidatesInventoriesTest extends TestCase
         [$inventoryId, $batch] = $this->submittedInventory($site, 'INV-R');
         $admin = $this->user('project_admin', 'project', $project->id);
 
-        $this->actingAs($admin)->get('/inventories')->assertOk()->assertSee('INV-R')->assertSee('Valider et rapprocher')->assertSee('Rejeter')->assertDontSee('+ Nouvel inventaire');
+        $this->actingAs($admin)->get('/inventories')->assertOk()->assertSee('INV-R')->assertSee('Valider et rapprocher')->assertDontSee('+ Nouvel inventaire')
+            // Un seul bouton « Refuser » ; le motif se tape dans la fenêtre du milieu.
+            ->assertSee('data-sheet-open="inventory-refuse"', false)->assertSee('id="inventory-refuse"', false)
+            ->assertSee('Motif du refus')->assertDontSee('placeholder="Motif du rejet"', false);
+        // Sans motif, le serveur refuse.
+        $this->actingAs($admin)->from('/inventories')
+            ->post("/organizations/{$this->organization->id}/inventories/$inventoryId/validate", ['decision' => 'reject'])
+            ->assertSessionHasErrors('rejection_reason');
         $this->actingAs($admin)->from('/inventories')
             ->post("/organizations/{$this->organization->id}/inventories/$inventoryId/validate", ['decision' => 'reject', 'rejection_reason' => 'Recompter le lot, écart trop grand'])
             ->assertRedirect('/inventories');
         $this->assertDatabaseHas('inventories', ['id' => $inventoryId, 'status' => 'rejected']);
         // Refusé : le stock ne bouge pas.
         $this->assertEquals(10, (float) StockBalance::where('batch_id', $batch->id)->value('theoretical_quantity'));
+    }
+
+    /** Lot V2 : on ne montre pas les cases de comptage à qui ne peut pas compter. */
+    public function test_the_counting_form_is_hidden_without_the_right(): void
+    {
+        [$project, $site] = $this->projectWithSite('VIH');
+        [$inventoryId] = $this->submittedInventory($site, 'INV-V');
+        \App\Models\Inventory::whereKey($inventoryId)->update(['status' => 'counting']);
+
+        $this->actingAs($this->user('project_admin', 'project', $project->id))->get('/inventories')
+            ->assertOk()->assertSee('INV-V')->assertDontSee('Soumettre le comptage')->assertDontSee('lines[0][physical_quantity]', false);
     }
 
     /** Porteur (24/12/2026) : la FOSA n'annule pas un écart que l'Admin Projet a validé. */
@@ -135,6 +153,55 @@ class ProjectAdminValidatesInventoriesTest extends TestCase
         $this->actingAs($siteAdmin)->get(route('organizations.stocks.index', $this->organization))->assertOk()->assertSee('Deux unités abîmées')->assertDontSee($url);
         $this->post($url, ['reason' => 'Erreur de saisie'])->assertSessionHasErrors('movement');
         $this->assertEquals(8, (float) StockBalance::where('batch_id', $batch->id)->value('theoretical_quantity'));
+    }
+
+    /** Porteur (24/12/2026) : la Coordination peut aussi valider, même si l'Admin Projet n'a plus le droit. */
+    public function test_the_coordination_validates_but_does_not_count(): void
+    {
+        [, $site] = $this->projectWithSite('VIH');
+        [$first, $batch] = $this->submittedInventory($site, 'INV-1');
+        $coordination = $this->user('coordination_admin', 'mission', $this->mission->id);
+        $web = "/organizations/{$this->organization->id}/inventories";
+        $api = "/api/v1$web";
+        $new = ['site_id' => $site->id, 'reference' => 'INV-X', 'inventory_type' => 'monthly', 'period_date' => today()->toDateString()];
+
+        // Le téléphone : elle voit et valide. Elle ne crée pas, ne démarre pas, ne compte pas, ne soumet pas.
+        Sanctum::actingAs($coordination);
+        $this->getJson($api)->assertOk()->assertJsonPath('data.0.id', $first);
+        $this->postJson($api, $new)->assertForbidden();
+        $this->postJson("$api/$first/start")->assertForbidden();
+        $this->putJson("$api/$first/count", [])->assertForbidden();
+        $this->postJson("$api/$first/submit")->assertForbidden();
+        $this->postJson("$api/$first/validate", ['decision' => 'approve'])->assertOk()->assertJsonPath('inventory.status', 'validated');
+        $this->assertEquals(8, (float) StockBalance::where('batch_id', $batch->id)->value('theoretical_quantity'));
+
+        // Le site : elle refuse avec un motif, et ne crée rien.
+        [, $otherSite] = $this->projectWithSite('PALU');
+        [$second] = $this->submittedInventory($otherSite, 'INV-2');
+        $this->actingAs($coordination, 'web')->get('/inventories')->assertOk()->assertSee('INV-2')->assertSee('Valider et rapprocher')->assertDontSee('+ Nouvel inventaire');
+        $this->post($web, $new)->assertForbidden();
+        $this->post("$web/$second/validate", ['decision' => 'reject', 'rejection_reason' => 'Recompter le lot'])->assertRedirect();
+        $this->assertDatabaseHas('inventories', ['id' => $second, 'status' => 'rejected', 'validated_by' => $coordination->id]);
+        $this->get("$web/$first/export")->assertOk();
+    }
+
+    /** Une Coordination en lecture seule regarde ; une autre Coordination ne voit rien. */
+    public function test_a_read_only_or_foreign_coordination_cannot_validate(): void
+    {
+        [, $site] = $this->projectWithSite('VIH');
+        [$id] = $this->submittedInventory($site, 'INV-L');
+        $other = Mission::create(['organization_id' => $this->organization->id, 'country_id' => Country::where('iso2', 'TD')->firstOrFail()->id, 'code' => 'NDJ', 'name' => 'Coordination Tchad', 'is_active' => true]);
+        $url = "/organizations/{$this->organization->id}/inventories/$id/validate";
+
+        $reader = $this->user('coordination_admin', 'mission', $this->mission->id);
+        $reader->update(['read_only' => true]);
+        $this->actingAs($reader->fresh(), 'web')->get('/inventories')->assertOk()->assertSee('INV-L')->assertDontSee('Valider et rapprocher');
+        $this->post($url, ['decision' => 'approve'])->assertForbidden();
+
+        $foreign = $this->user('coordination_admin', 'mission', $other->id);
+        $this->actingAs($foreign, 'web')->get('/inventories')->assertDontSee('INV-L');
+        $this->post($url, ['decision' => 'approve'])->assertNotFound();
+        $this->assertDatabaseHas('inventories', ['id' => $id, 'status' => 'submitted']);
     }
 
     public function test_the_project_admin_cannot_validate_another_project(): void

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/security/account_fields.dart';
 import '../../../core/config/app_config.dart';
@@ -343,18 +344,28 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
   );
 
   /// Ce qu'on montre quand il n'y a rien.
-  Widget empty(String text, IconData icon) => ListView(
+  Widget empty(String text, String collection, IconData icon) => ListView(
     children: [
       const SizedBox(height: 80),
       Icon(icon, size: 52, color: AppTheme.muted),
       const SizedBox(height: 12),
-      Center(child: Text(text)),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Text(
+          NeverLoaded.text(collection, text),
+          textAlign: TextAlign.center,
+        ),
+      ),
     ],
   );
 
   /// La liste des patients.
   Widget listPatients() => patients.isEmpty
-      ? empty('Aucun patient', Icons.people_outline)
+      ? empty(
+          'Aucun patient',
+          'offline_patients_$organizationId',
+          Icons.people_outline,
+        )
       : RefreshIndicator(
           onRefresh: _load,
           child: ListView.builder(
@@ -363,6 +374,8 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
             itemBuilder: (_, i) {
               final p = patients[i];
               return Card(
+                // Un peu d'air entre deux cartes.
+                margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
                   leading: CircleAvatar(
                     backgroundColor: AppTheme.orangeSoft,
@@ -385,7 +398,11 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
 
   /// La liste des ordonnances.
   Widget listPrescriptions() => prescriptions.isEmpty
-      ? empty('Aucune ordonnance', Icons.description_outlined)
+      ? empty(
+          'Aucune ordonnance',
+          'offline_prescriptions_$organizationId',
+          Icons.description_outlined,
+        )
       : RefreshIndicator(
           onRefresh: _load,
           child: ListView.builder(
@@ -394,6 +411,8 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
             itemBuilder: (_, i) {
               final p = prescriptions[i], draft = p['status'] == 'draft';
               return Card(
+                // Un peu d'air entre deux cartes.
+                margin: const EdgeInsets.only(bottom: 10),
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -438,7 +457,11 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
 
   /// La liste des remises.
   Widget listDispensations() => dispensations.isEmpty
-      ? empty('Aucune dispensation', Icons.local_pharmacy_outlined)
+      ? empty(
+          'Aucune dispensation',
+          'offline_dispensations_$organizationId',
+          Icons.local_pharmacy_outlined,
+        )
       : RefreshIndicator(
           onRefresh: _load,
           child: ListView.builder(
@@ -446,14 +469,14 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
             itemCount: dispensations.length,
             itemBuilder: (_, i) {
               final d = dispensations[i];
+              final (state, color, surface) = dispensationState(d['status']);
               return Card(
+                // Un peu d'air entre deux cartes.
+                margin: const EdgeInsets.only(bottom: 10),
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: AppColors.successSurface,
-                    child: Icon(
-                      Icons.medication_outlined,
-                      color: AppTheme.green,
-                    ),
+                    backgroundColor: surface,
+                    child: Icon(Icons.medication_outlined, color: color),
                   ),
                   title: Text(
                     '${d['reference']}',
@@ -462,9 +485,10 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                   subtitle: Text(
                     '${d['patient']?['last_name'] ?? ''} · ${(d['items'] as List? ?? []).length} lot(s)',
                   ),
-                  trailing: Icon(
-                    Icons.verified_outlined,
-                    color: AppTheme.green,
+                  // Une couleur et un mot par état, au lieu d'une coche partout.
+                  trailing: Text(
+                    state,
+                    style: TextStyle(color: color, fontWeight: FontWeight.w700),
                   ),
                 ),
               );
@@ -472,6 +496,19 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
           ),
         );
 }
+
+/// L'état d'une remise : son nom, sa couleur et son fond.
+(String, Color, Color) dispensationState(Object? status) => switch ('$status') {
+  'partial' => ('Partielle', AppColors.infoText, AppColors.infoSurface),
+  'stockout' => ('Rupture', AppColors.dangerText, AppColors.dangerSurface),
+  'returned' => ('Retournée', AppColors.textMuted, AppColors.disabledSurface),
+  'partially_returned' => (
+    'Retour partiel',
+    AppColors.textMuted,
+    AppColors.disabledSurface,
+  ),
+  _ => ('Délivrée', AppColors.successText, AppColors.successSurface),
+};
 
 /// Remettre des médicaments, étape par étape.
 class NewDispensationFlowPage extends StatefulWidget {
@@ -985,7 +1022,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
   /// L'étape « Produits ».
   Widget _productsStep() => _stepBody(
     'Produits à dispenser',
-    'Les lots seront attribués automatiquement selon FEFO.',
+    'Les lots sont choisis tout seuls : le plus proche de sa date sort d’abord.',
     [
       AppButton.secondary(
         label: 'Scanner un code-barres',
@@ -1022,6 +1059,8 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
       const SizedBox(height: 16),
       ..._items.asMap().entries.map(
         (entry) => Card(
+          // Un peu d'air entre deux cartes.
+          margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
             title: Text('${entry.value['name']}'),
             subtitle: Text(
@@ -1072,9 +1111,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
               Icon(Icons.verified_user_outlined, color: AppTheme.blue),
               SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  'Les lots sont contrôlés et sortis selon la règle FEFO.',
-                ),
+                child: Text('Le lot le plus proche de sa date sort d’abord.'),
               ),
             ],
           ),

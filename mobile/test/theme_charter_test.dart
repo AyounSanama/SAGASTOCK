@@ -124,6 +124,16 @@ void main() {
             contrast(AppColors.textMuted, AppColors.surface),
             greaterThanOrEqualTo(4.5),
           );
+          // Les titres d'un rapport se lisent aussi en mode sombre.
+          expect(
+            contrast(AppColors.reportHeading, AppColors.surface),
+            greaterThanOrEqualTo(4.5),
+          );
+          // En clair, c'est le bleu du modèle, écrit en gras.
+          expect(
+            contrast(AppColors.reportPanelTitle, AppColors.reportPanel),
+            greaterThanOrEqualTo(dark ? 4.5 : 4),
+          );
           expect(
             contrast(AppColors.sidebarText, AppColors.sidebar),
             greaterThanOrEqualTo(4.5),

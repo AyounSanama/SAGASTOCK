@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
@@ -204,6 +205,8 @@ class _OrdersPageState extends State<OrdersPage> {
                   final status = '${order['status']}',
                       site = order['requesting_site'] as Map?;
                   return Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
                       leading: const CircleAvatar(
                         child: Icon(Icons.shopping_cart_outlined),
@@ -223,9 +226,17 @@ class _OrdersPageState extends State<OrdersPage> {
                   );
                 }),
                 if (orders.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(40),
-                    child: Center(child: Text('Aucune commande enregistrée.')),
+                  Padding(
+                    padding: const EdgeInsets.all(40),
+                    child: Center(
+                      child: Text(
+                        NeverLoaded.text(
+                          'offline_orders_$organizationId',
+                          'Aucune commande enregistrée.',
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -238,7 +249,7 @@ class _OrdersPageState extends State<OrdersPage> {
         'draft': 'Brouillon',
         'submitted': 'En approbation',
         'approved': 'Approuvée',
-        'rejected': 'Rejetée',
+        'rejected': 'Refusée',
         'preparing': 'En préparation',
         'completed': 'Clôturée',
       }[s] ??

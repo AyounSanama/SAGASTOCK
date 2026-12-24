@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -36,11 +37,11 @@ class _InventoriesPageState extends State<InventoriesPage> {
 
   /// Vrai si la personne peut créer et compter un inventaire. L'Utilisateur
   /// du Site regarde seulement (niveau 7 de la feuille de route : à ouvrir).
-  /// L'Admin Projet ne compte pas : il valide (voir « canValidate »).
+  /// L'Admin Projet et la Coordination ne comptent pas : ils valident (voir « canValidate »).
   bool canManage = false;
 
   /// Vrai si la personne valide ou refuse les inventaires soumis
-  /// (l'Admin Projet, décision du porteur du 22/12/2026).
+  /// (l'Admin Projet et la Coordination, porteur, 22 et 24/12/2026).
   bool canValidate = false;
   @override
   void initState() {
@@ -52,10 +53,14 @@ class _InventoriesPageState extends State<InventoriesPage> {
   Future<void> _init() async {
     try {
       final user = await AuthService().cachedUser();
-      final projectAdmin =
-          '${user?['role'] ?? ''}'.toLowerCase() == 'project_admin';
+      // L'Admin Projet et la Coordination valident, ils ne comptent pas.
+      final validatesOnly = const {
+        'project_admin',
+        'coordination_admin',
+      }.contains('${user?['role'] ?? ''}'.toLowerCase());
       canManage =
-          !projectAdmin && ApplicationAccess.allows(user, 'inventories.manage');
+          !validatesOnly &&
+          ApplicationAccess.allows(user, 'inventories.manage');
       canValidate = ApplicationAccess.allows(user, 'inventories.validate');
       organizations = await service.organizations();
       organizationId = organizations.isEmpty
@@ -251,7 +256,18 @@ class _InventoriesPageState extends State<InventoriesPage> {
           child: loading
               ? const Center(child: CircularProgressIndicator())
               : inventories.isEmpty
-              ? const Center(child: Text('Aucun inventaire'))
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      NeverLoaded.text(
+                        'offline_inventories_$organizationId',
+                        'Aucun inventaire',
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView.builder(
@@ -274,6 +290,8 @@ class _InventoriesPageState extends State<InventoriesPage> {
           inv,
         );
     return Card(
+      // Un peu d'air entre deux cartes.
+      margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -340,7 +358,7 @@ class _InventoriesPageState extends State<InventoriesPage> {
                 Row(
                   children: [
                     Expanded(
-                      child: AppButton.secondary(
+                      child: AppButton.archive(
                         label: 'Refuser',
                         icon: Icons.close_rounded,
                         onPressed: () => _refuse(inv),
@@ -729,6 +747,8 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
 
   /// La carte où l'on écrit la quantité.
   Widget _countCard(Map<String, dynamic> line) => Card(
+    // Un peu d'air entre deux cartes.
+    margin: const EdgeInsets.only(bottom: 10),
     child: Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -1109,8 +1129,9 @@ class _RefusalFormState extends State<_RefusalForm> {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: AppButton.validate(
+                child: AppButton.delete(
                   label: 'Refuser',
+                  icon: Icons.close_rounded,
                   onPressed: () {
                     if (_key.currentState!.validate()) {
                       Navigator.pop(context, _reason.text.trim());

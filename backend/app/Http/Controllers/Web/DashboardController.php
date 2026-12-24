@@ -68,9 +68,7 @@ class DashboardController extends Controller
         $organizationIds = $context['organizationIds'];
         $siteIds = $context['siteIds'];
 
-        $activities = $user->hasPermission('audit.view')
-            ? AuditLog::with('user')->withoutHealthData()->latest()->limit(8)->get()
-            : AuditLog::with('user')->where('user_id', $user->id)->latest()->limit(8)->get();
+        $activities = app(\App\Services\AuditTrailService::class)->recentFor($user);
         $recentMovements = $user->hasPermission('stocks.view')
             ? StockMovement::with(['product', 'site'])->whereIn('site_id', $siteIds)->latest('validated_at')->limit(6)->get()
             : collect();

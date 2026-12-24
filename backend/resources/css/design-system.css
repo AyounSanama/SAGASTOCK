@@ -380,7 +380,56 @@ body.pc-app :is(.tabs a.active,.project-admin-tabs a.active,.audit-tabs a[aria-c
    avec les couleurs du mode sombre de la page de connexion. */
 body.pc-app .app-brand { background:var(--pc-color-surface)!important; border-bottom:1px solid var(--pc-color-border)!important; }
 body.pc-app .app-brand img { background:transparent!important; padding:0!important; border-radius:0!important; }
+/* L'image du logo a un fond blanc : en mode sombre, on arrondit ses coins, comme à la connexion. */
+:root[data-theme="dark"] body.pc-app .app-brand img { border-radius:12px!important; }
 body.pc-app .app-brand strong { font-weight:800!important; letter-spacing:-.02em; }
 body.pc-app .app-brand .brand-pharma { color:var(--pc-color-primary-text)!important; }
 body.pc-app .app-brand .brand-care { color:var(--pc-color-success)!important; }
 body.pc-app .app-brand small { color:var(--pc-color-text-muted)!important; }
+
+/* ESPACES COMMUNS (lot V2, 24/12/2026). Rien ne se touche : 20 px entre deux blocs,
+   16 px entre un titre et ce qu'il annonce. Une seule règle pour toutes les pages. */
+body.pc-app .app-page-header { margin-bottom:20px; }
+body.pc-app .app-kpi-grid { margin-bottom:20px; }
+/* Ces pages rangent déjà leurs blocs avec un espace : on ne le compte pas deux fois. */
+body.pc-app :is(.pc-page,.app-page-layout) > :is(.app-page-header,.app-kpi-grid) { margin-bottom:0; }
+body.pc-app .app-filter-bar ~ .app-kpi-grid { margin-top:20px; }
+/* Dans une carte, la barre des filtres n'a pas son propre cadre. */
+body.pc-app .pc-data-card > .app-filter-bar { border:0; background:transparent; }
+/* Le bouton « Rechercher » est sur la même ligne que sa case. */
+body.pc-app .app-filter-bar__fields { align-items:center; }
+body.pc-app .app-filter-bar__fields > .app-button { flex:0 0 auto; width:auto; margin:0; }
+body.pc-app main :is(h2,h3,p,form,.head,.section-head,.actions,.muted) + :is(.table-wrap,.pc-table-scroll) { margin-top:16px; }
+body.pc-app main :is(.table-wrap,.pc-table-scroll) + :is(p,form,.actions,h2,h3) { margin-top:16px; }
+body.pc-app main .grid + p { margin-top:16px; }
+body.pc-app main :is(.head,.muted,p) + form { margin-top:16px; }
+/* Le catalogue : boutons, textes, cases et cartes s'écartent dans chaque partie. */
+body.pc-app .catalog-shell .section > :is(button,a,p) + * { margin-top:14px; }
+body.pc-app .catalog-shell .section form .grid { gap:14px; }
+body.pc-app .catalog-shell .section form .grid + * { margin-top:14px; }
+body.pc-app .catalog-shell .actions.exports { justify-content:flex-start; margin:14px 0 16px; }
+body.pc-app .catalog-shell .item > form { margin-top:14px; }
+body.pc-app .catalog-shell .item .grid label:not(.check) { display:grid; gap:6px; }
+body.pc-app .catalog-shell .ref-box .item form { display:grid; gap:10px; }
+body.pc-app .catalog-shell .section .ref-grid { margin-top:16px; }
+body.pc-app main p + :is(a.mc-btn,button) { margin-top:14px; }
+body.pc-app main :is(h1,h2) + p { margin-top:6px; }
+
+/* La fenêtre du motif : de quoi on parle, puis la case. */
+.reason-subject { margin:0 0 14px; padding:12px 14px; border-radius:10px; background:var(--pc-color-surface-subtle); font-weight:600; overflow-wrap:anywhere; }
+.reason-subject:empty { display:none; }
+body.pc-app .reason-field { display:grid; gap:6px; margin:0 0 14px; font-size:14px; font-weight:600; }
+body.pc-app .reason-field :is(input,textarea) { width:100%; min-height:44px; padding:10px 12px; border:1px solid var(--pc-color-border); border-radius:10px; font:inherit; font-weight:400; background:var(--pc-color-surface); color:var(--pc-color-text); }
+
+/* Le lien « Retour » d'une fiche. */
+.page-back { margin:0 0 16px; }
+.page-back a { display:inline-flex; align-items:center; gap:6px; font-weight:600; color:var(--pc-color-primary-text); text-decoration:none; }
+.page-back a:hover { text-decoration:underline; }
+
+/* Le menu ne sort jamais de sa colonne ; un nom long passe à la ligne. */
+.permission-navigation, .nav-group, .nav-group.open > .nav-group-items { grid-template-columns:minmax(0,1fr); min-width:0; }
+.permission-navigation .nav-text { white-space:normal; overflow-wrap:anywhere; }
+
+/* « Le stock a changé » : un bandeau en bas, quand la personne est en train d’écrire. */
+.stock-changed { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:60; display:flex; align-items:center; gap:14px; width:max-content; max-width:calc(100vw - 32px); padding:10px 12px 10px 18px; border:1px solid var(--pc-color-border); border-radius:12px; background:var(--pc-color-surface); color:var(--pc-color-text); font-size:14px; box-shadow:0 10px 30px rgb(0 0 0 / .18); }
+body.pc-app .stock-changed button { min-height:36px; margin:0; white-space:nowrap; }

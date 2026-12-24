@@ -1,4 +1,3 @@
-import '../../users/presentation/scoped_users_page.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_button.dart';
@@ -18,8 +17,6 @@ class _ProfilePageState extends State<ProfilePage> {
   final _auth = AuthService();
   Map<String, dynamic>? _user;
 
-  /// Prénom et nom (coupés du nom complet si le compte n'a que celui-ci).
-  (String, String) get _names => splitPersonName(_user);
   bool _loading = true;
   @override
   void initState() {
@@ -88,16 +85,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         ],
                       ),
                       const Divider(height: 28),
-                      _information(
-                        'Prénom',
-                        _names.$1.isEmpty ? null : _names.$1,
-                        Icons.badge_outlined,
-                      ),
-                      _information(
-                        'Nom',
-                        _names.$2.isEmpty ? null : _names.$2,
-                        Icons.badge_outlined,
-                      ),
+                      // Le prénom et le nom sont déjà écrits en haut de la carte.
                       _information(
                         'Adresse e-mail',
                         _user?['email'],
@@ -169,7 +157,7 @@ String roleDisplayName(Object? code) => switch ('${code ?? ''}') {
   'sago_admin' || 'owner' || 'platform_owner' => 'Admin Sago',
   'coordination_admin' => 'Admin Coordination',
   'project_admin' => 'Admin Projet',
-  'site_admin' => 'Admin Site de Dispensation',
-  'site_user' => 'Utilisateur du Site',
+  'site_admin' => 'Admin FOSA',
+  'site_user' => 'Agent FOSA',
   final other => other,
 };

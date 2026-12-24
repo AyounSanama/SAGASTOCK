@@ -11,7 +11,8 @@
 <main class="hi-page">
     <x-app-page-header title="Historique des interventions" description="Consultez toutes les modifications et actions effectuées sur les configurations des organisations." />
     @if(session('success'))<div class="hi-success"><span class="material-symbols-outlined">check_circle</span>{{ session('success') }}</div>@endif
-    <div class="hi-layout">
+    {{-- Rien à compter : pas de résumé rempli de zéros. --}}
+    <div class="hi-layout" @if(! (int) $summary['total']) style="grid-template-columns:minmax(0,1fr)" @endif>
         <section class="hi-main">
             <form method="get" class="hi-filters">
                 <input type="hidden" name="tab" value="history">
@@ -47,10 +48,12 @@
             </section>
         </section>
 
+        @if((int) $summary['total'])
         <aside class="hi-aside">
             <section><h2>Résumé</h2><dl><div><dt>Total interventions</dt><dd>{{ $summary['total'] }}</dd></div><div><dt>Synchronisées</dt><dd class="green">{{ $summary['applied'] }}</dd></div><div><dt>En attente de synchronisation</dt><dd class="orange">{{ $summary['pending'] }}</dd></div><div><dt>Échecs</dt><dd class="red">{{ $summary['errors'] }}</dd></div><div><dt>Période sélectionnée</dt><dd>{{ request('date_from')||request('date_to')?'Personnalisée':'Toutes' }}</dd></div></dl></section>
             <section><h2>Répartition par catégorie</h2><div class="hi-donut" style="--security:{{ (($categoryDistribution['security']??0)/$total)*100 }}%;--sync:{{ (($categoryDistribution['synchronization']??0)/$total)*100 }}%;--general:{{ (($categoryDistribution['general']??0)/$total)*100 }}%;--access:{{ (($categoryDistribution['access']??0)/$total)*100 }}%"><strong>{{ $summary['total'] }}</strong><small>Total</small></div><ul>@foreach($categoryLabels as $key=>$label)<li><i style="background:{{ $categoryColors[$key] }}"></i><span>{{ $label }}</span><strong>{{ $categoryDistribution[$key]??0 }}</strong></li>@endforeach</ul></section>
         </aside>
+        @endif
     </div>
 </main>
 @endsection

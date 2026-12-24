@@ -1,12 +1,12 @@
 {{--
     Le rapport dessiné comme une feuille, selon le modèle donné par le porteur
     (22/12/2026) : logo et nom en haut, titre et période à gauche, fiche
-    d'identité à droite, panneaux de chiffres clés, tableaux, pied gris.
-    Sert à l'écran (page Rapports) et à l'impression / PDF.
+    d'identité à droite, panneaux de chiffres clés, tableaux. Sert à
+    l'écran (page Rapports, fiche d'une réception) et à l'impression / PDF.
 --}}
 @php($exporter = \App\Services\Reports\ReportFileExporter::class)
 @php($fmt = fn ($value, $type) => $exporter::text($value, $type))
-@php($isNumber = fn ($column) => in_array($column['type'], ['quantity', 'number', 'money'], true))
+@php($isNumber = fn ($column) => $exporter::isNumber($column))
 @once
 <style>
 /* La feuille reste blanche même en mode sombre : ses couleurs sont fixées. */
@@ -17,7 +17,8 @@
 .pc-report__brand{display:flex;align-items:center;gap:10px;font-family:Inter,sans-serif;font-weight:800;font-size:20px;letter-spacing:-.02em}
 /* Le nom comme sur la page de connexion : « Pharma » orange, « Care » vert. */
 .pc-report__brand span{color:#A46224!important}.pc-report__brand strong{color:#2E7D32!important;font-weight:800}
-.pc-report__brand img{width:44px;height:44px}
+/* 40 px = 30 points : la même taille que dans Word, Excel et le PDF du téléphone. */
+.pc-report__brand img{width:40px;height:40px}
 .pc-report__top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin:28px 0 24px;flex-wrap:wrap}
 .pc-report .pc-report__title{font-family:Poppins,Inter,sans-serif;font-size:24px;font-weight:600;line-height:1.2;margin:0;color:var(--r-ink)!important}
 .pc-report .pc-report__period{font-family:Poppins,Inter,sans-serif;font-size:16px;font-weight:600;margin:2px 0 0;color:var(--r-orange)!important}
@@ -40,8 +41,8 @@
 .pc-report table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pc-report table .nowrap{white-space:nowrap}
 .pc-report table tfoot td{font-weight:600;background:var(--r-panel)!important;border-bottom:0}
-.pc-report__foot{display:flex;justify-content:space-between;gap:12px;margin-top:36px;font-size:12px;color:var(--r-grey)!important}
-@media (max-width:700px){.pc-report{padding:20px 16px}.pc-report .pc-report__title{font-size:20px}}
+.pc-report .pc-report__notes{margin:0;white-space:pre-line;color:var(--r-ink)!important}
+@media (max-width:700px){.pc-report__panel-items{flex-wrap:wrap;row-gap:10px}.pc-report__panel-items div{flex:1 1 40%}.pc-report{padding:20px 16px}.pc-report .pc-report__title{font-size:20px}}
 </style>
 @endonce
 <article class="pc-report" aria-label="{{ $report['title'] }}">
@@ -53,11 +54,7 @@
             <p class="pc-report__period">{{ $report['period']['label'] }}</p>
         </div>
         <dl class="pc-report__facts">
-            <dt>Organisation</dt><dd>{{ $report['scope']['organization'] }}</dd>
-            <dt>Structure</dt><dd>{{ $report['scope']['label'] }}</dd>
-            <dt>Période</dt><dd>{{ $report['period']['kind_label'] }}</dd>
-            <dt>Édité par</dt><dd>{{ $report['generated_by'] }}</dd>
-            <dt>Édité le</dt><dd>{{ $exporter::generatedOn($report) }}</dd>
+            @foreach($exporter::facts($report) as $label => $value)<dt>{{ $label }}</dt><dd>{{ $value }}</dd>@endforeach
         </dl>
     </div>
 
@@ -85,7 +82,7 @@
                     <thead><tr>@foreach($section['columns'] as $column)<th @class(['num' => $isNumber($column)])>{{ $column['label'] }}</th>@endforeach</tr></thead>
                     <tbody>
                         @foreach($section['rows'] as $row)
-                            <tr>@foreach($section['columns'] as $column)<td @class(['num' => $isNumber($column), 'nowrap' => $column['type'] === 'date' || $column['key'] === 'reference'])>{{ $fmt($row[$column['key']] ?? null, $column['type']) }}</td>@endforeach</tr>
+                            <tr>@foreach($section['columns'] as $column)<td @class(['num' => $isNumber($column), 'nowrap' => $column['type'] === 'date' || in_array($column['key'], ['reference', 'batch'], true)])>{{ $fmt($row[$column['key']] ?? null, $column['type']) }}</td>@endforeach</tr>
                         @endforeach
                     </tbody>
                     @if($section['totals'])
@@ -96,6 +93,9 @@
         @endif
     @endforeach
 
-    {{-- À l'écran, le pied ; à l'impression, le navigateur met le numéro de page (voir print.blade.php). --}}
-    <footer class="pc-report__foot"><span>PharmaCare · {{ $report['title'] }} · {{ $report['period']['label'] }}</span></footer>
+    @if(filled($report['notes'] ?? null))
+        <h4>Observations</h4>
+        <p class="pc-report__notes">{{ $report['notes'] }}</p>
+    @endif
+    {{-- Pas de pied à l'écran : tout est déjà en haut. À l'impression, il porte le numéro de page (voir print.blade.php). --}}
 </article>

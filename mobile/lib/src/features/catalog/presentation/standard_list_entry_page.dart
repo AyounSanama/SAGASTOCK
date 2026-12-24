@@ -57,7 +57,12 @@ class _StandardListEntryPageState extends State<StandardListEntryPage> {
           ),
         );
       }
-      return '${user['role'] ?? ''}'.toLowerCase() == 'project_admin'
+      // Le projet, la FOSA et l'Agent lisent la liste en vigueur du projet.
+      return const {
+            'project_admin',
+            'site_admin',
+            'site_user',
+          }.contains('${user['role'] ?? ''}'.toLowerCase())
           ? ProjectStandardListPage(user: user)
           : const CatalogPage(initialTab: 2);
     },
@@ -135,7 +140,7 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
         .toList();
     return Scaffold(
       appBar: AppBannerBar(
-        overline: '${project?['name'] ?? 'Admin Projet'}',
+        overline: '${project?['name'] ?? 'Mon projet'}',
         title: 'Liste standard',
         subtitle: published == null
             ? null
@@ -175,6 +180,8 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
                 else
                   ...products.map(
                     (product) => Card(
+                      // Un peu d'air entre deux cartes.
+                      margin: const EdgeInsets.only(bottom: 10),
                       child: ListTile(
                         leading: Icon(
                           Icons.medication_outlined,

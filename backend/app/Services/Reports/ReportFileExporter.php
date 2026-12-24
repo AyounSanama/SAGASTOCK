@@ -80,14 +80,15 @@ class ReportFileExporter
             'date' => preg_match('/^(\d{4})-(\d{2})-(\d{2})/', (string) $value, $m) ? $m[3].'/'.$m[2].'/'.$m[1] : (string) $value,
             'quantity', 'number' => self::number((float) $value, fmod((float) $value, 1.0) === 0.0 ? 0 : 2),
             'money' => self::number((float) $value, 0).' FCFA',
+            'percent' => self::number((float) $value, 2).' %',
             default => (string) $value,
         };
     }
 
-    /** « 12 500 » ou « 2,5 » : espace fine entre les milliers, virgule décimale. */
+    /** « 12 500 » ou « 2,5 » : espace insécable entre les milliers, virgule décimale. */
     public static function number(float $value, int $decimals = 0): string
     {
-        return str_replace(['.', ','], [',', "\u{00A0}"], number_format($value, $decimals, '.', ','));
+        return number_format($value, $decimals, ',', "\u{00A0}");
     }
 
     /** Une valeur de chiffre clé, avec son unité. */
@@ -127,6 +128,27 @@ class ReportFileExporter
         return self::text($item['value'], 'number');
     }
 
+    /** Le texte en bas de chaque page. Le titre et la période sont déjà en haut. */
+    public const FOOTER = 'PharmaCare';
+
+    /**
+     * La petite fiche en haut à droite, la même pour tous les fichiers :
+     * Organisation, Structure, Type, Édité par, Édité le. Le rapport d'une
+     * réception ou d'un inventaire donne ses propres lignes dans « facts ».
+     *
+     * @return array<string, string>
+     */
+    public static function facts(array $report): array
+    {
+        return [
+            'Organisation' => $report['scope']['organization'],
+            'Structure' => $report['scope']['label'],
+            ...($report['facts'] ?? ['Type' => $report['period']['kind_label']]),
+            'Édité par' => $report['generated_by'],
+            'Édité le' => self::generatedOn($report),
+        ];
+    }
+
     /** La date du jour du rapport, en français. */
     public static function generatedOn(array $report): string
     {
@@ -137,8 +159,9 @@ class ReportFileExporter
 
     /**
      * Le CSV : point-virgule (Excel en français l'ouvre directement), UTF-8
-     * avec BOM (pour les accents). Les nombres restent bruts pour pouvoir
-     * calculer. Un petit en-tête, puis chaque tableau.
+     * avec BOM (pour les accents). Les nombres n'ont ni espace ni unité, avec une
+     * virgule : Excel en français sait calculer avec (« 2.5 » devenait le 2 mai).
+     * Un petit en-tête, puis chaque tableau.
      */
     private function csv(array $report): string
     {
@@ -146,23 +169,34 @@ class ReportFileExporter
         fwrite($out, "\u{FEFF}");
         $put = fn (array $row) => fputcsv($out, $row, ';', '"', '');
         $put(['PharmaCare', $report['title']]);
-        $put(['Période', $report['period']['label']]);
-        $put(['Périmètre', $report['scope']['organization'].' · '.$report['scope']['label']]);
-        $put(['Édité le', self::generatedOn($report), 'par', $report['generated_by']]);
-        $put([]);
-        $put(['Chiffres clés']);
-        foreach ($report['summary'] as $item) {
-            $put([$item['label'], $item['value'], ($item['unit'] ?? '') === 'money' ? 'FCFA' : ($item['unit'] ?? '')]);
+        $put([isset($report['facts']) ? 'Référence' : 'Période', $report['period']['label']]);
+        // La même fiche que dans les autres fichiers, une ligne par information.
+        foreach (self::facts($report) as $label => $value) {
+            $put([$label, $value]);
+        }
+        if ($report['summary'] !== []) {
+            $put([]);
+            $put(['Chiffres clés']);
+        }
+        foreach (self::summaryGroups($report) as $group) {
+            foreach ($group['items'] as $item) {
+                // Le nom du groupe dit déjà l'unité : « Stock (en unités) ».
+                $put([$group['title'], $item['label'], self::raw($item['value'])]);
+            }
         }
         foreach ($report['sections'] as $section) {
             $put([]);
             $put([$section['title']]);
             $put(array_map(fn ($c) => $c['label'], $section['columns']));
             foreach ($section['rows'] as $row) {
-                $put(array_map(fn ($c) => $c['type'] === 'date' ? self::text($row[$c['key']] ?? null, 'date') : ($row[$c['key']] ?? ''), $section['columns']));
+                $put(array_map(fn ($c) => match (true) {
+                    $c['type'] === 'date' => self::text($row[$c['key']] ?? null, 'date'),
+                    self::isNumber($c) => self::raw($row[$c['key']] ?? null),
+                    default => $row[$c['key']] ?? '',
+                }, $section['columns']));
             }
             if ($section['totals']) {
-                $put(array_map(fn ($c) => $section['totals'][$c['key']] ?? '', $section['columns']));
+                $put(array_map(fn ($c) => self::raw($section['totals'][$c['key']] ?? null), $section['columns']));
             }
         }
         rewind($out);
@@ -170,6 +204,12 @@ class ReportFileExporter
         fclose($out);
 
         return $content;
+    }
+
+    /** Un nombre pour le CSV : « 2,5 » (virgule, sans espace). Un mot reste un mot. */
+    private static function raw(mixed $value): string
+    {
+        return is_int($value) || is_float($value) ? str_replace('.', ',', (string) round($value, 4)) : (string) $value;
     }
 
     // ---------------------------------------------------------------- Excel
@@ -192,7 +232,7 @@ class ReportFileExporter
         $logo = public_path('images/pharmacare-logo-rapport.png');
         if (is_file($logo)) {
             $drawing = new Drawing;
-            $drawing->setPath($logo)->setHeight(38)->setCoordinates('A1')->setOffsetX(2)->setOffsetY(4)->setWorksheet($sheet);
+            $drawing->setPath($logo)->setHeight(40)->setCoordinates('A1')->setOffsetX(2)->setOffsetY(4)->setWorksheet($sheet);
         }
         // Une seule ligne d'en-tête, assez haute pour le logo : tout y est centré.
         $sheet->getRowDimension(1)->setRowHeight(34);
@@ -202,7 +242,7 @@ class ReportFileExporter
         $name->createTextRun('Pharma')->getFont()->setBold(true)->setSize(15)->setName('Inter')->getColor()->setRGB(self::ORANGE);
         $name->createTextRun('Care')->getFont()->setBold(true)->setSize(15)->setName('Inter')->getColor()->setRGB(self::CARE);
         $sheet->setCellValue('A1', $name);
-        $sheet->getStyle('A1')->getAlignment()->setIndent(5);
+        $sheet->getStyle('A1')->getAlignment()->setIndent(4);
         // Comme le modèle du porteur : ni date à droite ni filet sous l'en-tête.
         $row = 3;
         // Le titre et la période à gauche, la fiche d'identité à droite.
@@ -213,13 +253,7 @@ class ReportFileExporter
         $sheet->setCellValue('A'.($row + 2), $report['period']['label']);
         $sheet->getStyle('A'.($row + 2))->getFont()->setBold(true)->setSize(12)->setName('Poppins')->getColor()->setRGB(self::ORANGE);
         $labelColumn = $this->col($width - 1);
-        foreach ([
-            'Organisation' => $report['scope']['organization'],
-            'Structure' => $report['scope']['label'],
-            'Période' => $report['period']['kind_label'],
-            'Édité par' => $report['generated_by'],
-            'Édité le' => self::generatedOn($report),
-        ] as $label => $value) {
+        foreach (self::facts($report) as $label => $value) {
             $sheet->setCellValue($labelColumn.$row, $label);
             $sheet->setCellValueExplicit($last.$row, (string) $value, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
             $sheet->getStyle($labelColumn.$row)->getFont()->setSize(9.5)->getColor()->setRGB(self::GREY);
@@ -284,6 +318,8 @@ class ReportFileExporter
             $head = $sheet->getStyle('A'.$row.':'.$end.$row);
             $head->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
             $head->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB(self::BLUE);
+            // Même hauteur que dans le fichier du téléphone.
+            $sheet->getRowDimension($row)->setRowHeight(22);
             $first = ++$row;
             foreach ($section['rows'] as $index => $line) {
                 foreach ($section['columns'] as $i => $column) {
@@ -326,7 +362,7 @@ class ReportFileExporter
             foreach ($section['columns'] as $i => $column) {
                 $letter = $this->col($i + 1);
                 $sheet->getStyle($letter.($first - 1).':'.$letter.($row - 1))->getAlignment()
-                    ->setHorizontal($this->isNumber($column) ? Alignment::HORIZONTAL_RIGHT : Alignment::HORIZONTAL_LEFT)->setIndent(1);
+                    ->setHorizontal(self::isNumber($column) ? Alignment::HORIZONTAL_RIGHT : Alignment::HORIZONTAL_LEFT)->setIndent(1);
             }
             $sheet->setAutoFilter('A'.($first - 1).':'.$end.max($first - 1, $row - 1 - ($section['totals'] ? 1 : 0)));
             $row += 2;
@@ -360,7 +396,7 @@ class ReportFileExporter
             $sheet->getColumnDimension($this->col($i))->setWidth($size);
         }
         $sheet->getPageSetup()->setOrientation(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::ORIENTATION_LANDSCAPE)->setPaperSize(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::PAPERSIZE_A4)->setFitToWidth(1)->setFitToHeight(0);
-        $sheet->getHeaderFooter()->setOddFooter('&L&9&K6B7280PharmaCare · '.str_replace('&', '&&', $report['title'].' · '.$report['period']['label']).'&R&9&K6B7280Page &P / &N');
+        $sheet->getHeaderFooter()->setOddFooter('&L&9&K6B7280'.self::FOOTER.'&R&9&K6B7280Page &P / &N');
 
         $stream = fopen('php://temp', 'r+');
         (new Xlsx($book))->save($stream);
@@ -417,13 +453,7 @@ class ReportFileExporter
 
         // 1. Le titre et la période à gauche, la fiche d'identité à droite.
         $facts = '';
-        foreach ([
-            'Organisation' => $report['scope']['organization'],
-            'Structure' => $report['scope']['label'],
-            'Période' => $report['period']['kind_label'],
-            'Édité par' => $report['generated_by'],
-            'Édité le' => self::generatedOn($report),
-        ] as $label => $value) {
+        foreach (self::facts($report) as $label => $value) {
             $facts .= '<w:tr><w:tc><w:tcPr><w:tcW w:w="1500" w:type="dxa"/></w:tcPr>'.$this->p($label, ['size' => 19, 'color' => self::GREY, 'after' => 20]).'</w:tc>'
                 .'<w:tc><w:tcPr><w:tcW w:w="3700" w:type="dxa"/></w:tcPr>'.$this->p((string) $value, ['size' => 19, 'bold' => true, 'after' => 20]).'</w:tc></w:tr>';
         }
@@ -454,14 +484,14 @@ class ReportFileExporter
 
         // L'en-tête de chaque page : le logo et « PharmaCare », rien d'autre.
         $header = '<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>'.($hasLogo ? $this->image() : '')
-            .'<w:r><w:rPr><w:position w:val="10"/></w:rPr><w:t xml:space="preserve">  </w:t></w:r>'
+            .'<w:r><w:rPr><w:position w:val="17"/></w:rPr><w:t xml:space="preserve">  </w:t></w:r>'
             // Le nom comme sur la page de connexion : « Pharma » orange, « Care » vert.
-            .str_replace('<w:rPr>', '<w:rPr><w:position w:val="10"/>', $this->run('Pharma', ['size' => 30, 'bold' => true, 'color' => self::ORANGE]).$this->run('Care', ['size' => 30, 'bold' => true, 'color' => self::CARE])).'</w:p>';
+            .str_replace('<w:rPr>', '<w:rPr><w:position w:val="17"/>', $this->run('Pharma', ['size' => 30, 'bold' => true, 'color' => self::ORANGE]).$this->run('Care', ['size' => 30, 'bold' => true, 'color' => self::CARE])).'</w:p>';
         // Le pied de chaque page : texte gris, « Page X / N » à droite.
         $grey = '<w:rPr><w:color w:val="'.self::GREY.'"/><w:sz w:val="18"/></w:rPr>';
         $field = fn (string $name) => '<w:r>'.$grey.'<w:fldChar w:fldCharType="begin"/></w:r><w:r>'.$grey.'<w:instrText xml:space="preserve"> '.$name.' </w:instrText></w:r><w:r>'.$grey.'<w:fldChar w:fldCharType="separate"/></w:r><w:r>'.$grey.'<w:t>1</w:t></w:r><w:r>'.$grey.'<w:fldChar w:fldCharType="end"/></w:r>';
         $footer = '<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="'.self::PAGE.'"/></w:tabs><w:spacing w:before="0" w:after="0"/></w:pPr>'
-            .$this->run('PharmaCare · '.$report['title'].' · '.$report['period']['label'], ['size' => 18, 'color' => self::GREY])
+            .$this->run(self::FOOTER, ['size' => 18, 'color' => self::GREY])
             .'<w:r>'.$grey.'<w:tab/><w:t xml:space="preserve">Page </w:t></w:r>'.$field('PAGE')
             .'<w:r>'.$grey.'<w:t xml:space="preserve"> / </w:t></w:r>'.$field('NUMPAGES').'</w:p>';
 
@@ -542,13 +572,13 @@ class ReportFileExporter
         $xml = '<w:tbl><w:tblPr><w:tblW w:w="'.self::PAGE.'" w:type="dxa"/>'.$line.'<w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="200" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="200" w:type="dxa"/></w:tblCellMar></w:tblPr>';
         $xml .= '<w:tr><w:trPr><w:tblHeader/></w:trPr>';
         foreach ($section['columns'] as $column) {
-            $xml .= '<w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="'.self::BLUE.'"/><w:vAlign w:val="center"/></w:tcPr>'.$this->p($column['label'], ['size' => 20, 'bold' => true, 'color' => 'FFFFFF', 'after' => 0, 'align' => $this->isNumber($column) ? 'right' : 'left']).'</w:tc>';
+            $xml .= '<w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="'.self::BLUE.'"/><w:vAlign w:val="center"/></w:tcPr>'.$this->p($column['label'], ['size' => 20, 'bold' => true, 'color' => 'FFFFFF', 'after' => 0, 'align' => self::isNumber($column) ? 'right' : 'left']).'</w:tc>';
         }
         $xml .= '</w:tr>';
         foreach ($section['rows'] as $line) {
             $xml .= '<w:tr><w:trPr><w:cantSplit/></w:trPr>';
             foreach ($section['columns'] as $column) {
-                $xml .= '<w:tc><w:tcPr><w:vAlign w:val="center"/></w:tcPr>'.$this->p(self::text($line[$column['key']] ?? null, $column['type']), ['size' => 20, 'after' => 0, 'align' => $this->isNumber($column) ? 'right' : 'left']).'</w:tc>';
+                $xml .= '<w:tc><w:tcPr><w:vAlign w:val="center"/></w:tcPr>'.$this->p(self::text($line[$column['key']] ?? null, $column['type']), ['size' => 20, 'after' => 0, 'align' => self::isNumber($column) ? 'right' : 'left']).'</w:tc>';
             }
             $xml .= '</w:tr>';
         }
@@ -557,7 +587,7 @@ class ReportFileExporter
             foreach ($section['columns'] as $column) {
                 $value = $section['totals'][$column['key']] ?? null;
                 $text = $value === null ? '' : (is_string($value) ? $value : self::text($value, $column['type']));
-                $xml .= '<w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="'.self::PANEL.'"/><w:vAlign w:val="center"/></w:tcPr>'.$this->p($text, ['size' => 20, 'bold' => true, 'after' => 0, 'align' => $this->isNumber($column) ? 'right' : 'left']).'</w:tc>';
+                $xml .= '<w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="'.self::PANEL.'"/><w:vAlign w:val="center"/></w:tcPr>'.$this->p($text, ['size' => 20, 'bold' => true, 'after' => 0, 'align' => self::isNumber($column) ? 'right' : 'left']).'</w:tc>';
             }
             $xml .= '</w:tr>';
         }
@@ -566,9 +596,9 @@ class ReportFileExporter
     }
 
     /** Vrai pour les colonnes de chiffres (alignées à droite). */
-    private function isNumber(array $column): bool
+    public static function isNumber(array $column): bool
     {
-        return in_array($column['type'], ['quantity', 'number', 'money'], true);
+        return in_array($column['type'], ['quantity', 'number', 'money', 'percent'], true);
     }
 
     /** Un paragraphe Word. */
@@ -590,10 +620,10 @@ class ReportFileExporter
         return '<w:r><w:rPr>'.$rpr.'</w:rPr><w:t xml:space="preserve">'.$this->e($text).'</w:t></w:r>';
     }
 
-    /** Le logo dans l'en-tête Word (environ 1,2 cm de haut). */
+    /** Le logo dans l'en-tête Word : 30 points de haut, comme dans tous les fichiers. */
     private function image(): string
     {
-        $size = 380000;
+        $size = 381000;
 
         return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'.$size.'" cy="'.$size.'"/><wp:docPr id="1" name="Logo PharmaCare"/>'
             .'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>'

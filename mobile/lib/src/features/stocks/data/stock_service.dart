@@ -47,11 +47,15 @@ class StockService {
   /// Ce qui reste en stock.
   Future<List<Map<String, dynamic>>> balances(String organizationId) async {
     await _operations.synchronize();
-    return _cachedList(
-      '/organizations/$organizationId/stocks/balances',
-      'offline_stock_balances_$organizationId',
-    );
+    return keepBalances(organizationId);
   }
+
+  /// Lit le stock et le garde sur le téléphone, sans rien envoyer.
+  Future<List<Map<String, dynamic>>> keepBalances(String organizationId) =>
+      _cachedList(
+        '/organizations/$organizationId/stocks/balances',
+        'offline_stock_balances_$organizationId',
+      );
 
   /// Les entrées et les sorties.
   Future<List<Map<String, dynamic>>> movements(String organizationId) async {
@@ -136,7 +140,9 @@ class StockService {
     };
     return _cachedList(
       '/organizations/$organizationId/catalog/batches',
-      batchListKey(organizationId, status: status, search: search),
+      // Le mot cherché n'est pas dans le nom : ainsi, sans Internet, on
+      // cherche dans la liste entière gardée.
+      batchListKey(organizationId, status: status),
       queryParameters: query,
     );
   }
@@ -203,11 +209,8 @@ class StockService {
   }
 
   /// Le nom de la liste des lots gardée pour un filtre donné.
-  static String batchListKey(
-    String organizationId, {
-    String status = '',
-    String search = '',
-  }) => 'offline_batches_${organizationId}_${status}_${search.trim()}';
+  static String batchListKey(String organizationId, {String status = ''}) =>
+      'offline_batches_${organizationId}_${status}_';
 
   /// Range un lot aux archives. Rend faux si cela attend le réseau.
   Future<bool> archiveBatch(String organizationId, String id) =>

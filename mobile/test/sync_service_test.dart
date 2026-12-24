@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/core/connectivity/connectivity_service.dart';
 import 'package:sagastock_mobile/src/core/database/app_database.dart';
+import 'package:sagastock_mobile/src/core/network/form_error.dart';
 import 'package:sagastock_mobile/src/core/sync/sync_service.dart';
 
 class _OnlineConnectivity extends ConnectivityService {
@@ -36,6 +37,49 @@ void main() {
       updatedAt: DateTime.now().toUtc(),
     ),
   );
+
+  test('répète la phrase du serveur quand le chef a coupé le droit', () {
+    DioException refus(String message) {
+      final options = RequestOptions(path: '/');
+      return DioException(
+        requestOptions: options,
+        response: Response(
+          requestOptions: options,
+          statusCode: 403,
+          data: {'message': message},
+        ),
+      );
+    }
+
+    const words =
+        'Votre responsable a désactivé ce droit. Demandez-lui de le réactiver.';
+    expect(formErrorMessage(refus(words), fallback: 'Raté'), words);
+    expect(
+      formErrorMessage(refus('Action non autorisée.'), fallback: 'Raté'),
+      'Action réservée à la Coordination.',
+    );
+  });
+
+  test("dit au serveur depuis combien de temps l'action attend", () async {
+    await enqueue('operation-age');
+    final operation = (await database.operationById('operation-age'))!;
+    final headers = SyncService.operationHeaders(
+      operation,
+      'jeton',
+      now: operation.createdAt.add(const Duration(hours: 2)),
+    );
+    expect(headers['X-Offline-Age'], '7200');
+    expect(headers['Idempotency-Key'], 'idem-operation-age');
+    // L'horloge a reculé : on ne dit rien, plutôt qu'un âge faux.
+    expect(
+      SyncService.operationHeaders(
+        operation,
+        'jeton',
+        now: operation.createdAt.subtract(const Duration(hours: 1)),
+      ).containsKey('X-Offline-Age'),
+      isFalse,
+    );
+  });
 
   test('supprime de la file une opération synchronisée', () async {
     await enqueue('operation-1');
@@ -168,6 +212,64 @@ void main() {
       expect(site.payload['id'], serverId);
       expect(site.payload['_local_id'], localId);
       expect(site.syncState, 'synced');
+    },
+  );
+
+  test(
+    'le bouton envoie tout de suite, sans attendre l’heure prévue',
+    () async {
+      final now = DateTime.now().toUtc();
+      await database.enqueueOperation(
+        OfflineOperationsCompanion.insert(
+          operationId: 'perte',
+          idempotencyKey: 'perte',
+          ownerUserId: 'user-a',
+          entityType: 'stock',
+          method: 'POST',
+          endpoint: '/stocks',
+          payloadJson: '{}',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      var serverAnswers = false;
+      var sent = 0;
+      final service = SyncService(
+        database: database,
+        ownerUserId: 'user-a',
+        connectivity: _OnlineConnectivity(),
+        sender: (operation) async {
+          sent++;
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          if (serverAnswers) return null;
+          throw DioException(
+            requestOptions: RequestOptions(path: operation.endpoint),
+            type: DioExceptionType.connectionError,
+          );
+        },
+      );
+      // Le serveur ne répond pas : l'essai suivant est remis à plus tard.
+      expect((await service.syncNow()).postponed, 1);
+      expect((await service.syncNow()).processed, 0);
+
+      // On touche quinze fois le bouton : rien ne passe en « À corriger ».
+      for (var i = 0; i < 15; i++) {
+        expect((await service.syncNow(force: true)).postponed, 1);
+      }
+      final waiting = (await database.watchOperations('user-a').first).single;
+      expect(waiting.status, 'retry');
+      expect(waiting.attemptCount, 1);
+
+      // Le serveur revient. Deux touches en même temps : un seul envoi.
+      serverAnswers = true;
+      sent = 0;
+      final reports = await Future.wait([
+        service.syncNow(force: true),
+        service.syncNow(force: true),
+      ]);
+      expect(reports.map((report) => report.succeeded), [1, 0]);
+      expect(sent, 1);
+      expect(await database.pendingOperationCount('user-a'), 0);
     },
   );
 

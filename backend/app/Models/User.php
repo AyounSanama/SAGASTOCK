@@ -94,8 +94,8 @@ class User extends Authenticatable
         }
         $codes = collect([$permission])->merge($this->permissionAliases($permission));
 
-        return $this->directPermissions()->whereIn('code', $codes)->exists()
-            || $this->roles()->whereHas('permissions', fn($query) => $query->whereIn('code', $codes))->exists();
+        // Les droits du rôle et du compte, moins ceux que le chef a éteints (sauf travail hors ligne fait avant).
+        return app(\App\Services\DelegatedRightsService::class)->allows($this, $codes);
     }
 
     /** Les autres noms d’un même droit. */
@@ -110,6 +110,8 @@ class User extends Authenticatable
                 'configuration.site.manage',
             ],
             'settings.view' => ['settings.view', 'settings.manage'],
+            // Qui gère tout le catalogue gère aussi les kits.
+            'kits.manage' => ['kits.manage', 'catalog.manage'],
             'standard_lists.view' => ['standard_lists.view', 'catalog.view'],
             'products.view' => ['products.view', 'catalog.view'],
             'sites.view' => ['sites.view', 'structures.view'],

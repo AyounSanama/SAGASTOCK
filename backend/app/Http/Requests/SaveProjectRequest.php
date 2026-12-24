@@ -35,6 +35,12 @@ class SaveProjectRequest extends FormRequest
             Gate::forUser($this->user())->authorize('update', $project);
         }
 
+        // Créer un Admin Projet en même temps que le projet, c'est aussi créer un compte (lot D2).
+        abort_if(
+            ! $project && $this->filled('admin') && ! $this->user()?->hasPermission('users.manage'),
+            403, 'Vous ne pouvez pas créer de compte : ce droit est désactivé pour votre Coordination.',
+        );
+
         return (bool) $this->user()?->hasPermission('projects.manage');
     }
 

@@ -22,6 +22,7 @@ class SyncReport {
     required this.failed,
     required this.conflicts,
     this.authenticationRequired = false,
+    this.postponed = 0,
   });
 
   const SyncReport.empty()
@@ -29,12 +30,17 @@ class SyncReport {
       succeeded = 0,
       failed = 0,
       conflicts = 0,
+      postponed = 0,
       authenticationRequired = false;
 
   final int processed;
   final int succeeded;
   final int failed;
   final int conflicts;
+
+  /// Parmi les échecs : ceux qui repartiront tout seuls (serveur muet ou en
+  /// panne). La personne n'a rien à corriger.
+  final int postponed;
 
   /// Jeton expiré ou révoqué : les opérations restent en attente (S-03).
   final bool authenticationRequired;
@@ -67,7 +73,7 @@ class SyncService {
   final Future<void> Function()? afterSync;
 
   StreamSubscription<bool>? _networkSubscription;
-  bool _isSynchronizing = false;
+  Future<SyncReport>? _running;
 
   /// S-03 : passe à `true` quand le serveur refuse le jeton (expiré, révoqué)
   /// ou exige un nouveau mot de passe. L'application redemande la connexion ;
@@ -105,64 +111,85 @@ class SyncService {
   }
 
   /// Envoie tout de suite ce qui attend.
-  Future<SyncReport> syncNow() async {
-    if (_isSynchronizing || !await _connectivity.hasNetwork) {
-      return const SyncReport.empty();
+  ///
+  /// [force] : la personne a touché le bouton. On n'attend pas l'heure prévue
+  /// du prochain essai, et cet essai ne compte pas dans la limite des dix.
+  Future<SyncReport> syncNow({bool force = false}) async {
+    // Un seul envoi à la fois. Avec le bouton, on attend la fin de l'autre.
+    while (_running != null) {
+      if (!force) return const SyncReport.empty();
+      try {
+        await _running;
+      } catch (_) {
+        // L'autre envoi a échoué : on fait le nôtre.
+      }
     }
-    _isSynchronizing = true;
+    final run = _synchronize(force);
+    _running = run;
+    try {
+      return await run;
+    } finally {
+      _running = null;
+    }
+  }
+
+  /// Envoie les actions une par une et fait le bilan.
+  Future<SyncReport> _synchronize(bool force) async {
+    if (!await _connectivity.hasNetwork) return const SyncReport.empty();
+    var postponed = 0;
     var processed = 0;
     var succeeded = 0;
     var failed = 0;
     var conflicts = 0;
     var authenticationRequired = false;
-    try {
-      final operations = await database.pendingOperations(
-        ownerUserId: ownerUserId,
-      );
-      for (final operation in operations) {
-        if (!await _dependencyIsResolved(operation)) continue;
-        processed++;
-        await database.markOperationSyncing(operation.operationId);
-        try {
-          final response = await (_sender ?? _send)(operation);
-          await database.completeOperationWithResponse(operation, response);
-          succeeded++;
-        } on DioException catch (error) {
-          if (requiresAuthentication(error)) {
-            // L'opération repart telle quelle après reconnexion : aucune
-            // tentative comptée, aucune perte.
-            await database.failOperation(
-              operationId: operation.operationId,
-              status: 'pending',
-              attemptCount: operation.attemptCount,
-              error: 'Reconnexion nécessaire',
-            );
-            authenticationRequired = true;
-            SyncService.authenticationRequired.value = true;
-            break;
-          }
-          final result = await _handleDioFailure(operation, error);
-          failed++;
-          if (result == 'conflict') conflicts++;
-          if (error.response == null) break;
-        } catch (error) {
-          await _scheduleRetry(operation, error.toString());
-          failed++;
+    final operations = await database.pendingOperations(
+      ownerUserId: ownerUserId,
+      ignoreDelay: force,
+    );
+    for (final operation in operations) {
+      if (!await _dependencyIsResolved(operation)) continue;
+      processed++;
+      await database.markOperationSyncing(operation.operationId);
+      try {
+        final response = await (_sender ?? _send)(operation);
+        await database.completeOperationWithResponse(operation, response);
+        succeeded++;
+      } on DioException catch (error) {
+        if (requiresAuthentication(error)) {
+          // L'opération repart telle quelle après reconnexion : aucune
+          // tentative comptée, aucune perte.
+          await database.failOperation(
+            operationId: operation.operationId,
+            status: 'pending',
+            attemptCount: operation.attemptCount,
+            error: 'Reconnexion nécessaire',
+          );
+          authenticationRequired = true;
+          SyncService.authenticationRequired.value = true;
+          break;
         }
+        final result = await _handleDioFailure(operation, error, force);
+        failed++;
+        if (result == 'conflict') conflicts++;
+        if (result == 'retry') postponed++;
+        if (error.response == null) break;
+      } catch (error) {
+        await _scheduleRetry(operation, error.toString(), force);
+        failed++;
+        postponed++;
       }
-      if (!authenticationRequired && afterSync != null) {
-        unawaited(afterSync!().catchError((Object _) {}));
-      }
-      return SyncReport(
-        processed: processed,
-        succeeded: succeeded,
-        failed: failed,
-        conflicts: conflicts,
-        authenticationRequired: authenticationRequired,
-      );
-    } finally {
-      _isSynchronizing = false;
     }
+    if (!authenticationRequired && afterSync != null) {
+      unawaited(afterSync!().catchError((Object _) {}));
+    }
+    return SyncReport(
+      processed: processed,
+      succeeded: succeeded,
+      failed: failed,
+      conflicts: conflicts,
+      postponed: postponed,
+      authenticationRequired: authenticationRequired,
+    );
   }
 
   /// Dit si l'action d'avant est bien passée.
@@ -190,13 +217,27 @@ class SyncService {
       data: await prepareOfflineRequestData(payload),
       options: Options(
         method: operation.method.toUpperCase(),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Idempotency-Key': operation.idempotencyKey,
-        },
+        headers: operationHeaders(operation, token),
       ),
     );
     return response.data;
+  }
+
+  /// Ce qu'on dit au serveur avec l'action : qui, quel numéro, et depuis
+  /// combien de secondes elle attend. Le serveur accepte ainsi ce qui a été
+  /// fait avant que le chef coupe un droit. On envoie l'âge, pas l'heure :
+  /// une horloge mal réglée ne gêne pas.
+  static Map<String, String> operationHeaders(
+    OfflineOperation operation,
+    String token, {
+    DateTime? now,
+  }) {
+    final age = (now ?? DateTime.now()).difference(operation.createdAt);
+    return {
+      'Authorization': 'Bearer $token',
+      'Idempotency-Key': operation.idempotencyKey,
+      if (!age.isNegative) 'X-Offline-Age': '${age.inSeconds}',
+    };
   }
 
   /// Remplace un identifiant du téléphone par celui du serveur.
@@ -234,6 +275,7 @@ class SyncService {
   Future<String> _handleDioFailure(
     OfflineOperation operation,
     DioException error,
+    bool force,
   ) async {
     final statusCode = error.response?.statusCode;
     // La réponse du serveur est gardée en JSON : l'écran Synchronisation
@@ -268,7 +310,7 @@ class SyncService {
       await database.updateEntitySyncStateForOperation(operation, 'failed');
       return 'failed';
     }
-    await _scheduleRetry(operation, message);
+    await _scheduleRetry(operation, message, force);
     return 'retry';
   }
 
@@ -276,8 +318,9 @@ class SyncService {
   Future<void> _scheduleRetry(
     OfflineOperation operation,
     String message,
+    bool force,
   ) async {
-    final attempts = operation.attemptCount + 1;
+    final attempts = operation.attemptCount + (force ? 0 : 1);
     final exhausted = attempts >= operation.maxAttempts;
     final delaySeconds = min(300, pow(2, min(attempts, 8)).toInt());
     await database.failOperation(

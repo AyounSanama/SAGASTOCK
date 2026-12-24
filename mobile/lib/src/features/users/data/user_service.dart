@@ -2,18 +2,23 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/data/local_first_repository.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/security/offline_password.dart';
 
 /// Les comptes des personnes.
 class UserService {
-  UserService({ApiClient? client, FlutterSecureStorage? storage})
-    : _client = client ?? ApiClient(),
-      _storage = storage ?? const FlutterSecureStorage(),
-      _repository = LocalFirstRepository(
-        client: client ?? ApiClient(),
-        storage: storage ?? const FlutterSecureStorage(),
-      );
+  UserService({
+    ApiClient? client,
+    FlutterSecureStorage? storage,
+    AppDatabase? database,
+  }) : _client = client ?? ApiClient(),
+       _storage = storage ?? const FlutterSecureStorage(),
+       _repository = LocalFirstRepository(
+         client: client ?? ApiClient(),
+         storage: storage ?? const FlutterSecureStorage(),
+         database: database,
+       );
 
   final ApiClient _client;
   final FlutterSecureStorage _storage;

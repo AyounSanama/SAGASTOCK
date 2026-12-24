@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/data/never_loaded.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/sync/pending_sync_message.dart';
@@ -201,10 +202,16 @@ class _FundingPageState extends State<FundingPage> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               if (donors.isEmpty)
-                const ListTile(title: Text('Aucun bailleur'))
+                ListTile(
+                  title: Text(
+                    NeverLoaded.text('project.funding', 'Aucun bailleur'),
+                  ),
+                )
               else
                 for (final donor in donors)
                   Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
                       leading: const Icon(Icons.account_balance_outlined),
                       title: Text(donor['name'] as String),
@@ -217,10 +224,16 @@ class _FundingPageState extends State<FundingPage> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               if (programs.isEmpty)
-                const ListTile(title: Text('Aucun programme'))
+                ListTile(
+                  title: Text(
+                    NeverLoaded.text('project.funding', 'Aucun programme'),
+                  ),
+                )
               else
                 for (final program in programs)
                   Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
                       leading: const Icon(Icons.category_outlined),
                       title: Text(program['name'] as String),

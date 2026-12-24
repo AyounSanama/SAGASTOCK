@@ -188,14 +188,14 @@
 @section('content')
 <div class="users-page">
 @if(app(\App\Services\GovernanceService::class)->roleCode(auth()->user()) === \App\Services\GovernanceService::PROJECT_ADMIN)@include('projects.partials.project-admin-tabs', ['activeTab' => 'users'])@endif
-<x-app-page-header title="Comptes utilisateurs" description="Les comptes, leurs rôles et leurs accès.">
+<x-app-page-header :quiet="app(\App\Services\GovernanceService::class)->roleCode(auth()->user()) === \App\Services\GovernanceService::PROJECT_ADMIN" title="Comptes utilisateurs" description="Les comptes, leurs rôles et leurs accès.">
     <x-slot:actions>
         <a class="app-button app-button--secondary" href="{{ route('users.archived') }}">Comptes archivés</a>
         @if ($canCreateUsers)<button type="button" class="app-button app-button--primary" data-sheet-open="user-create-sheet">Créer un compte</button>@endif
     </x-slot:actions>
 </x-app-page-header>
 @if (session('success'))<p class="success">{{ session('success') }}</p>@endif
-@if ($errors->any())<p class="success">{{ $errors->first() }}</p>@endif
+@if ($errors->any())<p class="app-alert error" role="alert">{{ $errors->first() }}</p>@endif
         <section class="card">
             <div class="head">
                 <div>

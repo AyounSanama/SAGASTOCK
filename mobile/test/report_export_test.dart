@@ -13,6 +13,7 @@ import 'package:sagastock_mobile/src/features/reports/data/periodic_report_servi
 import 'package:sagastock_mobile/src/features/reports/data/report_catalog.dart';
 import 'package:sagastock_mobile/src/features/reports/export/png_image.dart';
 import 'package:sagastock_mobile/src/features/reports/export/report_exporter.dart';
+import 'package:sagastock_mobile/src/features/reports/export/report_pdf.dart';
 import 'package:sagastock_mobile/src/features/reports/export/report_text.dart';
 import 'package:sagastock_mobile/src/features/reports/export/zip_writer.dart';
 
@@ -172,6 +173,21 @@ Map<String, Uint8List> _unzip(Uint8List bytes) {
     at += 46 + nameLength + extra + comment;
   }
   return files;
+}
+
+/// Le contenu des pages d'un PDF est serré : on le desserre pour lire le texte.
+String _pdfText(Uint8List bytes) {
+  final text = latin1.decode(bytes);
+  final content = StringBuffer();
+  for (final match in RegExp(r'stream\n').allMatches(text)) {
+    final finish = text.indexOf('\nendstream', match.end);
+    try {
+      content.write(
+        latin1.decode(ZLibCodec().decode(bytes.sublist(match.end, finish))),
+      );
+    } catch (_) {}
+  }
+  return content.toString();
 }
 
 /// Écrit les fichiers d'exemple pour les ouvrir à la main, seulement si
@@ -425,6 +441,13 @@ void main() {
     final footer = utf8.decode(files['word/footer1.xml']!);
     expect(footer, contains('NUMPAGES'));
     expect(footer, isNot(contains('3F6A40')));
+    // Le titre et la période sont en haut : le pied ne les répète pas.
+    expect(footer, contains('>PharmaCare<'));
+    expect(footer, isNot(contains('Stock et consommation')));
+    expect(footer, isNot(contains('2026')));
+    // « Mensuel », « Annuel » : c'est le type, pas une deuxième « Période ».
+    expect(document, contains('>Type<'));
+    expect(document, isNot(contains('>Période<')));
     expect(files['word/fontTable.xml'], isNotNull);
     // Le nom comme sur la page de connexion : « Pharma » orange, « Care » vert.
     final header = utf8.decode(files['word/header1.xml']!);
@@ -434,7 +457,7 @@ void main() {
     expect(files['word/media/logo.png'], isNotNull);
   });
 
-  test('CSV : BOM, point-virgule, nombres bruts', () {
+  test('CSV : BOM, point-virgule, virgule des nombres, fiche complète', () {
     final file = buildReportFile(_report(), ReportFileFormat.csv);
     _keepSample(file);
     expect(file.bytes.sublist(0, 3), [0xEF, 0xBB, 0xBF]);
@@ -443,8 +466,12 @@ void main() {
     expect(text, contains('Période;"Année 2026"'));
     expect(
       text,
-      contains('P-1;"Paracétamol 500 mg (boîte)";12500;2.5;3;-1;12498.5'),
+      contains('P-1;"Paracétamol 500 mg (boîte)";12500;2,5;3;-1;12498,5'),
     );
+    // La même fiche que dans les autres fichiers, et le groupe de chaque chiffre.
+    expect(text, contains('Type;Annuel'));
+    expect(text, contains('Structure;'));
+    expect(text, contains('"Stock (en unités)";Entrées;2,5'));
     expect(text, contains('31/03/2027'));
   });
 
@@ -486,23 +513,48 @@ void main() {
     expect(text, contains('/Subtype /Image'));
   });
 
+  test('PDF : un texte long passe à la ligne, aucun mot perdu', () {
+    const long =
+        'Deux cartons abîmés pendant le transport, quinze boîtes ouvertes et '
+        'mouillées, refusées par le pharmacien puis rendues au fournisseur.';
+    final lines = wrapText(long, 120, 10);
+    expect(lines.length, greaterThan(3));
+    expect(lines.join(' '), long);
+    for (final line in lines) {
+      expect(textWidth(line, 10), lessThanOrEqualTo(120));
+    }
+    // Un mot plus large que la colonne est coupé, mais entier au total.
+    expect(
+      wrapText('REF-2026-ABCDEFGHIJKLMNOP', 40, 10).join(),
+      'REF-2026-ABCDEFGHIJKLMNOP',
+    );
+
+    final report = _report();
+    final section = (report['sections'] as List).first as Map<String, dynamic>;
+    ((section['rows'] as List).first as Map)['product'] = long;
+    report['scope'] = {
+      'organization':
+          'Organisation humanitaire pour la santé des familles du littoral',
+      'label': 'Centre de santé intégré de la Nouvelle Route du Bois',
+    };
+    final file = buildReportFile(report, ReportFileFormat.pdf, logo: _logo());
+    if (Platform.environment['REPORT_SAMPLES'] != null) {
+      File(
+        '${Platform.environment['REPORT_SAMPLES']}/long.pdf',
+      ).writeAsBytesSync(file.bytes);
+    }
+    final content = _pdfText(file.bytes);
+    expect(content, contains('fournisseur.'));
+    expect(content, contains('littoral'));
+    // \\205 est le signe « … » : plus rien n'est coupé.
+    expect(content, isNot(contains(r'\205')));
+  });
+
   test('PDF : le texte est écrit en Windows-1252', () {
     final file = buildReportFile(_report(), ReportFileFormat.pdf);
     final text = latin1.decode(file.bytes);
     expect(text, contains('/Title (Stock et consommation)'));
-    // Le contenu des pages est serré : on le desserre pour lire le texte.
-    final streams = RegExp(
-      r'stream\n',
-    ).allMatches(text).map((match) => match.end).toList();
-    final content = StringBuffer();
-    for (final begin in streams) {
-      final finish = text.indexOf('\nendstream', begin);
-      try {
-        content.write(
-          latin1.decode(ZLibCodec().decode(file.bytes.sublist(begin, finish))),
-        );
-      } catch (_) {}
-    }
+    final content = _pdfText(file.bytes);
     // « Année » : le « é » devient l'octet 0xE9, écrit \351.
     expect(content.toString(), contains(r'Ann\351e 2026'));
     // « 12 500 » : l'espace insécable devient l'octet 0xA0, écrit \240.

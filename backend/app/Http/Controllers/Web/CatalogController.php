@@ -260,11 +260,11 @@ class CatalogController extends Controller
     /** Crée un kit, après avoir vérifié les informations. */
     public function storeKit(Request $r, Organization $o): RedirectResponse
     {
-        $this->manage($r, $o);
-        $d = $r->validate(['code' => ['required', 'alpha_dash', 'max:60', Rule::unique('kits')->where('organization_id', $o->id)], 'name' => ['required', 'string', 'max:190'], 'description' => ['nullable', 'string', 'max:3000'], 'product_ids' => ['required', 'array', 'min:1'], 'product_ids.*' => ['uuid', 'exists:products,id'], 'quantities' => ['required', 'array'], 'quantities.*' => ['numeric', 'gt:0']]);
-        abort_unless($o->products()->whereIn('id', $d['product_ids'])->count() === count(array_unique($d['product_ids'])), 422);
+        $this->manage($r, $o, 'kits.manage');
+        $d = $r->validate(['code' => ['required', 'alpha_dash', 'max:60', Rule::unique('kits')->where('organization_id', $o->id)], 'name' => ['required', 'string', 'max:190'], 'description' => ['nullable', 'string', 'max:3000']]);
+        $items = $this->kitItems($r, $o);
         $kit = $o->kits()->create(['code' => $d['code'], 'name' => $d['name'], 'description' => $d['description'] ?? null, 'is_active' => true]);
-        $kit->products()->sync(collect($d['product_ids'])->mapWithKeys(fn ($id, $i) => [$id => ['quantity' => $d['quantities'][$i] ?? 1]]));
+        $kit->products()->sync($items);
 
         return $this->saved($r, $kit, 'kit.created', 'Kit créé.');
     }
@@ -272,11 +272,13 @@ class CatalogController extends Controller
     /** Modifie le kit. */
     public function updateKit(Request $r, Organization $o, Kit $m): RedirectResponse
     {
-        $this->manageOwned($r, $o, $m);
-        $d = $r->validate(['code' => ['required', 'alpha_dash', 'max:60', Rule::unique('kits')->where('organization_id', $o->id)->ignore($m->id)], 'name' => ['required', 'string', 'max:190'], 'description' => ['nullable', 'string', 'max:3000'], 'is_active' => ['nullable', 'boolean'], 'product_ids' => ['required', 'array', 'min:1'], 'product_ids.*' => ['uuid', 'exists:products,id'], 'quantities' => ['required', 'array'], 'quantities.*' => ['numeric', 'gt:0']]);
-        abort_unless($o->products()->whereIn('id', $d['product_ids'])->count() === count(array_unique($d['product_ids'])), 422);
+        $this->manageOwned($r, $o, $m, 'kits.manage');
+        $d = $r->validate(['code' => ['required', 'alpha_dash', 'max:60', Rule::unique('kits')->where('organization_id', $o->id)->ignore($m->id)], 'name' => ['required', 'string', 'max:190'], 'description' => ['nullable', 'string', 'max:3000'], 'is_active' => ['nullable', 'boolean']]);
+        $items = $this->kitItems($r, $o);
         $m->update(['code' => $d['code'], 'name' => $d['name'], 'description' => $d['description'] ?? null, 'is_active' => $r->boolean('is_active')]);
-        $m->products()->sync(collect($d['product_ids'])->mapWithKeys(fn ($id, $i) => [$id => ['quantity' => $d['quantities'][$i] ?? 1]]));
+        // Un produit archivé n'est plus dans le formulaire : on le garde dans le kit.
+        $archived = $m->products()->onlyTrashed()->get()->mapWithKeys(fn ($product) => [$product->id => ['quantity' => $product->pivot->quantity]])->all();
+        $m->products()->sync($items + $archived);
 
         return $this->saved($r, $m, 'kit.updated', 'Kit mis à jour.');
     }
@@ -284,13 +286,29 @@ class CatalogController extends Controller
     /** Range le kit aux archives. Rien n’est effacé. */
     public function archiveKit(Request $r, Organization $o, Kit $m): RedirectResponse
     {
-        return $this->archive($r, $o, $m, 'kit.archived', 'Kit archivé.');
+        return $this->archive($r, $o, $m, 'kit.archived', 'Kit archivé.', right: 'kits.manage');
     }
 
     /** Ressort le kit des archives. */
     public function restoreKit(Request $r, Organization $o, string $id): RedirectResponse
     {
-        return $this->restore($r, $o, Kit::onlyTrashed()->findOrFail($id), 'kit.restored', 'Kit restauré.');
+        return $this->restore($r, $o, Kit::onlyTrashed()->findOrFail($id), 'kit.restored', 'Kit restauré.', right: 'kits.manage');
+    }
+
+    /** Les produits du kit, chacun avec SA quantité. Rien n'est deviné : une quantité oubliée est refusée. */
+    private function kitItems(Request $r, Organization $o): array
+    {
+        $ids = array_unique($r->validate(['product_ids' => ['required', 'array', 'min:1'], 'product_ids.*' => ['uuid', 'exists:products,id']])['product_ids']);
+        abort_unless($o->products()->whereIn('id', $ids)->count() === count($ids), 422);
+        $rules = $messages = [];
+        foreach ($ids as $id) {
+            $rules["quantities.$id"] = FormFields::number();
+            $messages["quantities.$id.required"] = 'Donnez la quantité de chaque produit choisi.';
+            $messages["quantities.$id.gt"] = 'La quantité de chaque produit doit être plus grande que zéro.';
+        }
+        $quantities = $r->validate($rules, $messages)['quantities'];
+
+        return array_combine($ids, array_map(fn (string $id): array => ['quantity' => $quantities[$id]], $ids));
     }
 
     /** Crée une liste, après avoir vérifié les informations. */
@@ -339,8 +357,12 @@ class CatalogController extends Controller
         $this->manageOwned($r, $o, $list);
         $d = $r->validate(['product_ids' => ['required', 'array', 'min:1'], 'product_ids.*' => ['uuid', 'exists:products,id'], 'change_notes' => ['nullable', 'string', 'max:3000']]);
         abort_unless($o->products()->whereIn('id', $d['product_ids'])->count() === count(array_unique($d['product_ids'])), 422);
-        $version = $list->versions()->create(['version_number' => ((int) $list->versions()->max('version_number')) + 1, 'status' => 'draft', 'change_notes' => $d['change_notes'] ?? null]);
-        $version->products()->sync($d['product_ids']);
+        // La nouvelle version garde le contexte de la dernière (niveau de soins, pathologies…) et les quantités déjà réglées.
+        $last = $list->versions()->with('products')->orderByDesc('version_number')->first();
+        $context = $last?->only(['care_level_id', 'facility_category_id', 'target_population_ids', 'pathology_ids', 'laboratory_exam_ids', 'configuration']) ?? [];
+        $version = $list->versions()->create([...$context, 'version_number' => ((int) $last?->version_number) + 1, 'status' => 'draft', 'change_notes' => $d['change_notes'] ?? null]);
+        $settings = $last?->products->keyBy('id');
+        $version->products()->sync(collect($d['product_ids'])->unique()->mapWithKeys(fn (string $id) => [$id => $settings?->get($id)?->pivot->only(['minimum_quantity', 'maximum_quantity', 'notes']) ?? []])->all());
 
         return $this->saved($r, $version, 'standard_list.version_created', 'Nouvelle version créée.');
     }
@@ -549,16 +571,16 @@ class CatalogController extends Controller
     }
 
     /** Vérifie que la personne a le droit de modifier. */
-    private function manage(Request $r, Organization $o): void
+    private function manage(Request $r, Organization $o, string $right = 'catalog.manage'): void
     {
-        $this->allow($r, 'catalog.manage');
+        $this->allow($r, $right);
         $this->access($r, $o);
     }
 
     /** Vérifie le droit de modifier, et que l’élément est à cette organisation. */
-    private function manageOwned(Request $r, Organization $o, Model $m): void
+    private function manageOwned(Request $r, Organization $o, Model $m, string $right = 'catalog.manage'): void
     {
-        $this->manage($r, $o);
+        $this->manage($r, $o, $right);
         $this->owned($r, $o, $m);
     }
 
@@ -571,9 +593,9 @@ class CatalogController extends Controller
     }
 
     /** Range l’élément aux archives. Rien n’est effacé. */
-    private function archive(Request $r, Organization $o, Model $m, string $event, string $message, bool $deactivate = true): RedirectResponse
+    private function archive(Request $r, Organization $o, Model $m, string $event, string $message, bool $deactivate = true, string $right = 'catalog.manage'): RedirectResponse
     {
-        $this->manageOwned($r, $o, $m);
+        $this->manageOwned($r, $o, $m, $right);
         if ($deactivate && in_array('is_active', $m->getFillable())) {
             $m->update(['is_active' => false]);
         }$m->delete();
@@ -582,9 +604,9 @@ class CatalogController extends Controller
     }
 
     /** Ressort l’élément des archives. */
-    private function restore(Request $r, Organization $o, Model $m, string $event, string $message, bool $activate = true): RedirectResponse
+    private function restore(Request $r, Organization $o, Model $m, string $event, string $message, bool $activate = true, string $right = 'catalog.manage'): RedirectResponse
     {
-        $this->manageOwned($r, $o, $m);
+        $this->manageOwned($r, $o, $m, $right);
         $m->restore();
         if ($activate && in_array('is_active', $m->getFillable())) {
             $m->update(['is_active' => true]);

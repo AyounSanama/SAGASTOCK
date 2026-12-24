@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../database/app_database.dart';
 import '../network/api_client.dart';
 import '../text/plain_text.dart';
+import 'never_loaded.dart';
 
 /// Lit d'abord sur Internet, garde une copie sur le téléphone, et s'en sert quand le réseau est coupé.
 class LocalFirstRepository {
@@ -79,18 +80,82 @@ class LocalFirstRepository {
           remoteId: '${payload['id'] ?? jsonEncode(payload)}',
         ),
       );
+      await _noteLoaded(identity, collection, organizationId, entityType);
     } on DioException catch (error) {
       if (error.response != null) rethrow;
       onOffline?.call();
       // Sans Internet, on cherche soi-même dans la liste gardée.
       final found = await _searchOffline(collection, organizationId, query);
-      if (found != null) return found;
+      if (found != null) {
+        NeverLoaded.note(collection, missing: false);
+        return found;
+      }
+      final kept = await localList(
+        collection: collection,
+        organizationId: organizationId,
+        query: query,
+      );
+      NeverLoaded.note(
+        collection,
+        missing:
+            kept.isEmpty &&
+            !await _wasLoaded(identity, collection, organizationId, query),
+      );
+      return kept;
     }
     return localList(
       collection: collection,
       organizationId: organizationId,
       query: query,
     );
+  }
+
+  /// Retient que cette liste est arrivée, même si elle est vide.
+  Future<void> _noteLoaded(
+    _LocalIdentity identity,
+    String collection,
+    String? organizationId,
+    String entityType,
+  ) async {
+    NeverLoaded.note(collection, missing: false);
+    final mark = '$entityType#recue';
+    await database.putEntity(
+      localId: _localId(
+        ownerUserId: identity.userId,
+        organizationId: organizationId,
+        entityType: mark,
+        remoteId: 'recue',
+      ),
+      entityType: mark,
+      ownerUserId: identity.userId,
+      organizationId: organizationId,
+      payload: const {},
+    );
+  }
+
+  /// Dit si cette liste, ou la liste entière quand on cherche un mot, est
+  /// déjà arrivée une fois sur ce téléphone.
+  Future<bool> _wasLoaded(
+    _LocalIdentity identity,
+    String collection,
+    String? organizationId,
+    Map<String, dynamic> query,
+  ) async {
+    for (final asked in [
+      query,
+      if (query.containsKey('search')) ...[
+        {...query}..remove('search'),
+        {...query, 'search': ''},
+      ],
+    ]) {
+      final marks = await database.entitiesFor(
+        entityType: '${_collectionKey(collection, asked)}#recue',
+        ownerUserId: identity.userId,
+        organizationId: organizationId,
+      );
+      if (marks.isNotEmpty) return true;
+    }
+    return false;
   }
 
   /// Cherche un mot dans la liste entière gardée sur le téléphone.
@@ -227,6 +292,7 @@ class LocalFirstRepository {
     );
     // Plusieurs copies peuvent exister (avec ou sans organisation) : on prend
     // la plus récente, déjà en tête de liste. « single » plantait (22/12/2026).
+    NeverLoaded.note(collection, missing: local.isEmpty);
     if (local.isEmpty) return <String, dynamic>{};
     final exact = local.where(
       (row) => organizationId == null

@@ -14,7 +14,10 @@ use App\Http\Middleware\EnforcePasswordChange;
 use App\Http\Middleware\EnforceTwoFactorSetup;
 use App\Http\Middleware\ExtendMobileTokenLifetime;
 use App\Http\Middleware\AddSecurityHeaders;
+use App\Services\DelegatedRightsService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -62,4 +65,16 @@ return Application::configure(basePath: dirname(__DIR__))
 
             return $error;
         });
+        // Refus sans explication : si c'est le chef qui a coupé le droit, on le dit clairement (lot D4).
+        $explain = function (Throwable $error): Throwable {
+            $refused = $error instanceof AuthorizationException || $error->getStatusCode() === 403;
+            if (! $refused || ! in_array($error->getMessage(), ['', 'This action is unauthorized.'], true)) {
+                return $error;
+            }
+            $message = app(DelegatedRightsService::class)->refusalMessage(request());
+
+            return $message ? new HttpException(403, $message) : $error;
+        };
+        $exceptions->map(HttpException::class, $explain);
+        $exceptions->map(AuthorizationException::class, $explain);
     })->create();

@@ -38,6 +38,8 @@ class AppBadge extends StatelessWidget {
     final (background, foreground) = _colors;
     return Semantics(
       label: label,
+      // Sans cela, un lecteur d'écran dirait l'état deux fois.
+      excludeSemantics: true,
       child: Container(
         constraints: const BoxConstraints(minHeight: 24),
         padding: const EdgeInsets.symmetric(

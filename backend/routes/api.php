@@ -47,6 +47,7 @@ Route::prefix('v1')->group(function (): void {
         Route::put('/configuration/workflows/{workflow}/draft', [ConfigurationWorkflowController::class, 'draft'])->middleware('permission:configuration.view');
         Route::get('/dashboard', [DashboardController::class, 'index']);
         Route::get('/notifications', [NotificationController::class, 'index']);
+        Route::get('/notifications/news', [NotificationController::class, 'news']);
         Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
         Route::post('/notifications/{notification}/read', [NotificationController::class, 'read']);
         Route::get('/organizations/{organization}/operational-report', [OperationalReportController::class, 'index']);
@@ -135,7 +136,12 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/organizations/{organization}/dispensations/{dispensation}/return', [DispensationController::class, 'returnDispensation']);
         });
         Route::get('/auth/me', [AuthController::class, 'me']);
+        // Lot D6 : les boutons de droits du chef. Le service vérifie qui a le droit de régler quoi.
+        Route::get('/profile/rights', [\App\Http\Controllers\Api\V1\RightsController::class, 'index']);
+        Route::put('/profile/rights/{type}/{place}/{key}', [\App\Http\Controllers\Api\V1\RightsController::class, 'update'])->whereIn('type', ['mission', 'project', 'site', 'user']);
         Route::put('/auth/locale', [AuthController::class, 'updateLocale']);
+        // La personne abandonne, sur son téléphone, un envoi que le serveur avait refusé (lot V4).
+        Route::delete('/auth/refused/{key}', [\App\Http\Controllers\Api\V1\RefusedOperationController::class, 'destroy'])->whereUuid('key');
         Route::put('/auth/theme', [\App\Http\Controllers\Api\V1\PreferenceController::class, 'theme']);
         // Double authentification : jamais de copie de la réponse (elle contient des secrets), et 6 essais par minute.
         Route::middleware('throttle:6,1')->withoutMiddleware('idempotency')->group(function (): void {
@@ -262,10 +268,10 @@ Route::prefix('v1')->group(function (): void {
         Route::put('/organizations/{organization}/catalog/batches/{batch}', [CatalogController::class, 'updateBatch'])->middleware('permission:batches.manage');
         Route::delete('/organizations/{organization}/catalog/batches/{batch}', [CatalogController::class, 'archiveBatch'])->middleware('permission:batches.manage');
         Route::post('/organizations/{organization}/catalog/batches/archived/{batch}/restore', [CatalogController::class, 'restoreBatch'])->middleware('permission:batches.manage');
-        Route::post('/organizations/{organization}/catalog/kits', [CatalogController::class, 'storeKit'])->middleware('permission:catalog.manage');
-        Route::put('/organizations/{organization}/catalog/kits/{kit}', [CatalogController::class, 'updateKit'])->middleware('permission:catalog.manage');
-        Route::delete('/organizations/{organization}/catalog/kits/{kit}', [CatalogController::class, 'archiveKit'])->middleware('permission:catalog.manage');
-        Route::post('/organizations/{organization}/catalog/kits/archived/{kit}/restore', [CatalogController::class, 'restoreKit'])->middleware('permission:catalog.manage');
+        Route::post('/organizations/{organization}/catalog/kits', [CatalogController::class, 'storeKit'])->middleware('permission:kits.manage');
+        Route::put('/organizations/{organization}/catalog/kits/{kit}', [CatalogController::class, 'updateKit'])->middleware('permission:kits.manage');
+        Route::delete('/organizations/{organization}/catalog/kits/{kit}', [CatalogController::class, 'archiveKit'])->middleware('permission:kits.manage');
+        Route::post('/organizations/{organization}/catalog/kits/archived/{kit}/restore', [CatalogController::class, 'restoreKit'])->middleware('permission:kits.manage');
         Route::get('/organizations/{organization}/catalog/lists', [CatalogController::class, 'lists'])->middleware('permission:catalog.view');
         Route::post('/organizations/{organization}/catalog/lists', [CatalogController::class, 'storeList'])->middleware('permission:standard_lists.manage|catalog.manage');
         Route::put('/organizations/{organization}/catalog/lists/{standardList}', [CatalogController::class, 'updateList'])->middleware('permission:standard_lists.manage|catalog.manage');

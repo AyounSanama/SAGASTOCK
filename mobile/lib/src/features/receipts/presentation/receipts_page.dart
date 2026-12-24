@@ -1,7 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
+import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
@@ -22,7 +24,7 @@ class ReceiptsPage extends StatefulWidget {
 }
 
 /// Ce que « ReceiptsPage » retient pendant qu'on s'en sert.
-class _ReceiptsPageState extends State<ReceiptsPage> {
+class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
   final _service = ReceiptService();
   List<Map<String, dynamic>> _organizations = [];
   List<Map<String, dynamic>> _receipts = [];
@@ -37,6 +39,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
   @override
   void initState() {
     super.initState();
+    refreshWhenStockMoves(() => _loadReceipts(spinner: false));
     AuthService().cachedUser().then((user) {
       if (mounted) setState(() => _user = user);
     });
@@ -67,11 +70,11 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
   }
 
   /// Charge les réceptions.
-  Future<void> _loadReceipts() async {
+  Future<void> _loadReceipts({bool spinner = true}) async {
     final organizationId = _organizationId;
     if (organizationId == null) return;
     setState(() {
-      _loading = true;
+      if (spinner) _loading = true;
       _error = null;
     });
     try {
@@ -88,7 +91,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
       if (mounted) {
         setState(() {
           _error = error.response?.statusCode == 403
-              ? 'Le module Réceptions est désactivé ou votre rôle ne permet pas cet accès.'
+              ? 'Le module Entrées en stock est désactivé ou votre rôle ne permet pas cet accès.'
               : 'Chargement impossible. Les données hors connexion restent disponibles.';
         });
       }
@@ -199,12 +202,16 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Liste jamais reçue : on ne connaît pas le nombre, « 0 » serait faux.
+    final unknown =
+        _receipts.isEmpty &&
+        NeverLoaded.has('offline_receipts_$_organizationId');
     final draftCount = _receipts
         .where((item) => item['status'] == 'draft')
         .length;
     return Scaffold(
       drawer: const AppNavigationDrawer(),
-      appBar: AppBar(title: const Text('Réceptions')),
+      appBar: AppBar(title: const Text('Entrées en stock')),
       // Seul qui peut gérer les réceptions voit ce bouton (pas l'Utilisateur
       // du Site, que le serveur refuserait ; vu le 22/12/2026).
       floatingActionButton: !ApplicationAccess.allows(_user, 'receipts.manage')
@@ -263,7 +270,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                 Expanded(
                   child: _Summary(
                     label: 'Réceptions',
-                    value: '${_receipts.length}',
+                    value: unknown ? '—' : '${_receipts.length}',
                     icon: Icons.move_to_inbox_outlined,
                     color: AppTheme.blue,
                   ),
@@ -272,7 +279,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                 Expanded(
                   child: _Summary(
                     label: 'Brouillons',
-                    value: '$draftCount',
+                    value: unknown ? '—' : '$draftCount',
                     icon: Icons.pending_actions_outlined,
                     color: AppTheme.orange,
                   ),
@@ -302,7 +309,13 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                         color: AppTheme.muted,
                       ),
                       SizedBox(height: 10),
-                      Text('Aucune réception enregistrée'),
+                      Text(
+                        NeverLoaded.text(
+                          'offline_receipts_$_organizationId',
+                          'Aucune réception enregistrée',
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
                     ],
                   ),
                 ),
@@ -315,6 +328,8 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                   // validée sans Internet) ne se valide pas une 2e fois.
                   onValidate:
                       receipt['status'] == 'draft' &&
+                          // Sans le droit, le serveur refuserait : pas de bouton.
+                          ApplicationAccess.allows(_user, 'receipts.manage') &&
                           !ReceiptService.hasPendingAction(receipt)
                       ? () => _validate(receipt)
                       : null,
@@ -896,6 +911,8 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
                       ),
                       for (var index = 0; index < _lines.length; index++)
                         Card(
+                          // Un peu d'air entre deux cartes.
+                          margin: const EdgeInsets.only(bottom: 10),
                           child: ListTile(
                             title: Text(
                               widget.products
@@ -987,6 +1004,8 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
   Widget _productCard(int index) {
     final line = _lines[index];
     return Card(
+      // Un peu d'air entre deux cartes.
+      margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -1062,6 +1081,8 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
   Widget _lotCard(int index) {
     final line = _lines[index];
     return Card(
+      // Un peu d'air entre deux cartes.
+      margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(

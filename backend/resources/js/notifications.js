@@ -15,6 +15,8 @@ document.addEventListener('DOMContentLoaded', () => {
         count.hidden = value === 0;
         center.querySelector('summary').setAttribute('aria-label', `${t('Notifications')} : ${value}${t(' non lues')}`);
     };
+    // stock-watch.js demande le nombre toutes les 30 secondes : la cloche le montre.
+    center.addEventListener('notifications:count', event => badge(event.detail));
     const request = async (path = '', method = 'GET') => {
         const response = await fetch(center.dataset.url + path, {
             method, credentials: 'same-origin',

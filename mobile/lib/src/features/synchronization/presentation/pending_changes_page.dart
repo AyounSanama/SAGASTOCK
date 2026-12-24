@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/sync/sync_bootstrap.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_banner_bar.dart';
@@ -15,11 +17,19 @@ import '../../auth/data/auth_service.dart';
 /// (par exemple un code déjà pris). Rien n'est perdu : on corrige et on
 /// renvoie, ou on abandonne volontairement.
 class PendingChangesPage extends StatefulWidget {
-  const PendingChangesPage({super.key, this.database, this.ownerUserId});
+  const PendingChangesPage({
+    super.key,
+    this.database,
+    this.ownerUserId,
+    this.tellServer,
+  });
 
   /// Pour les essais : une base et une personne données à l'avance.
   final AppDatabase? database;
   final String? ownerUserId;
+
+  /// Dit au serveur qu'un envoi refusé est abandonné (remplacé dans les essais).
+  final Future<void> Function(OfflineOperation operation)? tellServer;
 
   @override
   State<PendingChangesPage> createState() => _PendingChangesPageState();
@@ -49,11 +59,13 @@ class _PendingChangesPageState extends State<PendingChangesPage> {
   /// Envoie tout de suite, puis dit simplement ce qui s'est passé.
   Future<void> _sendNow() async {
     setState(() => _sending = true);
-    final report = await SyncBootstrap.syncNow();
+    final report = await SyncBootstrap.syncNow(force: true);
     if (!mounted) return;
     setState(() => _sending = false);
     final text = report.processed == 0
         ? 'Rien n’est parti : pas d’internet, ou rien de prêt à envoyer.'
+        : report.postponed > 0
+        ? '${report.succeeded} envoyé(s). Le serveur ne répond pas : le reste repartira tout seul, rien n’est perdu.'
         : report.failed == 0
         ? '${report.succeeded} changement(s) envoyé(s).'
         : '${report.succeeded} envoyé(s), ${report.failed} à corriger.';
@@ -204,6 +216,21 @@ class _PendingChangesPageState extends State<PendingChangesPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('$count changement(s) abandonné(s).')),
     );
+    unawaited(
+      (widget.tellServer ?? _tellServer)(operation).catchError((Object _) {}),
+    );
+  }
+
+  /// Le serveur avait gardé ce refus : on lui dit de l'oublier. Sans cela, la
+  /// Coordination verrait encore « Échec de synchro ». Sans Internet, cela
+  /// attend et part tout seul.
+  Future<void> _tellServer(OfflineOperation operation) async {
+    await OfflineOperationService(database: _database).execute(
+      method: 'DELETE',
+      endpoint: '/auth/refused/${operation.idempotencyKey}',
+      payload: const {},
+      entityType: 'refused',
+    );
   }
 }
 
@@ -214,6 +241,7 @@ bool isBlocked(OfflineOperation operation) =>
 /// Ce que l'action fait, en mots simples : « Création — Compte ».
 String operationTitle(OfflineOperation operation) {
   final endpoint = operation.endpoint;
+  if (operation.entityType == 'refused') return 'Abandon d’un envoi refusé';
   // Le dernier morceau de l'adresse dit souvent ce qu'on fait (« validate »…).
   final last = endpoint.split('/').last;
   final action = endpoint.contains('reset-password')
@@ -228,6 +256,13 @@ String operationTitle(OfflineOperation operation) {
               'unlock' => 'Déblocage',
               'publish' => 'Mise en service',
               'submit' => 'Envoi pour validation',
+              'start' => 'Démarrage',
+              'count' => 'Comptage',
+              'return' => 'Retour',
+              'decision' => 'Décision',
+              'prepare' => 'Préparation',
+              'release' => 'Libération',
+              'compensate' => 'Annulation',
               _ => null,
             } ??
             switch (operation.method) {
@@ -264,6 +299,7 @@ String operationTitle(OfflineOperation operation) {
     'medical_configuration' => 'Configuration médicale',
     'configuration' => 'Parcours de configuration',
     'preferences' => 'Préférence',
+    'rights' => 'Droit',
     'account' => 'Compte',
     'project' => 'Financement du projet',
     // Les décisions de la Coordination : une FOSA ou un compte.

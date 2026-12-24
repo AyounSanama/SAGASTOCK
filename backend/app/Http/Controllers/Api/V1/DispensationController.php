@@ -261,7 +261,7 @@ class DispensationController extends Controller
                 if ($prescriptionItem && (float) $prescriptionItem->quantity_dispensed + $requested > (float) $prescriptionItem->quantity_prescribed) throw ValidationException::withMessages(['items' => 'La quantité dépasse le reliquat prescrit.']);
                 $allocations = $this->ledger->fefo($organization, $site, $product->id, $requested);
                 $available = (float) $allocations->sum('suggested_quantity');
-                if (! $allowPartial && $available + .0001 < $requested) throw ValidationException::withMessages(['items' => "Stock FEFO insuffisant pour {$product->name}."]);
+                if (! $allowPartial && $available + .0001 < $requested) throw ValidationException::withMessages(['items' => "Stock insuffisant pour {$product->name}."]);
                 $first = true;
                 foreach ($allocations as $allocation) {
                     $movement = $this->ledger->record($organization, $site, $allocation['batch'], 'issue', $allocation['suggested_quantity'], $request->user()->id, ['reference_type' => 'dispensation', 'reference_id' => $model->id, 'reason' => 'Dispensation '.$model->reference]);

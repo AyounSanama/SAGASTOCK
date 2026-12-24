@@ -4,7 +4,7 @@
 @section('page-title', $projectMode ? 'Mon projet' : 'Configuration des projets')
 @section('content')
 <x-app-page-header :title="$projectMode ? 'Mon projet' : 'Configuration des projets'" :description="$projectMode ? 'Consultez les informations et paramètres autorisés du projet qui vous est affecté.' : 'Gérez les projets de votre coordination, leurs responsables, leurs bailleurs et leur configuration.'">
- <x-slot:actions>@if($canCreateProject)<a class="app-button app-button--secondary" href="{{ route('modules.funding') }}">Bailleurs &amp; Programmes</a><x-app-button type="button" icon="add" data-sheet-open="project-create-sheet">Créer un projet</x-app-button>@endif</x-slot:actions>
+ <x-slot:actions>@if($canCreateProject)<x-app-button type="button" icon="add" data-sheet-open="project-create-sheet">Créer un projet</x-app-button>@endif</x-slot:actions>
 </x-app-page-header>
 @if($projectMode)@include('projects.partials.project-admin-tabs', ['activeTab' => 'project'])@endif
 @unless($projectMode)
@@ -67,13 +67,13 @@
    <label>Délai de livraison<select name="delivery_lead_time_months"><option value="">Non renseigné</option>@foreach(range(1, 12) as $month)<option value="{{ $month }}" @selected(old('delivery_lead_time_months')==$month)>{{ $month }} mois</option>@endforeach</select></label>
    <label>Stock de sécurité<select name="safety_stock_months"><option value="">Non renseigné</option>@foreach(\App\Models\HealthFacility::SAFETY_STOCK_OPTIONS as $months){{-- Décision D-06 : 0,25 à 2 mois --}}<option value="{{ $months }}" @selected((string) (float) old('safety_stock_months', '') === (string) (float) $months)>{{ str_replace('.', ',', (string) $months) }} mois</option>@endforeach</select></label>
   </div></section>
-  <section><h3>Premier Admin Projet <small>(facultatif)</small></h3><p>Vous pouvez créer maintenant le compte administrateur rattaché à ce projet, ou plus tard depuis la gestion des comptes. Le rôle Admin Projet est automatique ; l’utilisateur devra changer son mot de passe à la première connexion.</p><div class="form-grid">
+  @if(auth()->user()->hasPermission('users.manage'))<section><h3>Premier Admin Projet <small>(facultatif)</small></h3><p>Vous pouvez créer maintenant le compte administrateur rattaché à ce projet, ou plus tard depuis la gestion des comptes. Le rôle Admin Projet est automatique ; l’utilisateur devra changer son mot de passe à la première connexion.</p><div class="form-grid">
    <label>Prénom<input name="admin[first_name]" value="{{ old('admin.first_name') }}"></label><label>Nom<input name="admin[last_name]" value="{{ old('admin.last_name') }}"></label>
    <label>Email de connexion<input type="email" name="admin[email]" value="{{ old('admin.email') }}"></label><label>Téléphone<input name="admin[phone]" value="{{ old('admin.phone') }}"></label>
    <label>Identifiant<input name="admin[username]" value="{{ old('admin.username') }}"></label><label>Rôle<input value="Admin Projet" readonly></label>
    <label>Mot de passe<input type="password" name="admin[password]" autocomplete="new-password"></label><label>Confirmation<input type="password" name="admin[password_confirmation]" autocomplete="new-password"></label>
-  </div></section>
-  <div class="form-sheet-actions"><x-app-button type="button" variant="danger-outline" data-sheet-close="project-create-sheet">Annuler</x-app-button><x-app-button type="submit" icon="add">Créer le projet</x-app-button></div>
+  </div></section>@endif
+  <div class="form-sheet-actions"><x-app-button type="button" variant="secondary" data-sheet-close="project-create-sheet">Annuler</x-app-button><x-app-button type="submit" icon="add">Créer le projet</x-app-button></div>
  </form>
 </x-form-sheet>
 @endif

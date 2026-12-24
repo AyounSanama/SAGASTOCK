@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/sync/stock_watch.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../data/notification_service.dart';
@@ -42,6 +43,7 @@ class _NotificationBellState extends State<NotificationBell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     NotificationService.changes.addListener(_recount);
+    StockWatch.changes.addListener(_ask);
     unawaited(_start());
     // On regarde à nouveau toutes les deux minutes, comme la synchronisation.
     _timer = Timer.periodic(
@@ -55,6 +57,7 @@ class _NotificationBellState extends State<NotificationBell>
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     NotificationService.changes.removeListener(_recount);
+    StockWatch.changes.removeListener(_ask);
     super.dispose();
   }
 
@@ -73,6 +76,9 @@ class _NotificationBellState extends State<NotificationBell>
   /// Des messages viennent d'être lus sur une autre page : on recompte.
   void _recount() =>
       unawaited(_show(widget.countSaved ?? () => _service.savedUnreadCount()));
+
+  /// Du stock a bougé : il y a peut-être un nouveau message.
+  void _ask() => unawaited(_refresh());
 
   /// Demande le nombre au serveur.
   Future<void> _refresh() =>

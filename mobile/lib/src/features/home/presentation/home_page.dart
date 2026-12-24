@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/access/application_access.dart';
+import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/theme/module_icon_registry.dart';
@@ -14,23 +15,49 @@ import '../../dispensations/data/dispensation_draft.dart';
 import '../../stocks/presentation/stocks_page.dart' show frenchNumberText;
 
 /// La page d'accueil.
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key, this.loadFuture});
 
   @visibleForTesting
   final Future<List<dynamic>>? loadFuture;
 
   @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+/// Ce que l'accueil retient pendant qu'on s'en sert.
+class _HomePageState extends State<HomePage> with RefreshAfterSync {
+  late Future<List<dynamic>> _data = widget.loadFuture ?? _read();
+
+  @override
+  void initState() {
+    super.initState();
+    refreshWhenStockMoves(_reload);
+  }
+
+  /// Demande les chiffres et la personne connectée.
+  Future<List<dynamic>> _read() => Future.wait<dynamic>([
+    DashboardService().load(),
+    AuthService().cachedUser(),
+  ]);
+
+  /// Reprend les chiffres. Les anciens restent à l'écran en attendant.
+  Future<void> _reload() async {
+    final fresh = _read();
+    setState(() => _data = fresh);
+    try {
+      await fresh;
+    } catch (_) {
+      // L'écran le montre déjà.
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => Scaffold(
     drawer: const AppNavigationDrawer(),
     body: SafeArea(
       child: FutureBuilder<List<dynamic>>(
-        future:
-            loadFuture ??
-            Future.wait<dynamic>([
-              DashboardService().load(),
-              AuthService().cachedUser(),
-            ]),
+        future: _data,
         builder: (context, snapshot) {
           final data =
               snapshot.data?.first as Map<String, dynamic>? ?? const {};
@@ -47,7 +74,7 @@ class HomePage extends StatelessWidget {
               '${user?['role'] ?? ''}'.toLowerCase() == 'project_admin';
 
           return RefreshIndicator(
-            onRefresh: () => DashboardService().load(),
+            onRefresh: _reload,
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
@@ -300,20 +327,32 @@ class _SummaryCards extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = constraints.maxWidth >= 680 ? 4 : 2;
-        final width =
-            (constraints.maxWidth - AppSpacing.md * (columns - 1)) / columns;
-        return Wrap(
-          spacing: AppSpacing.md,
-          runSpacing: AppSpacing.md,
+        // Ligne par ligne : les cartes d'une même ligne ont la même hauteur.
+        return Column(
           children: [
-            for (final item in items)
-              SizedBox(
-                width: width,
-                child: _SummaryCard(
-                  data: item,
-                  value: frenchNumberText(item.value ?? stats[item.key] ?? 0),
+            for (var start = 0; start < items.length; start += columns) ...[
+              if (start > 0) const SizedBox(height: AppSpacing.md),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = start; i < start + columns; i++) ...[
+                      if (i > start) const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: i < items.length
+                            ? _SummaryCard(
+                                data: items[i],
+                                value: frenchNumberText(
+                                  items[i].value ?? stats[items[i].key] ?? 0,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ],
                 ),
               ),
+            ],
           ],
         );
       },
@@ -495,6 +534,20 @@ class _ActionData {
 class _QuickAction extends StatelessWidget {
   const _QuickAction({required this.data});
   final _ActionData data;
+
+  /// Le nom écrit sous l'icône.
+  Widget _label() => Text(
+    data.label,
+    maxLines: 2,
+    textAlign: TextAlign.center,
+    style: TextStyle(
+      color: AppTheme.ink,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+      height: 1.2,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => InkWell(
     onTap: () => context.go(data.route),
@@ -514,17 +567,11 @@ class _QuickAction extends StatelessWidget {
             child: Icon(data.icon, color: AppTheme.orange, size: 27),
           ),
           const SizedBox(height: 8),
-          Text(
-            data.label,
-            maxLines: 2,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppTheme.ink,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              height: 1.2,
-            ),
-          ),
+          // Un mot seul (« Dispensation ») ne se coupe jamais : il rétrécit un peu.
+          if (data.label.contains(' '))
+            _label()
+          else
+            FittedBox(fit: BoxFit.scaleDown, child: _label()),
         ],
       ),
     ),
@@ -639,7 +686,8 @@ class _ActivityRow extends StatelessWidget {
         child: Icon(Icons.check_rounded, color: AppTheme.orange),
       ),
       title: Text(
-        _humanEvent('${item['event'] ?? ''}'),
+        // Le serveur envoie déjà le nom en français.
+        '${item['label'] ?? _humanEvent('${item['event'] ?? ''}')}',
         style: const TextStyle(fontWeight: FontWeight.w700),
       ),
       subtitle: date.isEmpty ? null : Text(_readableDate(date)),

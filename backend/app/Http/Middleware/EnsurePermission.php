@@ -23,13 +23,16 @@ class EnsurePermission
             ->contains(fn (string $candidate) => $request->user()->hasPermission($candidate));
 
         if (! $allowed) {
+            // Un droit coupé par le chef : on le dit clairement (lot D4).
+            $cut = app(\App\Services\DelegatedRightsService::class)->isCut($request->user(), collect(explode('|', $permission)));
+            $message = $cut ? \App\Services\DelegatedRightsService::CUT_MESSAGE : null;
             if ($request->hasSession()) {
                 $request->session()->flash('error', 'Vous n’êtes pas autorisé à accéder à cette page.');
             }
 
             return $request->expectsJson()
-                ? response()->json(['message' => 'Action non autorisée.'], 403)
-                : response()->view('errors.403', ['message' => 'Vous n’êtes pas autorisé à accéder à cette page.'], 403);
+                ? response()->json(['message' => $message ?? 'Action non autorisée.'], 403)
+                : response()->view('errors.403', ['message' => $message ?? 'Vous n’êtes pas autorisé à accéder à cette page.'], 403);
         }
 
         return $next($request);

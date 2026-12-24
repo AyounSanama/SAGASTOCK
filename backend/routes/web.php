@@ -48,6 +48,7 @@ Route::middleware('auth')->group(function () {
     // Les propositions sous les barres de recherche.
     Route::get('/suggestions/{source}', \App\Http\Controllers\SuggestionController::class)->middleware('throttle:120,1')->name('suggestions');
     Route::get('/profile/notifications', [\App\Http\Controllers\Web\NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('/profile/notifications/news', [\App\Http\Controllers\Web\NotificationController::class, 'news'])->name('notifications.news');
     Route::post('/profile/notifications/read-all', [\App\Http\Controllers\Web\NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/profile/notifications/{notification}/read', [\App\Http\Controllers\Web\NotificationController::class, 'read'])->name('notifications.read');
     Route::redirect('/setup', '/configuration/organization')->name('setup.index');
@@ -127,12 +128,15 @@ Route::middleware('auth')->group(function () {
         Route::post('/accounts/{user}/suspend', [\App\Http\Controllers\Web\CoordinationController::class, 'suspendAccount'])->name('accounts.suspend');
         Route::post('/accounts/{user}/reactivate', [\App\Http\Controllers\Web\CoordinationController::class, 'reactivateAccount'])->name('accounts.reactivate');
         Route::post('/accounts/{user}/unlock', [\App\Http\Controllers\Web\CoordinationController::class, 'unlockAccount'])->name('accounts.unlock');
+        // Lot D3 : activer ou désactiver un droit des Admin Projet d'un projet.
+        Route::put('/projects/{project}/rights/{key}', [\App\Http\Controllers\Web\SettingsController::class, 'projectRight'])->name('projects.right');
     });
     Route::get('/funding', [FundingController::class, 'home'])->middleware('permission:funding.view')->name('modules.funding');
     Route::get('/health-facilities', [StructureController::class, 'home'])->middleware('permission:health_facilities.view')->name('modules.health-facilities');
     Route::get('/dispensing-sites', [StructureController::class, 'sites'])->middleware('permission:dispensing_sites.view')->name('modules.dispensing-sites');
     Route::get('/users', [WebUserController::class, 'index'])->middleware('permission:users.view')->name('users.index');
     Route::get('/standard-lists', [ProjectStandardListController::class, 'home'])->middleware('permission:standard_lists.view')->name('modules.standard-lists');
+    Route::get('/kits', [CatalogController::class, 'home'])->defaults('section', 'kits')->middleware('permission:kits.manage')->name('modules.kits');
     Route::get('/products', [CatalogController::class, 'home'])->defaults('section', 'products')->middleware('permission:products.view')->name('modules.products');
     Route::get('/stocks', [StockController::class, 'home'])->middleware('permission:stocks.view')->name('modules.stocks');
     Route::get('/receipts', [ReceiptController::class, 'home'])->middleware('permission:receipts.view')->name('modules.receipts');
@@ -144,7 +148,7 @@ Route::middleware('auth')->group(function () {
     // Les rapports par période : aperçu à imprimer (PDF) et fichiers Excel, Word, CSV.
     Route::get('/reports/print', [\App\Http\Controllers\Web\OperationalReportController::class, 'print'])->middleware('permission:reports.view')->name('modules.reports.print');
     Route::get('/reports/export', [\App\Http\Controllers\Web\OperationalReportController::class, 'export'])->middleware('permission:reports.view')->name('modules.reports.export');
-    Route::get('/synchronization', [ModulePlaceholderController::class, 'show'])->defaults('module', 'synchronization')->middleware('permission:synchronization.view')->name('modules.synchronization');
+    Route::get('/synchronization', [\App\Http\Controllers\Web\SynchronizationController::class, 'index'])->middleware('permission:synchronization.view')->name('modules.synchronization');
     Route::get('/settings', [ModulePlaceholderController::class, 'show'])->defaults('module', 'settings')->middleware('permission:settings.view')->name('modules.settings');
     Route::get('/project-settings', [ModulePlaceholderController::class, 'show'])->defaults('module', 'project-settings')->middleware('permission:project_settings.view')->name('modules.project-settings');
     Route::get('/site-settings', [ModulePlaceholderController::class, 'show'])->defaults('module', 'site-settings')->middleware('permission:site_settings.view')->name('modules.site-settings');
@@ -159,6 +163,9 @@ Route::middleware('auth')->group(function () {
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     // La page Paramètres : apparence, langue et double authentification.
     Route::get('/profile/settings', [\App\Http\Controllers\Web\SettingsController::class, 'show'])->name('settings.show');
+    // Lot D4 : l'Admin Projet active ou désactive un droit d'une de ses FOSA.
+    Route::put('/profile/rights/sites/{site}/{key}', [\App\Http\Controllers\Web\SettingsController::class, 'siteRight'])->name('settings.sites.right');
+    Route::put('/profile/rights/agents/{user}/{key}', [\App\Http\Controllers\Web\SettingsController::class, 'agentRight'])->name('settings.agents.right');
     Route::post('/profile/theme', [\App\Http\Controllers\Web\SettingsController::class, 'theme'])->name('settings.theme');
     // Si on recharge la page après un formulaire, on revient simplement aux Paramètres.
     Route::get('/profile/two-factor/{step?}', fn () => redirect()->route('settings.show'));
@@ -172,6 +179,8 @@ Route::middleware('auth')->group(function () {
     // Réservé à l'Admin Sago : les réglages de toute l'application et le journal d'audit.
     Route::middleware('role:sago_admin')->group(function () {
         Route::put('/sago/application-settings', [\App\Http\Controllers\Web\SettingsController::class, 'application'])->name('settings.application');
+        // Lot D2 : activer ou désactiver un droit d'une Coordination.
+        Route::put('/sago/coordinations/{mission}/rights/{key}', [\App\Http\Controllers\Web\SettingsController::class, 'coordinationRight'])->name('sago.coordinations.right');
         Route::get('/sago/audit', [\App\Http\Controllers\Web\AuditTrailController::class, 'index'])->middleware('permission:audit.view')->name('sago.audit');
         Route::post('/sago/coordinations/{mission}/restore', [OrganizationConfigurationController::class, 'restoreCoordination'])->name('sago.coordinations.restore');
         // Depuis le journal : débloquer, désactiver ou réactiver un compte Coordination.

@@ -26,6 +26,9 @@ const _bottom = 44.0;
 /// Le haut de la zone où l'on écrit (sous l'en-tête).
 const _top = 512.0;
 
+/// L'espace entre deux lignes d'un même texte (en nombre de fois sa taille).
+const _leading = 1.25;
+
 /// La largeur utile d'une page.
 const _usable = _pageWidth - 2 * _margin;
 
@@ -57,6 +60,10 @@ String _n(double value) {
   return text.replaceAll(RegExp(r'\.?0+$'), '');
 }
 
+/// La taille du texte dans les tableaux, et l'espace à gauche et à droite.
+const _cellSize = 10.0;
+const _cellPad = 10.0;
+
 /// Les trois polices : normale, grasse, penchée.
 enum _Font { regular, bold, italic }
 
@@ -81,42 +88,37 @@ class _Layout {
     _newPage();
     // À gauche : le titre et la période.
     final top = y;
-    _text(
-      _fit('${report['title'] ?? ''}', _usable - 290, 18, _Font.bold),
-      _margin,
-      top - 18,
+    final title = wrapText(
+      '${report['title'] ?? ''}',
+      _usable - 290,
       18,
-      _Font.bold,
-      ReportColors.ink,
+      bold: true,
     );
+    _lines(title, _margin, top - 18, 18, _Font.bold, ReportColors.ink);
+    final under = (title.length - 1) * 18 * _leading;
     _text(
       '${reportMap(report['period'])['label'] ?? ''}',
       _margin,
-      top - 36,
+      top - 36 - under,
       12,
       _Font.bold,
       ReportColors.orange,
     );
-    // À droite : Organisation, Structure, Période, Édité par, Édité le.
+    // À droite : Organisation, Structure, Type, Édité par, Édité le.
     const metaX = _pageWidth - _margin - 270;
     var metaY = top - 9;
     for (final (label, value) in reportMeta(report)) {
       _text(label, metaX, metaY, 9.5, _Font.regular, ReportColors.grey);
-      _text(
-        _fit(value, 190, 9.5, _Font.bold),
-        metaX + 80,
-        metaY,
-        9.5,
-        _Font.bold,
-        ReportColors.ink,
-      );
-      metaY -= 14;
+      // Un nom long passe à la ligne : il n'est jamais coupé.
+      final lines = wrapText(value, 190, 9.5, bold: true);
+      _lines(lines, metaX + 80, metaY, 9.5, _Font.bold, ReportColors.ink);
+      metaY -= 14 + (lines.length - 1) * 9.5 * _leading;
     }
     if (dataStamp != null) {
       _text(dataStamp, metaX, metaY - 2, 9.5, _Font.italic, ReportColors.grey);
       metaY -= 16;
     }
-    y = metaY - 10;
+    y = math.min(metaY, top - 36 - under) - 10;
     _panels(reportSummaryGroups(report));
     for (final section in reportMaps(report['sections'])) {
       _section(section);
@@ -129,8 +131,9 @@ class _Layout {
     const top = _pageHeight - _margin;
     var x = _margin;
     if (hasLogo) {
-      _page.write('q 26 0 0 26 ${_n(_margin)} ${_n(top - 26)} cm /Logo Do Q\n');
-      x += 32;
+      // 30 points de haut, comme dans tous les fichiers.
+      _page.write('q 30 0 0 30 ${_n(_margin)} ${_n(top - 28)} cm /Logo Do Q\n');
+      x += 36;
     }
     // Le nom comme sur la page de connexion : « Pharma » orange, « Care » vert.
     _text('Pharma', x, top - 18, 15, _Font.bold, ReportColors.orange);
@@ -157,10 +160,21 @@ class _Layout {
   void _panels(List<ReportSummaryGroup> groups) {
     if (groups.isEmpty) return;
     const gap = 14.0;
-    const height = 66.0;
-    _ensure(height + 10);
     final count = groups.fold<int>(0, (sum, group) => sum + group.items.length);
     final free = _usable - gap * (groups.length - 1);
+    // Un nom long prend deux lignes : le panneau devient un peu plus haut.
+    final names = [
+      for (final group in groups)
+        for (final item in group.items)
+          wrapText('${item['label'] ?? ''}', free / count - 8, 9),
+    ];
+    final most = names.fold<int>(
+      1,
+      (most, name) => math.max(most, name.length),
+    );
+    final height = 66.0 + (most - 1) * 9 * _leading;
+    _ensure(height + 10);
+    var next = 0;
     var x = _margin;
     for (final group in groups) {
       final width = free * group.items.length / count;
@@ -184,14 +198,17 @@ class _Layout {
           _Font.bold,
           ReportColors.ink,
         );
-        _textCenter(
-          _fit('${group.items[i]['label'] ?? ''}', cell - 8, 9, _Font.regular),
-          center,
-          y - 56,
-          9,
-          _Font.regular,
-          ReportColors.grey,
-        );
+        final name = names[next++];
+        for (var line = 0; line < name.length; line++) {
+          _textCenter(
+            name[line],
+            center,
+            y - 56 - line * 9 * _leading,
+            9,
+            _Font.regular,
+            ReportColors.grey,
+          );
+        }
       }
       x += width + gap;
     }
@@ -215,38 +232,49 @@ class _Layout {
     y -= 24;
     if (rows.isEmpty || columns.isEmpty) {
       // Le bandeau « Aucun … » : fond bleuté clair, texte gris.
-      _rect(_margin, y - 26, _usable, 26, ReportColors.panel);
-      _text(
-        _fit('${section['empty'] ?? ''}', _usable - 24, 10.5, _Font.regular),
+      final lines = wrapText('${section['empty'] ?? ''}', _usable - 24, 10.5);
+      final height = 26 + (lines.length - 1) * 10.5 * _leading;
+      _rect(_margin, y - height, _usable, height, ReportColors.panel);
+      _lines(
+        lines,
         _margin + 12,
         y - 17,
         10.5,
         _Font.regular,
         ReportColors.grey,
       );
-      y -= 30;
+      y -= height + 4;
       return;
     }
     final widths = _widths(columns, rows, reportTotals(section));
     _headerRow(columns, widths);
-    const rowHeight = 22.0;
     final totals = reportTotals(section);
+    final totalCells = totals == null
+        ? null
+        : _wrapCells(
+            [
+              for (final column in columns)
+                reportTotalText(totals[column['key']], '${column['type']}'),
+            ],
+            widths,
+            _Font.bold,
+          );
     for (var index = 0; index < rows.length; index++) {
-      // La dernière ligne reste avec la ligne Total (jamais seule en haut).
-      final need = index == rows.length - 1 && totals != null
-          ? 2 * rowHeight
-          : rowHeight;
-      if (_ensure(need)) _headerRow(columns, widths);
-      _cells(
-        columns,
-        widths,
+      final cells = _wrapCells(
         [
           for (final column in columns)
             reportCellText(rows[index][column['key']], '${column['type']}'),
         ],
+        widths,
         _Font.regular,
-        rowHeight,
       );
+      final rowHeight = _rowHeight(cells);
+      // La dernière ligne reste avec la ligne Total (jamais seule en haut).
+      final need = index == rows.length - 1 && totalCells != null
+          ? rowHeight + _rowHeight(totalCells)
+          : rowHeight;
+      if (_ensure(need)) _headerRow(columns, widths);
+      _cells(columns, widths, cells, _Font.regular, rowHeight);
       // Une fine ligne grise sous chaque rangée.
       _page.write(
         '${_rgb(ReportColors.border)} RG 0.6 w ${_n(_margin)} ${_n(y - rowHeight)} m '
@@ -254,19 +282,11 @@ class _Layout {
       );
       y -= rowHeight;
     }
-    if (totals != null) {
+    if (totalCells != null) {
+      final rowHeight = _rowHeight(totalCells);
       if (_ensure(rowHeight)) _headerRow(columns, widths);
       _rect(_margin, y - rowHeight, _usable, rowHeight, ReportColors.panel);
-      _cells(
-        columns,
-        widths,
-        [
-          for (final column in columns)
-            reportTotalText(totals[column['key']], '${column['type']}'),
-        ],
-        _Font.bold,
-        rowHeight,
-      );
+      _cells(columns, widths, totalCells, _Font.bold, rowHeight);
       y -= rowHeight;
     }
     y -= 6;
@@ -274,38 +294,71 @@ class _Layout {
 
   /// La ligne bleue des noms de colonnes.
   void _headerRow(List<Map<String, dynamic>> columns, List<double> widths) {
-    const height = 22.0;
-    _rect(_margin, y - height, _usable, height, ReportColors.blue);
-    _cells(
-      columns,
-      widths,
+    final cells = _wrapCells(
       [for (final column in columns) '${column['label'] ?? ''}'],
+      widths,
       _Font.bold,
-      height,
-      color: 'FFFFFF',
     );
+    final height = _rowHeight(cells);
+    _rect(_margin, y - height, _usable, height, ReportColors.blue);
+    _cells(columns, widths, cells, _Font.bold, height, color: 'FFFFFF');
     y -= height;
   }
 
-  /// Écrit une ligne de cases (10 pt). Les chiffres sont alignés à droite.
+  /// Coupe chaque case en lignes qui tiennent dans sa colonne.
+  List<List<String>> _wrapCells(
+    List<String> texts,
+    List<double> widths,
+    _Font font,
+  ) => [
+    for (var i = 0; i < texts.length; i++)
+      wrapText(
+        texts[i],
+        widths[i] - 2 * _cellPad,
+        _cellSize,
+        bold: font == _Font.bold,
+      ),
+  ];
+
+  /// La hauteur d'une rangée : celle de sa case qui a le plus de lignes.
+  double _rowHeight(List<List<String>> cells) {
+    final most = cells.fold<int>(
+      1,
+      (most, cell) => math.max(most, cell.length),
+    );
+    return 22 + (most - 1) * _cellSize * _leading;
+  }
+
+  /// Écrit une rangée de cases. Les chiffres sont alignés à droite.
   void _cells(
     List<Map<String, dynamic>> columns,
     List<double> widths,
-    List<String> texts,
+    List<List<String>> cells,
     _Font font,
     double height, {
     String color = ReportColors.ink,
   }) {
-    const size = 10.0;
-    const pad = 10.0;
+    const size = _cellSize;
+    const pad = _cellPad;
     var x = _margin;
     for (var i = 0; i < columns.length; i++) {
-      final text = _fit(texts[i], widths[i] - 2 * pad, size, font);
-      final baseline = y - height / 2 - size / 3;
+      final lines = cells[i];
+      // Le bloc de lignes est centré en hauteur dans la rangée.
+      final first =
+          y - height / 2 - size / 3 + (lines.length - 1) * size * _leading / 2;
       if (isNumberType('${columns[i]['type']}')) {
-        _textRight(text, x + widths[i] - pad, baseline, size, font, color);
+        for (var line = 0; line < lines.length; line++) {
+          _textRight(
+            lines[line],
+            x + widths[i] - pad,
+            first - line * size * _leading,
+            size,
+            font,
+            color,
+          );
+        }
       } else {
-        _text(text, x + pad, baseline, size, font, color);
+        _lines(lines, x + pad, first, size, font, color);
       }
       x += widths[i];
     }
@@ -347,10 +400,18 @@ class _Layout {
     if (text <= 0 || fixed >= _usable * .85) {
       return [for (final width in widths) width * _usable / sum];
     }
-    return [
+    // Un texte court (une référence) garde sa largeur ; ce sont les plus
+    // longs (un motif) qui passent à la ligne.
+    final order = [
       for (var i = 0; i < widths.length; i++)
-        shrinks(i) ? widths[i] * (_usable - fixed) / text : widths[i],
-    ];
+        if (shrinks(i)) i,
+    ]..sort((a, b) => widths[a].compareTo(widths[b]));
+    var room = _usable - fixed;
+    for (var k = 0; k < order.length; k++) {
+      widths[order[k]] = math.min(widths[order[k]], room / (order.length - k));
+      room -= widths[order[k]];
+    }
+    return widths;
   }
 
   /// Écrit un texte centré sur [center].
@@ -369,6 +430,20 @@ class _Layout {
     font,
     color,
   );
+
+  /// Écrit plusieurs lignes l'une sous l'autre, à partir de la gauche.
+  void _lines(
+    List<String> lines,
+    double x,
+    double y,
+    double size,
+    _Font font,
+    String color,
+  ) {
+    for (var i = 0; i < lines.length; i++) {
+      _text(lines[i], x, y - i * size * _leading, size, font, color);
+    }
+  }
 
   /// Un rectangle plein de couleur.
   void _rect(double x, double y, double width, double height, String color) =>
@@ -409,7 +484,7 @@ class _Layout {
     color,
   );
 
-  /// Coupe un texte trop long et met « … » au bout.
+  /// Coupe un nombre trop long et met « … » au bout (seulement les chiffres clés).
   String _fit(String text, double width, double size, _Font font) {
     final bold = font == _Font.bold;
     if (textWidth(text, size, bold: bold) <= width) return text;
@@ -419,6 +494,39 @@ class _Layout {
     }
     return cut.isEmpty ? '' : '${cut.trimRight()}…';
   }
+}
+
+/// Range un texte en lignes qui tiennent dans [width], sans perdre un mot.
+/// Un mot plus large que la place (une longue référence) est coupé en morceaux.
+List<String> wrapText(
+  String text,
+  double width,
+  double size, {
+  bool bold = false,
+}) {
+  bool fits(String part) => textWidth(part, size, bold: bold) <= width;
+  final lines = <String>[];
+  var line = '';
+  for (var word in text.split(RegExp(r'[ \n\r\t]+'))) {
+    if (word.isEmpty) continue;
+    final longer = line.isEmpty ? word : '$line $word';
+    if (fits(longer)) {
+      line = longer;
+      continue;
+    }
+    if (line.isNotEmpty) lines.add(line);
+    while (!fits(word) && word.length > 1) {
+      var end = word.length - 1;
+      while (end > 1 && !fits(word.substring(0, end))) {
+        end--;
+      }
+      lines.add(word.substring(0, end));
+      word = word.substring(end);
+    }
+    line = word;
+  }
+  if (line.isNotEmpty || lines.isEmpty) lines.add(line);
+  return lines;
 }
 
 /// Assemble le fichier PDF : les objets, la table des places (« xref »), la fin.
@@ -473,14 +581,13 @@ Uint8List _assemble(
   }
   final title = '${report['title'] ?? ''}';
   final period = reportMap(report['period']);
-  final footerLeft = reportFooterText(report);
   final pageIds = <int>[];
   for (var index = 0; index < pages.length; index++) {
     // Le pied : un simple texte gris 9 pt, « Page 1 / 3 » à droite.
     final grey = _rgb(ReportColors.grey);
     final footer = StringBuffer()
       ..write(
-        'BT /F1 9 Tf $grey rg ${_n(_margin)} 22 Td ${pdfString(footerLeft)} Tj ET\n',
+        'BT /F1 9 Tf $grey rg ${_n(_margin)} 22 Td ${pdfString(reportFooterText)} Tj ET\n',
       );
     final pageText = 'Page ${index + 1} / ${pages.length}';
     final right = _pageWidth - _margin - textWidth(pageText, 9);

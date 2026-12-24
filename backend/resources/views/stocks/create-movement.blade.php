@@ -11,7 +11,7 @@ Nouveau mouvement
 @section('content')
 <div class="movement-page">
 <x-app-page-header title="Enregistrer un mouvement de stock" description="Choisissez le site, le médicament et le lot concernés."><x-slot:actions><a class="button secondary" href="{{ route('organizations.stocks.index',$organization) }}">Retour au stock</a></x-slot:actions></x-app-page-header>
-<div class="notice"><span>ⓘ</span><div><strong>Registre pharmaceutique immuable</strong>Un mouvement validé ne peut être ni modifié ni supprimé. Toute erreur est corrigée par un mouvement compensatoire traçable.</div></div>
+<div class="notice"><span>ⓘ</span><div><strong>Un mouvement reste écrit</strong>Un mouvement validé ne peut être ni modifié ni supprimé. Toute erreur est corrigée par un mouvement compensatoire traçable.</div></div>
 @if($errors->any())<div class="errors" role="alert"><strong>Le mouvement n’a pas été enregistré :</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 <form class="card" method="post" action="{{ route('organizations.stocks.movements.store',$organization) }}">@csrf
 <div class="grid">

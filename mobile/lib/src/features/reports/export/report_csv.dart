@@ -14,22 +14,23 @@ Uint8List buildReportCsv(Map<String, dynamic> report, {String? dataStamp}) {
   void put(List<Object?> cells) => out.write('${cells.map(_cell).join(';')}\n');
 
   final period = reportMap(report['period']);
-  final scope = reportMap(report['scope']);
   put(['PharmaCare', report['title']]);
   put(['Période', period['label']]);
-  put([
-    'Périmètre',
-    '${scope['organization'] ?? ''} · ${scope['label'] ?? ''}',
-  ]);
-  // La même date que la fiche : avec l'heure et « (sans Internet) » pour une
-  // copie gardée sur le téléphone.
-  put(['Édité le', reportMeta(report).last.$2, 'par', report['generated_by']]);
+  // La même fiche que dans les autres fichiers, une ligne par information.
+  for (final (label, value) in reportMeta(report)) {
+    put([label, value]);
+  }
   if (dataStamp != null) put([dataStamp]);
-  put([]);
-  put(['Chiffres clés']);
-  for (final item in reportMaps(report['summary'])) {
-    final unit = '${item['unit'] ?? ''}';
-    put([item['label'], item['value'], unit == 'money' ? 'FCFA' : unit]);
+  final groups = reportSummaryGroups(report);
+  if (groups.isNotEmpty) {
+    put([]);
+    put(['Chiffres clés']);
+  }
+  for (final group in groups) {
+    for (final item in group.items) {
+      // Le nom du groupe dit déjà l'unité : « Stock (en unités) ».
+      put([group.title, item['label'], item['value']]);
+    }
   }
   for (final section in reportMaps(report['sections'])) {
     final columns = reportMaps(section['columns']);
@@ -52,14 +53,16 @@ Uint8List buildReportCsv(Map<String, dynamic> report, {String? dataStamp}) {
   return Uint8List.fromList(utf8.encode(out.toString()));
 }
 
-/// Écrit une case. Les nombres restent bruts (« 12500 », « 2.5 ») pour
-/// qu'on puisse encore calculer. Comme PHP, on met des guillemets si la case
+/// Écrit une case. Les nombres n'ont ni espace ni unité, avec une virgule
+/// (« 12500 », « 2,5 ») : Excel en français sait calculer avec, alors que
+/// « 2.5 » devenait le 2 mai. Comme PHP, on met des guillemets si la case
 /// contient « ; », un guillemet, une espace ou un retour à la ligne.
 String _cell(Object? value) {
   final text = switch (value) {
     null => '',
     double number when number % 1 == 0 && number.isFinite =>
       number.toInt().toString(),
+    double number => '$number'.replaceAll('.', ','),
     _ => '$value',
   };
   if (RegExp(r'[;"\s]').hasMatch(text)) {

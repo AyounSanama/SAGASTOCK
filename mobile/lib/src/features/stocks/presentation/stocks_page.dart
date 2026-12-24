@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/widgets/app_date_field.dart';
@@ -8,7 +9,6 @@ import '../../../core/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/app_navigation_drawer.dart';
-import '../../../core/localization/app_terms.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/access/application_access.dart';
@@ -44,6 +44,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
   void initState() {
     super.initState();
     refreshAfterSync(_service.pendingCount(), _loadStocks);
+    refreshWhenStockMoves(_loadStocks);
     _loadOrganizations();
   }
 
@@ -294,6 +295,17 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
     try {
       final data = await _service.movementOptions(organizationId);
       if (!mounted) return;
+      // Jamais eu Internet depuis la connexion : un formulaire vide ne sert à rien.
+      if (data['sites']!.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Les listes ne sont pas encore sur ce téléphone. Connectez-vous à Internet une fois, puis réessayez.',
+            ),
+          ),
+        );
+        return;
+      }
       final saved = await showAppFormSheet<bool>(
         context: context,
         title: 'Nouveau mouvement de stock',
@@ -401,6 +413,10 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
             '${b['batch']?['expires_on']}',
           ),
         );
+    // Stock jamais reçu : on ne connaît pas le nombre, « 0 » serait faux.
+    final unknown =
+        _balances.isEmpty &&
+        NeverLoaded.has('offline_stock_balances_$_organizationId');
     final total = visibleBalances.fold<double>(
       0,
       (sum, row) =>
@@ -409,10 +425,13 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
     return Scaffold(
       drawer: const AppNavigationDrawer(),
       appBar: AppBar(
-        title: const Text(AppTerms.medicationStock),
+        title: const Text('Stocks'),
         actions: [
           IconButton(
-            tooltip: 'Gérer les lots',
+            // Sans le droit, la page des lots ne fait que montrer.
+            tooltip: ApplicationAccess.allows(_user, 'batches.manage')
+                ? 'Gérer les lots'
+                : 'Voir les lots',
             onPressed: () => context.go('/stocks/lots'),
             icon: const Icon(Icons.inventory_2_outlined),
           ),
@@ -487,32 +506,36 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                 ),
               )
             else ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: _SummaryCard(
-                      label: 'Lignes de stock de médicaments',
-                      value: '${visibleBalances.length}',
-                      icon: Icons.inventory_2_outlined,
+              // Les deux cartes ont toujours la même hauteur.
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _SummaryCard(
+                        label: 'Lignes de stock',
+                        value: unknown ? '—' : '${visibleBalances.length}',
+                        icon: Icons.inventory_2_outlined,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _SummaryCard(
-                      label: 'Quantité totale',
-                      // À la française : « 100 », « 12,5 » (pas « 100.00 »).
-                      value: frenchQuantity(total),
-                      icon: Icons.stacked_bar_chart,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _SummaryCard(
+                        label: 'Quantité totale',
+                        // À la française : « 100 », « 12,5 » (pas « 100.00 »).
+                        value: unknown ? '—' : frenchQuantity(total),
+                        icon: Icons.stacked_bar_chart,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 20),
               Row(
                 children: [
                   Expanded(
                     child: Text(
-                      'Priorités FEFO',
+                      'À utiliser en premier',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
@@ -521,15 +544,22 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
               ),
               const SizedBox(height: 8),
               if (fefo.isEmpty)
-                const Card(
+                Card(
                   child: Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Text('Aucun lot disponible à prioriser.'),
+                    padding: const EdgeInsets.all(18),
+                    child: Text(
+                      NeverLoaded.text(
+                        'offline_stock_balances_$_organizationId',
+                        'Aucun lot disponible à prioriser.',
+                      ),
+                    ),
                   ),
                 )
               else
                 for (final indexed in fefo.take(5).indexed)
                   Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
                       leading: CircleAvatar(child: Text('#${indexed.$1 + 1}')),
                       title: Text(
@@ -552,17 +582,22 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
               ),
               const SizedBox(height: 8),
               if (visibleBalances.isEmpty)
-                const Card(
+                Card(
                   child: Padding(
-                    padding: EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(18),
                     child: Text(
-                      'Aucun stock enregistré pour cette organisation.',
+                      NeverLoaded.text(
+                        'offline_stock_balances_$_organizationId',
+                        'Aucun stock enregistré pour cette organisation.',
+                      ),
                     ),
                   ),
                 )
               else
                 for (final balance in visibleBalances)
                   Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: ListTile(
                       leading: const CircleAvatar(
                         child: Icon(Icons.medication_outlined),
@@ -597,10 +632,15 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
               ),
               const SizedBox(height: 8),
               if (_holds.isEmpty)
-                const Card(
+                Card(
                   child: Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Text('Aucune quarantaine ni destruction.'),
+                    padding: const EdgeInsets.all(18),
+                    child: Text(
+                      NeverLoaded.text(
+                        'offline_stock_holds_$_organizationId',
+                        'Aucune quarantaine ni destruction.',
+                      ),
+                    ),
                   ),
                 )
               else
@@ -615,8 +655,22 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
+              if (_movements.isEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Text(
+                      NeverLoaded.text(
+                        'offline_stock_movements_$_organizationId',
+                        'Aucun mouvement enregistré.',
+                      ),
+                    ),
+                  ),
+                ),
               for (final movement in _movements.take(20))
                 Card(
+                  // Un peu d'air entre deux cartes.
+                  margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
                     leading: Icon(
                       '${movement['quantity']}'.startsWith('-')

@@ -135,9 +135,9 @@ class StockManagementTest extends TestCase
         $d = $this->data();
         $user = $this->login();
         $this->actingAs($user)->get("/organizations/{$d['organization']->id}/stocks")
-            ->assertOk()->assertSee('Gestion du stock de médicaments')->assertSee('Priorités FEFO')->assertSee('movement-create-sheet')->assertSee('pharmacare-logo.png');
+            ->assertOk()->assertSee('Gestion du stock de médicaments')->assertSee('À utiliser en premier')->assertSee('movement-create-sheet')->assertSee('pharmacare-logo.png');
         $this->actingAs($user)->get("/organizations/{$d['organization']->id}/stocks/movements/create")
-            ->assertOk()->assertSee('Enregistrer un mouvement de stock')->assertSee('Registre pharmaceutique immuable')->assertSee('FEFO');
+            ->assertOk()->assertSee('Enregistrer un mouvement de stock')->assertSee("sort d'abord", false)->assertDontSee('FEFO');
         $this->actingAs($user)->post("/organizations/{$d['organization']->id}/stocks/movements", [
             'site_id' => $d['source']->id, 'batch_id' => $d['early']->id, 'movement_type' => 'receipt', 'quantity' => 25,
         ])->assertRedirect()->assertSessionHas('status');
@@ -216,7 +216,7 @@ class StockManagementTest extends TestCase
         $user = $this->login();
         $this->actingAs($user)->get("/organizations/{$d['organization']->id}/receipts")
             ->assertOk()
-            ->assertSee('Réceptions pharmaceutiques')
+            ->assertSee('Entrées en stock')
             ->assertSee('Nouvelle réception')
             ->assertSee('receipt-create-sheet');
 

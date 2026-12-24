@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/dashboard_parts.dart' show dashboardStamp;
 import '../data/notification_service.dart';
@@ -133,12 +134,20 @@ class _NotificationsPageState extends State<NotificationsPage> {
                           color: AppTheme.muted,
                         ),
                         SizedBox(height: 12),
-                        Text('Aucune notification'),
+                        Text(
+                          NeverLoaded.text(
+                            'notifications',
+                            'Aucune notification',
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
                       ],
                     ),
                   ),
                 for (final item in _items)
                   Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
                     color: item['read'] == true
                         ? null
                         : AppTheme.orange.withValues(alpha: .06),

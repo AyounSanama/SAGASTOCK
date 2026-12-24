@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\HealthFacility;
 use App\Models\Inventory;
 use App\Models\Receipt;
+use App\Models\Site;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Notifications\OperationalNotification;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,17 +25,27 @@ use Throwable;
  */
 class OperationalNotifier
 {
+    private const NEW_STOCK = 'Nouveau produit disponible';
+
+    /** « Nouveau mouvement » : seules ces entrées apportent du nouveau (pas une correction, ni un retour). */
+    private const ADDITIONS = ['opening', 'receipt', 'entry'];
+
     public function __construct(
         private readonly UserScopeService $scopes,
         private readonly GovernanceService $governance,
     ) {}
 
-    /** Un inventaire est compté : ses Admins Projet doivent le vérifier. */
+    /** Un inventaire est compté : ses Admins Projet doivent le vérifier. Si aucun ne le peut, c'est la Coordination. */
     public function inventorySubmitted(Inventory $inventory, User $actor): void
     {
         $this->safely(function () use ($inventory, $actor): void {
             $facility = $inventory->site->healthFacility?->name ?? $inventory->site->name;
-            $this->send($this->projectAdmins($inventory)->reject(fn (User $user) => $user->is($actor)), [
+            $people = $this->projectAdmins($inventory->site, 'inventories.validate');
+            if ($people->isEmpty() && $inventory->site->healthFacility) {
+                $people = $this->coordinators($inventory->site->healthFacility)
+                    ->filter(fn (User $user) => $user->hasPermission('inventories.validate'));
+            }
+            $this->send($people->reject(fn (User $user) => $user->is($actor)), [
                 'title' => 'Inventaire à valider',
                 'message' => "$facility a envoyé l’inventaire {$inventory->reference}. Il attend votre réponse.",
                 'category' => 'inventory',
@@ -61,16 +73,64 @@ class OperationalNotifier
         });
     }
 
-    /** Une réception est validée : on prévient celui qui l'a saisie. */
+    /** Une réception est validée : on prévient celui qui l'a saisie, puis toute la FOSA et son Admin Projet. */
     public function receiptValidated(Receipt $receipt): void
     {
-        $this->safely(fn () => $this->send($this->people([$receipt->created_by]), [
-            'title' => 'Réception validée',
-            'message' => "La réception {$receipt->reference} a crédité le stock.",
-            'category' => 'receipt',
-            'action_path' => '/receipts',
-            'subject_id' => $receipt->id,
-        ]));
+        $this->safely(function () use ($receipt): void {
+            $this->send($this->people([$receipt->created_by]), [
+                'title' => 'Réception validée',
+                'message' => "La réception {$receipt->reference} a crédité le stock.",
+                'category' => 'receipt',
+                'action_path' => '/receipts',
+                'subject_id' => $receipt->id,
+            ]);
+            // Une réception toute refusée n'apporte rien : pas de « nouveau produit ».
+            $products = $receipt->items->where('quantity_accepted', '>', 0)->pluck('product_id')->unique()->count();
+            if ($products === 0) {
+                return;
+            }
+            $added = $products > 1 ? "$products produits" : 'un produit';
+            foreach ($this->stockReaders($receipt->site, [$receipt->created_by, $receipt->validated_by]) as $user) {
+                $this->send(collect([$user]), [
+                    'title' => self::NEW_STOCK,
+                    'message' => "{$this->place($receipt->site)} : la réception {$receipt->reference} ajoute $added au stock.",
+                    'category' => 'stock',
+                    'action_path' => $this->stockPath($user),
+                    'subject_id' => $receipt->id,
+                ]);
+            }
+        });
+    }
+
+    /**
+     * Du stock est ajouté à la main (« Nouveau mouvement »).
+     *
+     * Dix ajouts à la suite ne font pas dix messages : tant que le message du
+     * jour n'est pas lu, on change seulement son nombre.
+     */
+    public function stockAdded(StockMovement $movement): void
+    {
+        if (! in_array($movement->movement_type, self::ADDITIONS, true)) {
+            return;
+        }
+        $this->safely(function () use ($movement): void {
+            foreach ($this->stockReaders($movement->site, [$movement->created_by]) as $user) {
+                $waiting = $user->unreadNotifications()->where('data->title', self::NEW_STOCK)
+                    ->where('data->subject_id', $movement->site_id)->where('created_at', '>=', today())->first();
+                $count = (int) ($waiting?->data['count'] ?? 0) + 1;
+                $payload = [
+                    'title' => self::NEW_STOCK,
+                    'message' => $this->place($movement->site).' : '.($count > 1 ? "$count ajouts au stock aujourd’hui." : 'un produit a été ajouté au stock.'),
+                    'category' => 'stock',
+                    'action_path' => $this->stockPath($user),
+                    'subject_id' => $movement->site_id,
+                    'count' => $count,
+                ];
+                $waiting
+                    ? $waiting->forceFill(['data' => $payload, 'created_at' => now()])->save()
+                    : $this->send(collect([$user]), $payload);
+            }
+        });
     }
 
     /** Une FOSA est déclarée ou corrigée : la Coordination doit la vérifier. */
@@ -105,15 +165,40 @@ class OperationalNotifier
         });
     }
 
-    /** Les Admins Projet de cette FOSA qui ont le droit de valider. */
-    private function projectAdmins(Inventory $inventory): Collection
+    /** Ceux que le stock de cette FOSA concerne : son Admin, ses Agents et son Admin Projet, sauf $except. */
+    private function stockReaders(Site $site, array $except): Collection
     {
-        $projectIds = $inventory->site->healthFacility?->projects()->pluck('projects.id') ?? collect();
+        return $this->candidates('site', collect([$site->id]))
+            ->filter(fn (User $user) => $user->hasPermission('stocks.view'))
+            ->merge($this->projectAdmins($site, 'stocks.view'))
+            ->unique('id')->whereNotIn('id', array_filter($except))->values();
+    }
+
+    /** La page qui montre ce stock : l'Admin Projet n'a pas la page Stock, il lit ses rapports. */
+    private function stockPath(User $user): string
+    {
+        if ($this->governance->roleCode($user) !== GovernanceService::PROJECT_ADMIN) {
+            return '/stocks';
+        }
+
+        return $user->hasPermission('reports.view') ? '/reports' : '/dashboard';
+    }
+
+    /** Le nom de la FOSA, sinon celui de sa pharmacie. */
+    private function place(Site $site): string
+    {
+        return $site->healthFacility?->name ?? $site->name;
+    }
+
+    /** Les Admins Projet de cette FOSA qui ont ce droit. */
+    private function projectAdmins(Site $site, string $permission): Collection
+    {
+        $projectIds = $site->healthFacility?->projects()->pluck('projects.id') ?? collect();
 
         return $this->candidates('project', $projectIds)->filter(
             fn (User $user) => $this->governance->roleCode($user) === GovernanceService::PROJECT_ADMIN
-                && $user->hasPermission('inventories.validate')
-                && $this->scopes->siteIds($user)->contains($inventory->site_id),
+                && $user->hasPermission($permission)
+                && $this->scopes->siteIds($user)->contains($site->id),
         )->values();
     }
 

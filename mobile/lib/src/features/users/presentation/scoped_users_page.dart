@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/access/application_access.dart';
 import '../../../core/network/form_error.dart';
 import '../../../core/security/account_fields.dart';
 import '../../../core/security/password_policy.dart';
@@ -73,6 +74,9 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
       _facilities = [],
       _sites = [];
   String? _organizationId, _currentUserId, _error;
+
+  /// Vrai si la personne peut créer un compte.
+  bool _canCreate = false;
   bool _loading = true, _archived = false, _offline = false;
 
   @override
@@ -97,6 +101,9 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
       final current = await AuthService().cachedUser() ?? {};
       final organization = current['organization'] as Map?;
       _currentUserId = '${current['id'] ?? ''}';
+      _canCreate =
+          ApplicationAccess.allows(current, 'users.manage') ||
+          ApplicationAccess.allows(current, 'users.create_site_admin');
       _organizationId =
           '${current['organization_id'] ?? organization?['id'] ?? ''}';
       if (_organizationId!.isEmpty) throw StateError('missing scope');
@@ -1061,7 +1068,8 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     appBar: widget.embedded
         ? null
         : AppBar(title: const Text('Comptes utilisateurs')),
-    floatingActionButton: _archived
+    // Sans le droit de créer un compte, pas de bouton « + ».
+    floatingActionButton: _archived || !_canCreate
         ? null
         : AppFab(
             onPressed: _loading ? null : _openForm,
@@ -1139,6 +1147,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
             )
           else if (_users.isEmpty)
             AppEmptyState(
+              collection: _archived ? 'users.archived' : 'users',
               icon: Icons.people_outline,
               title: _archived
                   ? 'Aucun utilisateur archivé'

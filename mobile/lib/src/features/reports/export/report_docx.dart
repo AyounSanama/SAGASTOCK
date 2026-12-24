@@ -31,7 +31,7 @@ Uint8List buildReportDocx(
   final body = StringBuffer();
 
   // Le bloc du titre : à gauche le titre et la période, à droite la petite
-  // liste Organisation / Structure / Période / Édité par / Édité le.
+  // liste Organisation / Structure / Type / Édité par / Édité le.
   final meta = StringBuffer(
     '<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>$_noBorders'
     '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="10" w:type="dxa"/>'
@@ -120,7 +120,7 @@ Uint8List buildReportDocx(
   final footer =
       '<w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="15398"/></w:tabs>'
       '<w:spacing w:before="0" w:after="0"/></w:pPr>'
-      '${_run(reportFooterText(report), size: 18, color: ReportColors.grey)}'
+      '${_run(reportFooterText, size: 18, color: ReportColors.grey)}'
       '<w:r>$grey<w:tab/><w:t xml:space="preserve">Page </w:t></w:r>'
       '${field('PAGE')}'
       '<w:r>$grey<w:t xml:space="preserve"> / </w:t></w:r>'
@@ -254,7 +254,7 @@ String _panels(List<ReportSummaryGroup> groups) {
         '<w:tc><w:tcPr><w:tcW w:w="$itemWidth" w:type="dxa"/>'
         '<w:shd w:val="clear" w:color="auto" w:fill="${ReportColors.panel}"/></w:tcPr>'
         '${_p(reportValueText(item), size: 32, bold: true, align: 'center', after: 0)}'
-        '${_p('${item['label'] ?? ''}', size: 18, color: ReportColors.grey, align: 'center', after: 0)}'
+        '${_p('${item['label'] ?? ''}', size: 18, color: ReportColors.grey, align: 'center', after: 120)}'
         '</w:tc>',
       );
     }
@@ -381,9 +381,9 @@ String _run(
       '${xmlEscape(text)}</w:t></w:r>';
 }
 
-/// Le logo dans l'en-tête Word (1 cm de haut).
+/// Le logo dans l'en-tête Word : 30 points de haut, comme dans tous les fichiers.
 String _image() {
-  const size = 360000;
+  const size = 381000;
   return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
       '<wp:extent cx="$size" cy="$size"/><wp:docPr id="1" name="Logo PharmaCare"/>'
       '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'

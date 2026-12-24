@@ -33,6 +33,8 @@ class Display
         'validated' => 'Délivrée',
         'partial' => 'Partielle',
         'stockout' => 'Rupture',
+        'returned' => 'Retournée',
+        'partially_returned' => 'Retour partiel',
     ];
 
     /** Le nom français de chaque destination d'une dispensation. */

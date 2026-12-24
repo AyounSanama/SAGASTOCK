@@ -11,6 +11,7 @@ use App\Services\SiteProductScope;
 use App\Services\AuditService;
 use App\Services\OperationalNotifier;
 use App\Services\ModuleActivationService;
+use App\Services\Reports\SingleReportService;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
 use Illuminate\Http\RedirectResponse;
@@ -29,6 +30,7 @@ class ReceiptController extends Controller
         private UserScopeService $scopes,
         private ModuleActivationService $modules,
         private AuditService $audit,
+        private SingleReportService $reports,
     ) {}
 
     /** Trouve l’organisation de la personne, puis montre les réceptions. */
@@ -213,21 +215,16 @@ class ReceiptController extends Controller
     {
         $this->access($request, $organization, 'stocks.view');
         $this->receiptAccess($request, $organization, $receipt);
-        $receipt->load(['site.healthFacility', 'supplier', 'items.product', 'items.batch']);
-        $ordered = (float) $receipt->items->sum('quantity_ordered');
-        $received = (float) $receipt->items->sum('quantity_received');
-        $accepted = (float) $receipt->items->sum('quantity_accepted');
+        $report = $this->reports->receipt($request->user(), $organization, $receipt);
+        // « ?print=1 » : la feuille seule, prête à imprimer, comme pour les autres rapports.
+        if ($request->boolean('print')) {
+            return view('reports.print', ['report' => $report, 'filename' => 'PharmaCare-reception-'.$receipt->reference]);
+        }
 
         return view('receipts.show', [
             'organization' => $organization,
             'receipt' => $receipt,
-            'totals' => [
-                'ordered' => $ordered,
-                'received' => $received,
-                'accepted' => $accepted,
-                'rejected' => (float) $receipt->items->sum('quantity_rejected'),
-                'rate' => $ordered > 0 ? round(($received / $ordered) * 100, 2) : null,
-            ],
+            'report' => $report,
         ]);
     }
 

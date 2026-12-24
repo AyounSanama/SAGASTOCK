@@ -190,10 +190,10 @@ class GovernanceMatrixTest extends TestCase
             $this->actor('coordination_admin', 'organization', $organization->id)
         ))->pluck('key');
         // « reports » : ouvert à la Coordination et à l'Admin Projet (porteur, 23/12/2026).
-        foreach (['dashboard', 'missions', 'projects', 'standard-lists', 'reports', 'profile'] as $key) {
+        foreach (['dashboard', 'missions', 'projects', 'standard-lists', 'inventories', 'reports', 'profile'] as $key) {
             $this->assertTrue($coordination->contains($key), "Coordination menu is missing {$key}");
         }
-        foreach (['users', 'facilities', 'sites', 'products', 'stocks', 'receipts', 'dispensing', 'inventory-orders', 'synchronization', 'configuration', 'organizations', 'funding', 'inventories', 'orders', 'settings', 'activity_logs'] as $key) {
+        foreach (['users', 'facilities', 'sites', 'products', 'stocks', 'receipts', 'dispensing', 'inventory-orders', 'synchronization', 'configuration', 'organizations', 'funding', 'orders', 'settings', 'activity_logs'] as $key) {
             $this->assertFalse($coordination->contains($key));
         }
 

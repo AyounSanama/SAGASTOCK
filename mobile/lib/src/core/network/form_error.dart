@@ -13,6 +13,12 @@ String formErrorMessage(
     }
   }
   if (error.response == null) return offline;
+  // Le chef a coupé ce droit : le serveur l'explique, on le répète tel quel.
+  if (error.response?.statusCode == 403 &&
+      data is Map &&
+      '${data['message']}'.startsWith('Votre responsable a désactivé')) {
+    return '${data['message']}';
+  }
   return error.response?.statusCode == 403
       ? 'Action réservée à la Coordination.'
       : fallback;

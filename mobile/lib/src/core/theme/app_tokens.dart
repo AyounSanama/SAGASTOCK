@@ -70,6 +70,10 @@ abstract final class AppColors {
 
   /// Le fond clair des panneaux d'un rapport (modèle du porteur).
   static Color get reportPanel => _pick(0xFFF2F5FA, 0xFF273244);
+
+  /// Les titres d'un rapport : vert et bleu du modèle, plus clairs en sombre.
+  static Color get reportHeading => _pick(0xFF3F6A40, 0xFF8FD694);
+  static Color get reportPanelTitle => _pick(0xFF4872C9, 0xFF8CB8F0);
   static Color get warningText => _pick(0xFFB45309, 0xFFF5B661);
   static Color get warningSurface => _pick(0xFFFEF3E2, 0xFF3A2A12);
   static Color get dangerText => _pick(0xFFC62828, 0xFFFF9E9A);

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../notifications/presentation/notification_bell.dart';
 import '../../../core/connectivity/connectivity_service.dart';
+import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
@@ -25,7 +26,8 @@ class CoordinationDashboardPage extends StatefulWidget {
 }
 
 /// Ce que « CoordinationDashboardPage » retient pendant qu'on s'en sert.
-class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
+class _CoordinationDashboardPageState extends State<CoordinationDashboardPage>
+    with RefreshAfterSync {
   late final CoordinationService _service =
       widget.service ?? CoordinationService();
   late final ConnectivityService _connectivity =
@@ -39,6 +41,7 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
   @override
   void initState() {
     super.initState();
+    refreshWhenStockMoves(_load);
     _load();
   }
 
@@ -267,13 +270,20 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
                                               fontWeight: FontWeight.w600,
                                             ),
                                           ),
-                                          Text(
-                                            '${facility['category'] ?? '—'} · ${dashboardAgo(facility['last_contact_days'])}',
-                                            style: TextStyle(
-                                              color: AppColors.textMuted,
-                                              fontSize: 13,
+                                          // Vide ou déjà dit par l'étiquette : on n'écrit rien.
+                                          if (dashboardContact(
+                                                facility['category'],
+                                                facility['last_contact_days'],
+                                              )
+                                              case final line
+                                              when line.isNotEmpty)
+                                            Text(
+                                              line,
+                                              style: TextStyle(
+                                                color: AppColors.textMuted,
+                                                fontSize: 13,
+                                              ),
                                             ),
-                                          ),
                                         ],
                                       ),
                                     ),
@@ -292,11 +302,6 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
                                 ),
                               ),
                           ],
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Ruptures, péremptions et graphiques : disponibles avec les analyses de base.',
-                          style: TextStyle(color: AppColors.textMuted),
                         ),
                       ],
               ),

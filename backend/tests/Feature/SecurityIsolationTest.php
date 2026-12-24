@@ -110,9 +110,11 @@ class SecurityIsolationTest extends TestCase
     public function test_hidden_modules_are_closed_on_the_web_after_a_real_login(): void
     {
         $this->signIn($this->account('coordination_admin', 'mission', $this->places['CM']['mission']->id));
-        foreach (['/dispensations', '/orders', '/inventories', '/stocks', '/users'] as $path) {
+        foreach (['/dispensations', '/orders', '/stocks', '/users'] as $path) {
             $this->get($path)->assertForbidden();
         }
+        // Les inventaires sont ouverts pour valider (porteur, 24/12/2026).
+        $this->get('/inventories')->assertOk();
         // Les rapports sont ouverts, avec ses FOSA seulement (porteur, 23/12/2026).
         $this->get('/reports')->assertOk();
     }

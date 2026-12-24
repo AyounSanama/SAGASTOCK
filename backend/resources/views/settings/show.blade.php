@@ -43,7 +43,10 @@
     {{-- 3. La double authentification. --}}
     @include('settings.two-factor')
 
-    {{-- 4. Les réglages de toute l'application : seulement pour l'Admin Sago. --}}
+    {{-- 4. Les droits du niveau juste en dessous (D2 : Sago règle les Coordinations ; D3 : la Coordination règle ses Admin Projet ; D4 : l'Admin Projet règle ses FOSA ; D5 : l'Admin FOSA règle ses Agents). --}}
+    @if($rights) @include('settings.rights') @endif
+
+    {{-- 5. Les réglages de toute l'application : seulement pour l'Admin Sago. --}}
     @if($isSago)
     <section class="settings-card" id="application">
         <header><span class="material-symbols-outlined" aria-hidden="true">tune</span><div><h2>Toute l’application</h2><p>Ces réglages concernent tous les utilisateurs. Réservé à l’administrateur.</p></div></header>

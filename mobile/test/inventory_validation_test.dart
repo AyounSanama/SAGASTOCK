@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sagastock_mobile/src/core/access/application_access.dart';
 import 'package:sagastock_mobile/src/features/inventories/data/inventory_service.dart';
 import 'package:sagastock_mobile/src/features/inventories/presentation/inventories_page.dart';
 
@@ -93,6 +94,34 @@ void main() {
     await tester.tap(find.text('Valider'));
     await tester.pumpAndSettle();
     expect(find.text('Valider l’inventaire ?'), findsOneWidget);
+    await tester.tap(find.text('Valider').last);
+    await tester.pumpAndSettle();
+    expect(service.decisions.single['approve'], isTrue);
+  });
+
+  testWidgets('Coordination : valide, sans pouvoir créer ni compter', (
+    tester,
+  ) async {
+    const rights = [
+      'inventories.view',
+      'inventories.manage',
+      'inventories.validate',
+    ];
+    final account = {'role': 'coordination_admin', 'permissions': rights};
+    expect(ApplicationAccess.moduleAvailable(account, '/inventories'), isTrue);
+    expect(
+      ApplicationAccess.navigation(account).map((item) => item.key),
+      contains('inventories'),
+    );
+    _signIn('coordination_admin', rights);
+    final service = _FakeInventoryService();
+    await tester.pumpWidget(
+      MaterialApp(home: InventoriesPage(service: service)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(FloatingActionButton), findsNothing);
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Valider').last);
     await tester.pumpAndSettle();
     expect(service.decisions.single['approve'], isTrue);

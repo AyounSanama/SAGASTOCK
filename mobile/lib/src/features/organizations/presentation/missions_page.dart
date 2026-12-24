@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
 
@@ -420,9 +421,12 @@ class _MissionsPageState extends State<MissionsPage> {
                   child: Column(
                     children: [
                       Text(
-                        _archived
-                            ? 'Aucune mission archivée.'
-                            : 'Aucune mission enregistrée.',
+                        NeverLoaded.text(
+                          _archived ? 'missions_archived' : 'missions',
+                          _archived
+                              ? 'Aucune mission archivée.'
+                              : 'Aucune mission enregistrée.',
+                        ),
                       ),
                       const SizedBox(height: 14),
                       if (!widget.readOnly && !_archived)

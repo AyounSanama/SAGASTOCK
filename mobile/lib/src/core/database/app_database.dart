@@ -321,6 +321,8 @@ class AppDatabase extends _$AppDatabase {
   Future<List<OfflineOperation>> pendingOperations({
     required String ownerUserId,
     int limit = 100,
+    // Vrai : ne pas attendre l'heure prévue du prochain essai.
+    bool ignoreDelay = false,
   }) {
     final now = DateTime.now().toUtc();
     final query = select(offlineOperations)
@@ -328,10 +330,16 @@ class AppDatabase extends _$AppDatabase {
         (row) =>
             row.ownerUserId.equals(ownerUserId) &
             row.status.isIn(const ['pending', 'retry']) &
-            (row.nextAttemptAt.isNull() |
+            (Constant(ignoreDelay) |
+                row.nextAttemptAt.isNull() |
                 row.nextAttemptAt.isSmallerOrEqualValue(now)),
       )
-      ..orderBy([(row) => OrderingTerm.asc(row.createdAt)])
+      // L'heure est gardée à la seconde : deux gestes très rapprochés partent
+      // dans l'ordre où ils ont été enregistrés.
+      ..orderBy([
+        (row) => OrderingTerm.asc(row.createdAt),
+        (row) => OrderingTerm.asc(row.rowId),
+      ])
       ..limit(limit);
     return query.get();
   }

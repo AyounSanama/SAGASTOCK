@@ -43,7 +43,10 @@ class UserController extends Controller
                 ->when($request->get('status') === 'active', fn ($query) => $query->where('is_active', true))
                 ->when($request->get('status') === 'inactive', fn ($query) => $query->where('is_active', false))
                 ->orderBy('name')->paginate(20)->withQueryString(),
-            'roles' => $this->scopes->roles(Auth::user())->orderBy('name')->get(),
+            // L'Admin Projet ne voit que son équipe : on ne lui propose pas les rôles au-dessus.
+            'roles' => $this->scopes->roles(Auth::user())->orderBy('name')->get()
+                ->when(app(GovernanceService::class)->roleCode(Auth::user()) === GovernanceService::PROJECT_ADMIN, fn ($roles) => $roles
+                    ->whereIn('code', [GovernanceService::PROJECT_ADMIN, GovernanceService::SITE_ADMIN, GovernanceService::SITE_USER])),
             'canCreateUsers' => $canCreate,
             'assignableRoles' => $canCreate ? $this->scopes->assignableRoles(Auth::user())->orderBy('name')->get() : collect(),
             'organizations' => $canCreate ? $this->scopes->organizations(Auth::user())->orderBy('name')->get(['id', 'name']) : collect(),

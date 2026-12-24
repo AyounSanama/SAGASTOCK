@@ -1,6 +1,6 @@
 {{-- Les styles communs des tableaux de bord (Coordination et Admin Projet). --}}
 @push('styles')<style>
-.cd{width:100%;box-sizing:border-box;max-width:1440px;margin:auto;padding:28px 32px 60px;color:var(--pc-color-text)}
+.cd{width:100%;box-sizing:border-box;margin:0;padding:0;color:var(--pc-color-text)}
 .cd-head h1{margin:0;font-size:24px}.cd-head p{margin:4px 0 0;color:var(--pc-color-text-muted)}
 .cd-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:20px 0}.cd-kpi{background:var(--pc-color-surface);border:1px solid var(--pc-color-border);border-radius:14px;padding:16px 18px}.cd-kpi small{color:var(--pc-color-text-muted);font-size:13px}.cd-kpi strong{display:block;font-size:28px;margin:6px 0 4px}.cd-kpi span{color:var(--pc-color-text-muted);font-size:13px}.cd-kpi.na strong{color:var(--pc-color-text-muted)}
 .cd-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:18px;align-items:start}.cd-col{display:grid;gap:18px}
@@ -11,5 +11,5 @@
 .cd-btn{display:inline-flex;align-items:center;min-height:32px;padding:5px 12px;border-radius:9px;border:1px solid var(--pc-color-border);background:var(--pc-color-surface);color:var(--pc-color-text);text-decoration:none;font-weight:700;font-size:13px}
 .cd-later{padding:4px 18px 22px;color:var(--pc-color-text-muted)}.cd-empty{padding:4px 18px 18px;color:var(--pc-color-text-muted)}.cd-scroll{overflow-x:auto}
 @media(max-width:1100px){.cd-kpis{grid-template-columns:repeat(2,1fr)}.cd-grid{grid-template-columns:1fr}}
-@media(max-width:650px){.cd{padding:18px 16px 40px}.cd-kpis{grid-template-columns:1fr 1fr}.cd-kpi strong{font-size:24px}}
+@media(max-width:650px){.cd-kpis{grid-template-columns:1fr 1fr}.cd-kpi strong{font-size:24px}}
 </style>@endpush

@@ -237,6 +237,13 @@ class PeriodicReportsTest extends TestCase
         $footer = $this->unzip($docx->getContent(), 'word/footer1.xml');
         $this->assertStringNotContainsString('w:fill="3F6A40"', $footer);
         $this->assertStringContainsString('NUMPAGES', $footer);
+        // Le titre et la période sont en haut : le pied ne les répète pas.
+        $this->assertStringContainsString('>PharmaCare<', $footer);
+        $this->assertStringNotContainsString('Dispensations', $footer);
+        $this->assertStringNotContainsString('2026', $footer);
+        // « Mensuel » est le type du rapport, pas une deuxième « Période ».
+        $this->assertStringContainsString('>Type<', $document);
+        $this->assertStringNotContainsString('>Période<', $document);
         // Le logo comme la page de connexion : « Pharma » orange, « Care » vert.
         $header = $this->unzip($docx->getContent(), 'word/header1.xml');
         $this->assertMatchesRegularExpression('/A46224.{0,400}>Pharma</s', $header);
@@ -245,6 +252,64 @@ class PeriodicReportsTest extends TestCase
         $csv = $this->get($this->api('/export?type=stock&period=year&date=2026-12-22&format=csv'))->assertOk()->getContent();
         $this->assertStringStartsWith("\u{FEFF}PharmaCare;", $csv);
         $this->assertStringContainsString('Paracétamol 500 mg', $csv);
+    }
+
+    /** « 2,50 » et « 12 457,50 » : la virgule décimale n'est jamais remplacée par une espace. */
+    public function test_decimal_numbers_keep_their_comma(): void
+    {
+        $exporter = \App\Services\Reports\ReportFileExporter::class;
+        $this->assertSame('2,50', $exporter::text(2.5, 'quantity'));
+        $this->assertSame("12\u{00A0}457,50", $exporter::text(12457.5, 'quantity'));
+        $this->assertSame("12\u{00A0}500", $exporter::text(12500, 'quantity'));
+    }
+
+    /** Un seul jour : la date est sous le titre, elle ne revient pas à chaque ligne. */
+    public function test_a_daily_report_does_not_repeat_its_date_on_each_line(): void
+    {
+        $this->actingAs($this->user('site_admin'));
+        foreach (array_keys(\App\Services\Reports\PeriodicReportService::TYPES) as $type) {
+            $day = $this->getJson($this->api('?type='.$type.'&period=day&date=2026-12-10'))->assertOk()->json('data');
+            foreach ($day['sections'] as $section) {
+                $this->assertNotContains('date', array_column($section['columns'], 'key'), $type);
+                // Le mot « Total » reste écrit au début de la dernière ligne.
+                if ($section['totals']) {
+                    $this->assertSame('Total', $section['totals'][$section['columns'][0]['key']] ?? null, $type);
+                }
+            }
+        }
+        // Sur un mois, la date de chaque ligne est utile : elle reste.
+        $month = $this->getJson($this->api('?type=dispensations&period=month&date=2026-12-10'))->json('data');
+        $this->assertContains('date', array_column($month['sections'][1]['columns'], 'key'));
+    }
+
+    /** Une réception a la même feuille que les autres rapports, à l'écran et à l'impression. */
+    public function test_a_receipt_uses_the_same_sheet_as_other_reports(): void
+    {
+        $user = $this->user('site_admin');
+        $receipt = \App\Models\Receipt::create(['organization_id' => $this->organization->id, 'site_id' => $this->site->id, 'reference' => 'REC-7', 'received_on' => '2026-12-20', 'status' => 'draft', 'notes' => 'Carton ouvert', 'created_by' => $user->id]);
+        $receipt->items()->create(['product_id' => $this->product->id, 'batch_id' => Batch::firstOrFail()->id, 'quantity_ordered' => 20, 'quantity_received' => 17.5, 'quantity_accepted' => 17, 'quantity_rejected' => 0.5, 'discrepancy_reason' => 'Boîte abîmée']);
+        $url = "/organizations/{$this->organization->id}/receipts/{$receipt->id}";
+        foreach ([$url, $url.'?print=1'] as $page) {
+            $this->actingAs($user)->get($page)->assertOk()
+                ->assertSee('pharmacare-logo-rapport.png')->assertSee('REC-7')->assertSee('CSI Un')
+                ->assertSeeInOrder(['État', 'Brouillon', 'Édité par', $user->name, 'Édité le', '22/12/2026'])
+                ->assertSee('87,50 %')->assertSee('Justification des écarts')->assertSee('Boîte abîmée')->assertSee('Carton ouvert');
+        }
+        // La feuille à imprimer porte le numéro de page.
+        $this->actingAs($user)->get($url.'?print=1')->assertSee('counter(pages)', false);
+    }
+
+    /** Le fichier d'un inventaire : accents justes, FOSA, date, état, auteur, virgules. */
+    public function test_the_inventory_file_says_where_when_and_who(): void
+    {
+        $user = $this->user('site_admin');
+        $inventory = \App\Models\Inventory::create(['organization_id' => $this->organization->id, 'site_id' => $this->site->id, 'reference' => 'INV-9', 'inventory_type' => 'monthly', 'period_date' => '2026-12-21', 'status' => 'submitted', 'created_by' => $user->id]);
+        $inventory->lines()->create(['product_id' => $this->product->id, 'batch_id' => Batch::firstOrFail()->id, 'theoretical_quantity' => 12460, 'physical_quantity' => 12457.5, 'variance_quantity' => -2.5, 'unit_cost' => 100, 'variance_value' => -250, 'justification' => 'Périmé']);
+        $csv = $this->actingAs($user)->get("/organizations/{$this->organization->id}/inventories/{$inventory->id}/export")->assertOk()->getContent();
+        $this->assertStringStartsWith("\u{FEFF}PharmaCare;", $csv);
+        foreach (['Référence;INV-9', 'Structure;"CSI Un"', '21/12/2026', Display::inventoryStatus('submitted'), $user->name, 'PARA;"Paracétamol 500 mg";L1;12460;12457,5;-2,5;100;-250;Périmé'] as $text) {
+            $this->assertStringContainsString($text, $csv);
+        }
     }
 
     public function test_site_user_reads_reports_but_cannot_download_them(): void

@@ -33,7 +33,7 @@ Le **périmètre** est celui de la personne :
 |---|---|---|---|
 | Excel `.xlsx` | oui | oui | oui |
 | Word `.docx` | oui | oui | oui |
-| CSV `.csv` (`;`, UTF-8) | oui | oui | oui |
+| CSV `.csv` (`;`, UTF-8, virgule décimale) | oui | oui | oui |
 | PDF | « Imprimer / PDF » du navigateur | oui | oui |
 
 **Qui peut télécharger ?** Il faut le droit `reports.export`. L’Admin Site a la variante `reports.export_local`, limitée à son site. L’Admin Projet et la Coordination téléchargent aussi. **L’Utilisateur du Site** et **la Coordination en lecture seule** peuvent lire les rapports, mais pas les télécharger.
@@ -44,7 +44,7 @@ Le même modèle partout : site, impression PDF, Word, Excel, et les fichiers fa
 
 1. **Logo** en haut à gauche, **identique à la page de connexion** : le dessin du logo, puis « Pharma » en Orange (#A46224) et « Care » en vert (#2E7D32), en Inter très gras. Rien à droite, pas de filet.
 2. À gauche : le **titre** (Poppins gras, Encre #1F2937) et, dessous, la **période** en Orange gras (« Novembre 2026 », « Semaine 47 · du … au … »).
-3. À droite, une petite **fiche** : Organisation, Structure, Période (Journalier, Hebdomadaire, Mensuel ou Annuel), Édité par, Édité le. Les noms sont en gris, les valeurs en gras.
+3. À droite, une petite **fiche** : Organisation, Structure, Type (Journalier, Hebdomadaire, Mensuel ou Annuel), Édité par, Édité le. Les noms sont en gris, les valeurs en gras.
 4. Les **chiffres clés** en **panneaux** côte à côte, sur fond clair (#F2F5FA), sans bordure :
    - le titre du groupe centré en Bleu Soin (« Activité », « Stock (en unités) ») ;
    - chaque chiffre en grand, et son nom en petit gris dessous.
@@ -55,7 +55,13 @@ Le même modèle partout : site, impression PDF, Word, Excel, et les fichiers fa
    - nombres alignés à droite ;
    - ligne **Total** en gras sur le fond clair.
 7. Une section vide montre un **bandeau clair** : « Aucun mouvement de stock en novembre 2026. »
-8. Le **pied** en texte gris simple : « PharmaCare · titre · période » à gauche, « Page x / y » à droite. Pas de bandeau vert.
+8. Le **pied** en texte gris simple : « PharmaCare » à gauche, « Page x / y » à droite. Le titre et la période sont déjà en haut, on ne les répète pas (lot V3, 24/12/2026). Pas de bandeau vert, et pas de pied à l'écran.
+
+Le logo fait 30 points de haut (40 pixels) partout.
+
+**Pas de répétition** : dans un rapport journalier, la colonne « Date » disparaît (le jour est sous le titre). Avec une seule FOSA, la colonne « FOSA » disparaît aussi. Un chiffre clé ne porte pas le même nom que son panneau (« Réceptions : 3 enregistrées »).
+
+**Une réception, un inventaire** : le rapport d'une réception et le fichier CSV d'un inventaire suivent le même modèle (`SingleReportService`). Leur référence remplace la période, et la fiche dit en plus le site, le fournisseur, la date, l'état et qui a validé.
 
 Sur le site, la feuille fait au plus 920 pixels de large, au centre (choix du porteur, 23/12/2026). L'impression et les fichiers restent en A4 paysage.
 

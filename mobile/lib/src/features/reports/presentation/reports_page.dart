@@ -11,6 +11,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/pharmacare_wordmark.dart';
 import '../data/periodic_report_service.dart';
 import '../data/report_catalog.dart';
 import '../export/report_exporter.dart';
@@ -564,6 +565,23 @@ class _ReportPreview extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Le logo en haut à gauche, comme sur le site et dans les fichiers.
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    child: Image.asset(
+                      reportLogoAsset,
+                      width: 40,
+                      height: 40,
+                      semanticLabel: 'Logo PharmaCare',
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  const PharmaCareWordmark(fontSize: 18),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
               Text(
                 '${report['title'] ?? ''}',
                 style: TextStyle(
@@ -602,7 +620,7 @@ class _ReportPreview extends StatelessWidget {
   }
 }
 
-/// La petite fiche : Organisation, Structure, Période, Édité par, Édité le.
+/// La petite fiche : Organisation, Structure, Type, Édité par, Édité le.
 /// Les noms en gris, les valeurs en gras, comme le modèle du porteur.
 class _Facts extends StatelessWidget {
   const _Facts({required this.report});
@@ -615,7 +633,7 @@ class _Facts extends StatelessWidget {
     final facts = {
       'Organisation': scope['organization'],
       'Structure': scope['label'],
-      'Période': reportMap(report['period'])['kind_label'],
+      'Type': reportMap(report['period'])['kind_label'],
       'Édité par': report['generated_by'],
       'Édité le': reportGeneratedOn(report),
     };
@@ -698,10 +716,10 @@ class _Panel extends StatelessWidget {
           Text(
             group.title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: AppColors.brandBlue,
+              color: AppColors.reportPanelTitle,
             ),
           ),
           for (final line in rows) ...[
@@ -764,10 +782,10 @@ class _SectionView extends StatelessWidget {
         children: [
           Text(
             '${section['title'] ?? ''}',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w800,
-              color: AppColors.brandForest,
+              color: AppColors.reportHeading,
             ),
           ),
           const SizedBox(height: AppSpacing.sm),

@@ -119,6 +119,24 @@ class NotificationRecipientsTest extends TestCase
         }
     }
 
+    /** Aucun Admin Projet ne peut valider : c'est la Coordination qui est prévenue (24/12/2026). */
+    public function test_an_inventory_goes_to_the_coordination_when_no_project_admin_can_validate(): void
+    {
+        [$mission, $project, $site] = $this->place('A');
+        [$otherMission] = $this->place('B');
+        $author = $this->user('site_admin', 'site', $site->id);
+        $admin = $this->user('project_admin', 'project', $project->id);
+        $coordination = $this->user('coordination_admin', 'mission', $mission->id);
+        $silent = [$admin, $this->user('coordination_admin', 'mission', $mission->id, ['read_only' => true]), $this->user('coordination_admin', 'mission', $otherMission->id)];
+        \App\Models\DelegatedRight::create(['scope_type' => 'project', 'scope_id' => $project->id, 'right_key' => 'inventories', 'enabled' => false, 'changed_by' => $coordination->id, 'changed_at' => now()]);
+
+        $this->submitInventory($author, $author, $site, 'INV-3');
+        $this->assertSame(['Inventaire à valider'], $this->bell($coordination));
+        foreach ($silent as $person) {
+            $this->assertSame([], $this->bell($person));
+        }
+    }
+
     public function test_a_refused_inventory_tells_its_author_from_the_web_too(): void
     {
         [, $project, $site] = $this->place('A');

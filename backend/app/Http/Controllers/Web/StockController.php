@@ -135,6 +135,7 @@ class StockController extends Controller
         $batch = app(\App\Services\StockBatchResolver::class)->resolve($organization, $data);
         $movement = $this->explain(fn () => $this->ledger->recordFromForm($organization, $site, $batch, $data['movement_type'], $data['quantity'], $request->user()->id, $data['reason'] ?? null));
         $this->audit->record($request, 'stock.movement.validated', $movement);
+        app(\App\Services\OperationalNotifier::class)->stockAdded($movement);
 
         return redirect()->route('organizations.stocks.index', $organization)
             ->with('status', 'Mouvement validé et solde du stock recalculé avec succès.');

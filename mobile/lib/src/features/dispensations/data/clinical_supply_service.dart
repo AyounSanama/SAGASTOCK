@@ -1,16 +1,21 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/data/session_organizations.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/data/local_first_repository.dart';
 
 /// Les patients, les ordonnances et les remises de médicaments.
 class ClinicalSupplyService {
-  ClinicalSupplyService({ApiClient? client}) {
+  ClinicalSupplyService({ApiClient? client, AppDatabase? database}) {
     _client = client ?? ApiClient();
-    _operations = OfflineOperationService(client: _client);
-    _repository = LocalFirstRepository(client: _client, storage: _storage);
+    _operations = OfflineOperationService(client: _client, database: database);
+    _repository = LocalFirstRepository(
+      client: _client,
+      storage: _storage,
+      database: database,
+    );
   }
   late final ApiClient _client;
   late final OfflineOperationService _operations;

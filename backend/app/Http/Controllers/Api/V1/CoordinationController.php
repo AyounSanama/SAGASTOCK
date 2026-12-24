@@ -51,7 +51,7 @@ class CoordinationController extends Controller
                 'projects' => $facility->projects->map->only(['id', 'code', 'name'])->values(),
                 'accounts' => ($accountsByFacility[$facility->id] ?? collect())->map(fn (User $user) => [
                     ...$user->only(['id', 'name', 'username', 'is_active']),
-                    'role' => $user->roles->first()?->code === 'site_admin' ? 'Admin Site' : 'Utilisateur Site',
+                    'role' => $user->roles->first()?->code === 'site_admin' ? 'Admin FOSA' : 'Agent FOSA',
                     'status' => CoordinationService::accountStatus($user)['label'],
                     'is_locked' => $user->locked_until?->isFuture() ?? false,
                     'last_login_at' => $user->last_login_at?->toIso8601String(),

@@ -619,6 +619,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
             else if (sites.isEmpty)
               AppEmptyState(
                 icon: Icons.location_on_outlined,
+                collection: 'structures',
                 title: _archived ? 'Aucun site archivé' : 'Aucun site',
                 description: _archived
                     ? 'Les sites archivés apparaîtront ici.'

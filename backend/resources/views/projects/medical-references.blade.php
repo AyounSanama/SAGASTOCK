@@ -11,7 +11,7 @@
 <div class="med-layout">
  <x-app-card>
   <h3 class="med-title">Niveaux de soins</h3>
-  <p class="med-muted">Les éléments marqués « Référentiel global » sont fournis par la plateforme ; vous pouvez y ajouter les services de votre organisation.</p>
+  <p class="med-muted">Les niveaux de base sont fournis par PharmaCare. Ceux que vous ajoutez portent la marque « Ajouté par vous ».</p>
   @if(empty($tree) || count($tree) === 0)
    <x-app-empty-state icon="account_tree" title="Aucun niveau de soins" description="Ajoutez un premier niveau de service." />
   @else
@@ -37,9 +37,9 @@
  @foreach(['target_population' => ['Populations cibles', $populations, 'Ex. Adultes, Femmes enceintes, Enfants < 5 ans'], 'pathology' => ['Pathologies', $pathologies, 'Ex. Paludisme, Tuberculose, Malnutrition aiguë']] as $type => [$title, $items, $hint])
  <x-app-card>
   <h3 class="med-title">{{ $title }}</h3>
-  <p class="med-muted">Référentiel configurable, jamais codé en dur. Les éléments retenus pour chaque projet se choisissent dans sa configuration médicale.</p>
+  <p class="med-muted">Les éléments retenus pour chaque projet se choisissent dans sa configuration médicale.</p>
   @if($items->isEmpty())<p class="med-muted">Aucun élément pour le moment.</p>@else
-  <div class="med-chips">@foreach($items as $item)<span class="med-chip {{ $item->is_active ? 'active' : 'inactive' }}" title="{{ $item->code }}">{{ $item->name }}@if($item->organization_id === null) <small>global</small>@endif</span>@endforeach</div>
+  <div class="med-chips">@foreach($items as $item)<span class="med-chip {{ $item->is_active ? 'active' : 'inactive' }}" title="{{ $item->code }}">{{ $item->name }}@if($item->organization_id !== null) <small>ajouté par vous</small>@endif</span>@endforeach</div>
   @endif
   @if($canManage)
   <form method="post" action="{{ route('projects.medical-references.store', $type) }}" class="med-inline">@csrf

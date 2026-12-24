@@ -15,7 +15,7 @@
 
     <section class="cd-kpis">
         @foreach(['Produits en rupture', 'Produits en pré-rupture', 'Lots à risque de péremption'] as $label)
-            <article class="cd-kpi na"><small>{{ $label }}</small><strong>—</strong><span>Disponible avec les analyses de base</span></article>
+            <article class="cd-kpi na"><small>{{ $label }}</small><strong>0</strong><span>Disponible avec les analyses de base</span></article>
         @endforeach
         <article class="cd-kpi"><small>FOSA validées</small><strong>{{ $stats['validated'] }} / {{ $stats['total'] }}</strong><span>{{ $stats['pending'] }} en attente de validation</span></article>
     </section>
@@ -31,7 +31,7 @@
                         <tr>
                             <td><strong>{{ $project['code'] }}</strong></td>
                             <td>{{ $project['validated'] }} / {{ $project['total'] }}</td>
-                            <td class="cd-na">—</td><td class="cd-na">—</td><td class="cd-na">—</td>
+                            <td class="cd-na">0</td><td class="cd-na">0</td><td class="cd-na">0</td>
                             <td><span class="cd-badge {{ $tone[$project['sync_status']] ?? 'neutral' }}">{{ $project['sync_label'] }}</span></td>
                         </tr>
                     @empty
@@ -39,7 +39,6 @@
                     @endforelse
                     </tbody>
                 </table></div>
-                <p class="cd-later" style="padding-top:12px;margin:0">Ruptures, pré-ruptures et péremption : disponibles avec les analyses de base.</p>
             </section>
 
             <section class="cd-card">
@@ -50,7 +49,7 @@
                     @forelse($board['facilities'] as $facility)
                         <tr>
                             <td><strong>{{ $facility['name'] }}</strong><div class="cd-na" style="font-size:13px">{{ $facility['code'] }}</div></td>
-                            <td>{{ collect($facility['projects'])->join(', ') ?: '—' }}</td>
+                            <td>{{ collect($facility['projects'])->join(', ') ?: '0' }}</td>
                             <td class="cd-na">{{ $facility['last_contact_at'] ? \Illuminate\Support\Carbon::parse($facility['last_contact_at'])->locale('fr')->diffForHumans() : 'jamais' }}</td>
                             <td><span class="cd-badge {{ $tone[$facility['sync_status']] ?? 'neutral' }}">{{ $facility['sync_label'] }}@if($facility['failed_operations']) · {{ $facility['failed_operations'] }} op.@endif</span></td>
                         </tr>
@@ -59,11 +58,6 @@
                     @endforelse
                     </tbody>
                 </table></div>
-            </section>
-
-            <section class="cd-card">
-                <header><h2>Ruptures et pré-ruptures à traiter</h2><span>CMM sur les 3 derniers mois</span></header>
-                <p class="cd-later">Disponible avec les analyses de base.</p>
             </section>
         </div>
 
@@ -82,10 +76,6 @@
                         @endforeach
                     </ul>
                 @endif
-            </section>
-            <section class="cd-card">
-                <header><h2>Ordonnances avec antipaludique</h2><span>5 dernières semaines</span></header>
-                <p class="cd-later">Disponible avec les analyses de base.</p>
             </section>
         </div>
     </div>

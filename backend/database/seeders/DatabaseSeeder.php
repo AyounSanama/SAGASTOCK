@@ -39,6 +39,7 @@ class DatabaseSeeder extends Seeder
             'catalog.view' => 'Consulter les référentiels et produits',
             'catalog.manage' => 'Gérer les référentiels et produits',
             'catalog.publish' => 'Publier les listes standards',
+            'kits.manage' => 'Gérer les kits',
             'standards.assign' => 'Affecter les listes standards',
             'platform_standards.view' => 'Consulter les standards et référentiels plateforme',
             'platform_standards.manage' => 'Gérer les standards et référentiels plateforme',
@@ -68,14 +69,14 @@ class DatabaseSeeder extends Seeder
             'audit.view' => "Consulter le journal d'audit",
             'project.view' => 'Consulter le projet courant',
             'health_facilities.view' => 'Consulter les formations sanitaires',
-            'health_facilities.manage' => 'Gerer les formations sanitaires',
+            'health_facilities.manage' => 'Gérer les formations sanitaires',
             'dispensing_sites.view' => 'Consulter les sites de dispensation',
-            'dispensing_sites.manage' => 'Gerer les sites de dispensation',
-            'users.create_site_admin' => 'Creer un Admin Site',
-            'users.update_site_admin' => 'Modifier un Admin Site',
-            'users.suspend_site_admin' => 'Suspendre ou reactiver un Admin Site',
-            'receipts.view' => 'Consulter les receptions',
-            'orders.prepare' => 'Preparer les commandes',
+            'dispensing_sites.manage' => 'Gérer les sites de dispensation',
+            'users.create_site_admin' => 'Créer un Admin FOSA',
+            'users.update_site_admin' => 'Modifier un Admin FOSA',
+            'users.suspend_site_admin' => 'Suspendre ou réactiver un Admin FOSA',
+            'receipts.view' => 'Consulter les réceptions',
+            'orders.prepare' => 'Préparer les commandes',
             'orders.approve' => 'Approuver les commandes',
             'inventories.validate' => 'Valider les inventaires',
             'patients.view' => 'Consulter les patients',
@@ -86,8 +87,8 @@ class DatabaseSeeder extends Seeder
             'dispensations.view' => 'Consulter les dispensations cliniques',
             'dispensations.manage' => 'Gérer les dispensations cliniques',
             'reports.export_local' => 'Exporter les rapports locaux',
-            'project_settings.view' => 'Consulter les parametres du projet',
-            'site_settings.view' => 'Consulter les parametres du site',
+            'project_settings.view' => 'Consulter les paramètres du projet',
+            'site_settings.view' => 'Consulter les paramètres du site',
             'activity_logs.view_local' => 'Consulter le journal local',
         ];
         $permissions = collect($permissionNames)->map(
@@ -157,7 +158,7 @@ class DatabaseSeeder extends Seeder
                 'audit.view',
                 'activity_logs.view',
             ], 'project'],
-            'site_admin' => ['Admin Site de Dispensation', [
+            'site_admin' => ['Admin FOSA', [
                 'dashboard.view',
                 'organizations.view',
                 'projects.view',
@@ -185,7 +186,7 @@ class DatabaseSeeder extends Seeder
                 'audit.view',
                 'activity_logs.view',
             ], 'site'],
-            'site_user' => ['Utilisateur du Site', [
+            'site_user' => ['Agent FOSA', [
                 'dashboard.view',
                 'catalog.view',
                 'stocks.view',
@@ -220,6 +221,8 @@ class DatabaseSeeder extends Seeder
             'funding.view',
             'funding.manage',
             'standard_lists.manage',
+            // La Coordination gère les kits (porteur, 24/12/2026).
+            'kits.manage',
             'health_facilities.view',
             'health_facilities.manage',
             'dispensing_sites.view',

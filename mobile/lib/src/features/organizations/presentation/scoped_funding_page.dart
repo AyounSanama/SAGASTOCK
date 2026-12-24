@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/data/never_loaded.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_form_sheet.dart';
@@ -497,7 +498,10 @@ class _ReferenceSection extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 18),
               // Au singulier : « Aucun bailleur disponible. »
               child: Text(
-                'Aucun ${title.toLowerCase().replaceAll(RegExp(r's$'), '')} disponible.',
+                NeverLoaded.text(
+                  'projects.setup',
+                  'Aucun ${title.toLowerCase().replaceAll(RegExp(r's$'), '')} disponible.',
+                ),
               ),
             )
           else

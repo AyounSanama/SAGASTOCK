@@ -6,6 +6,7 @@
     $isSagoAdmin = $actor && app(\App\Services\GovernanceService::class)->roleCode($actor) === \App\Services\GovernanceService::SAGO_ADMIN;
     $sagoConfigurationOpen = request()->routeIs('configuration.*') || request()->routeIs('organizations.*');
     $sagoStandardsOpen = request()->routeIs('configuration.platform-standards.*');
+    $lotsFromStock = request()->routeIs('organizations.catalog.*') && request('section') === 'batches' && collect($navigationItems)->contains('key', 'stocks');
     $standardsTab = request()->routeIs('configuration.platform-standards.history.*') ? 'history' : request('tab', 'assistance');
 @endphp
 @include('components.assets')
@@ -60,6 +61,8 @@
                 @foreach ($navigationItems as $item)
                     @continue(!$item['url'] || $item['key'] === 'profile' || ! ($item['menu'] ?? true))
                     @php($active = request()->routeIs($item['route']) || request()->routeIs($item['route'] . '*') || ($item['key'] === 'projects' && request()->routeIs('modules.funding')) || (! empty($item['active_routes']) && request()->routeIs(...$item['active_routes'])))
+                    {{-- « Lots » s'ouvre depuis Stocks : c'est Stocks qui s'allume pour la FOSA. --}}
+                    @php($active = $lotsFromStock && in_array($item['key'], ['stocks', 'standard-lists'], true) ? $item['key'] === 'stocks' : $active)
                     <a class="{{ $active ? 'active' : '' }}" href="{{ $item['url'] }}">
                         <span class="nav-icon material-symbols-outlined">{{ $materialIcons[$item['icon']] ?? 'circle' }}</span>
                         <span class="nav-text">{{ __($item['label']) }}</span>

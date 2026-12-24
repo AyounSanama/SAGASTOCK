@@ -246,6 +246,8 @@ abstract final class ApplicationAccess {
         '/projects',
         '/funding',
         '/standard-lists',
+        // Valider ou refuser les inventaires de ses FOSA (porteur, 24/12/2026).
+        '/inventories',
         // Les rapports de ses FOSA (porteur, 23/12/2026).
         '/reports',
         '/notifications',
@@ -304,6 +306,7 @@ abstract final class ApplicationAccess {
         'missions',
         'projects',
         'standard-lists',
+        'inventories',
         'reports',
         'profile',
       },

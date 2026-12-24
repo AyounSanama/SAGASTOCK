@@ -1172,3 +1172,381 @@ Accord du porteur (« Oui, inscris-les »).
 **Essais** : 487 serveur, 288 téléphone. Site (copie) : quarantaine de 8, refus de la sortie directe, libération, stock exact.
 
 **Téléphone (copie), testé ensuite** : quarantaine par « Nouveau mouvement » avec et sans Internet, sortie directe refusée, libération, envoi automatique une seule fois, stock exact.
+
+## Suite (24/12/2026) — Kits et listes standards du site : plus de produit perdu
+
+Accord du porteur (« Oui, corrige-les »).
+
+**Ce qui n'allait pas**
+
+- Le choix ne montrait que 20 produits : modifier un kit enlevait les autres.
+- Une seule case « Quantité » pour tout le kit : à chaque modification, les autres produits repassaient à 1.
+- Une nouvelle version de liste repartait de zéro, et perdait les quantités mini / maxi, les notes et le contexte (niveau de soins, pathologies…).
+- Les boutons de modification se voyaient sans le droit (le serveur refusait déjà).
+
+**Ce qui est fait**
+
+- Une fenêtre avec tous les produits, une recherche, une case à cocher et une quantité pour chacun (`catalog/partials/product-picker.blade.php`, `kits-and-lists.blade.php`).
+- Une quantité oubliée est refusée. Un produit archivé reste dans le kit. Après un refus, rien n'est à ressaisir.
+- Nouvelle version : les produits de la dernière sont déjà cochés, ses réglages sont gardés.
+- Sans le droit `catalog.manage` : lecture seule, aucun bouton.
+
+**Essais** : 493 serveur, aucun échec. Site (copie) : créer, modifier, archiver, restaurer un kit ; nouvelle version et nouvelle liste ; refus ; petit écran ; compte sans le droit.
+Téléphone : pas de page Kits, `mobile/` n'a pas changé.
+
+**Décidé ensuite** : la Coordination gère les kits (voir plus bas).
+
+## Suite (24/12/2026) — Droits par boutons, lot D1 (la base), et kits à la Coordination
+
+Demande du porteur : chaque chef active ou désactive, dans ses Paramètres, les droits du niveau juste en dessous. Lot D1 validé (« Je valide D1 »).
+
+**Décisions du porteur**
+
+- Les kits vont directement à la Coordination. Sago n'est pas concerné : pas de bouton pour les kits.
+- Un bouton agit sur tout un endroit (Coordination, projet, FOSA). Pour l'Agent : compte par compte.
+- Au départ, tout reste comme avant.
+- Droit coupé pendant qu'un téléphone est sans Internet : ce qui a été fait avant la coupure est accepté, le reste est refusé. À faire au lot D4 (premiers boutons de la FOSA) ; la date de chaque changement est déjà gardée.
+
+**Ce qui est fait (serveur, sans écran)**
+
+- Table `delegated_rights` : vide = rien ne change.
+- `App\Support\DelegableRights` : la liste des boutons. `DelegatedRightsService` : le seul endroit qui calcule les vrais droits, et qui vérifie qui peut toucher un bouton.
+- Seul le chef direct, chez lui, et pas en lecture seule. Chaque changement est au journal (`delegated_right.changed`).
+- Un droit coupé pour une FOSA l'est aussi pour ses Agents.
+- Nouveau droit `kits.manage` : il n'ouvre ni les fournisseurs, ni les référentiels. Accès par le bouton « Kits » de la page Liste standard.
+- Les kits appartiennent à l'organisation : toutes ses Coordinations voient et modifient les mêmes.
+
+**Vraie base** : sauvegarde `/data/avant-droits-20261224-101853.sqlite` (79 tables, saine). Seuls changements : `permissions` (+1), `permission_role` (+1), `migrations` (+2), table `delegated_rights` vide.
+
+**Erreur de ma part** : le code lisait la nouvelle table avant qu'elle existe dans la vraie base. Pendant quelques minutes, les pages du site ont pu afficher une erreur. Règle ajoutée : créer la table d'abord, écrire le code qui la lit ensuite.
+
+**Essais** : 501 serveur, aucun échec (dont `DelegatedRightsTest.php`, chaque bouton essayé). Site (copie) : la Coordination crée, modifie, archive et restaure un kit ; fournisseurs et référentiels refusés ; FOSA avec les lots coupés : refusée. Téléphone : `mobile/` n'a pas changé, rien d'essayé dessus.
+
+**À voir au lot D4** : le lien « Gérer les lots » reste visible quand le droit est coupé (le serveur refuse).
+
+**Suite** : D2 (Paramètres de Sago), D3 (Coordination), D4 (Admin Projet), D5 (Admin FOSA), D6 (téléphone). Chacun attend sa validation.
+
+## Suite (24/12/2026) — Droits par boutons, lot D2 : les Paramètres de Sago (site)
+
+Lot validé par le porteur (« Je valide D2 »). Aucune nouvelle table.
+
+- **Paramètres de Sago → « Droits des Coordinations »** : on choisit une Coordination, puis on touche ses six boutons (produits, listes standards et configuration médicale, projets, bailleurs et programmes, comptes, téléchargement des rapports). Éteindre demande une confirmation. On voit qui a changé quoi, et quand. Pas de bouton pour les kits (décision du porteur).
+- **Journal d'audit** : « Droits · Activation » ou « Droits · Désactivation », avec le nom du droit et de la Coordination.
+- **Deux trous fermés**. « Gérer les comptes » coupé, la Coordination pouvait encore : 1) suspendre, réactiver ou débloquer un compte ; 2) créer un Admin Projet en même temps qu'un projet. Le serveur refuse maintenant, et les boutons sont cachés. Le projet seul reste possible.
+- Le nom du bouton des listes dit aussi « configuration médicale », car il coupe les deux.
+
+**Essais** : 504 serveur, aucun échec. Site (copie) : les six boutons éteints puis rallumés à la main ; Coordination coupée : boutons cachés, actions refusées, lecture des rapports et kits gardés ; autre Coordination inchangée ; chaque bouton ne coupe que son droit. Rallumés : bailleur, projet, compte, produit et liste enregistrés, compte suspendu puis réactivé, rapport téléchargé. Petit écran, mode sombre et anglais vus.
+
+**Non essayé** : le téléphone. `mobile/` n'a pas changé : il peut encore montrer un bouton que le serveur refusera (lot D6).
+
+**Suite** : D3 (Paramètres de la Coordination → Admin Projet), après validation.
+
+## Suite (24/12/2026) — Droits par boutons, lot D3 : les Paramètres de la Coordination (site)
+
+Lot validé par le porteur (« Je valide D3 »). Aucune nouvelle table.
+
+- **Paramètres de la Coordination → « Droits des Admin Projet »** : on choisit un projet, puis on touche ses quatre boutons (gérer les FOSA, gérer les comptes des FOSA, valider les inventaires, télécharger les rapports). Un bouton vaut pour tous les Admin Projet du projet. La Coordination ne voit que ses projets. Un compte en lecture seule ne voit pas ces boutons.
+- La page est la même que celle de Sago (lot D2) : une seule vue, un seul service.
+- Les changements sont aussi écrits dans « Journal des actions » de la Coordination.
+- Accueil de l'Admin Projet : « Gérer les FOSA » devient « Voir les FOSA » quand le droit est coupé.
+- **Avertissement sur « Valider les inventaires »** : la Coordination a ce droit, mais sa page Inventaires est fermée (403). Si le droit est coupé, personne ne peut valider : l'inventaire reste en attente et la FOSA ne peut pas en ouvrir un autre. La question de confirmation le dit. À décider par le porteur : ouvrir ou non cette page à la Coordination.
+
+**Essais** : 507 serveur, aucun échec. Site (copie) : les quatre boutons éteints puis rallumés à la main. Droits coupés : boutons cachés, actions refusées, lecture gardée. Droits rallumés : FOSA et compte créés, inventaire fait par la FOSA puis validé, rapports Excel, Word et impression ouverts. Petit écran, mode sombre et anglais vus.
+
+**Non essayé** : le téléphone (lot D6). `mobile/` n'a pas changé.
+
+**Suite** : D4 (Paramètres de l'Admin Projet → FOSA), après validation.
+
+## Suite (24/12/2026) — Droits par boutons, lot D4 : les Paramètres de l'Admin Projet
+
+Lot validé par le porteur (« Je valide D4 »). Aucune nouvelle table.
+
+- **Paramètres de l'Admin Projet → « Droits des FOSA »** : on choisit une FOSA, puis on touche ses neuf boutons (lots, mouvements de stock, corrections et quarantaine, entrées, dispensation, patients, inventaires, commandes, téléchargement des rapports). Un droit coupé l'est aussi pour les Agents de la FOSA.
+- **Travail fait hors ligne avant la coupure** : accepté, et noté au journal d'audit (« Travail hors ligne accepté »). Le téléphone envoie l'âge de l'action en secondes (`X-Offline-Age`), pas l'heure : une horloge mal réglée ne gêne pas. Limite : 30 jours. Fait après la coupure, ou sans âge : refusé.
+- **Limite à connaître** : l'âge est donné par le téléphone. Une personne qui trafiquerait son téléphone pourrait mentir sur l'âge. Elle ne peut utiliser qu'un droit de son propre rôle, coupé depuis moins de 30 jours, et chaque cas est noté.
+- **Message clair partout** : « Votre responsable a désactivé ce droit. Demandez-lui de le réactiver. » Écrit à un seul endroit, il sert aussi aux boutons de Sago et de la Coordination.
+- Le lien « Gérer les lots » disparaît quand le droit est coupé.
+
+**Essais** : 513 serveur et 290 téléphone, aucun échec. Site (copie) : les neuf boutons éteints puis rallumés à la main ; chaque bouton ne coupe que son droit ; coupés : boutons cachés, actions refusées, lecture gardée ; rallumés : lot, mouvement, quarantaine, entrée validée, patient, dispensation, inventaire, commande et rapport réussis. Petit écran, mode sombre et anglais vus. Le vrai code d'envoi du téléphone, lancé sur l'ordinateur contre la copie : patient créé avant la coupure accepté, patient créé après refusé avec le message.
+
+**Non essayé** : la nouvelle version sur le vrai téléphone. Elle est fabriquée, pas installée : le porteur se servait du téléphone. Tant qu'elle n'est pas installée, un travail fait avant la coupure est refusé, mais il reste gardé dans le téléphone.
+
+**Suite** : essai sur le téléphone, puis D5 (Paramètres de l'Admin FOSA → Agent) après validation.
+
+## Suite (24/12/2026) — D4 essayé sur le téléphone ; la Coordination valide les inventaires
+
+**D4 sur le vrai téléphone (relié à la copie)** : deux pertes notées hors ligne. Celle d'avant la coupure du droit est acceptée et notée au journal d'audit. Celle d'après est refusée avec la phrase claire ; elle reste dans « À corriger ». Droit rallumé : « Renvoyer » l'envoie.
+
+**Décision du porteur : la Coordination peut valider les inventaires.** Elle avait déjà le droit dans la base ; seules ses pages étaient fermées. Aucun changement de base.
+
+- Menu « Inventaires » ouvert à la Coordination, sur le site et sur le téléphone, pour ses FOSA seulement.
+- Elle lit, valide, refuse avec un motif et exporte. Créer, démarrer, compter et soumettre restent à la FOSA. En lecture seule : elle regarde seulement.
+- La cloche prévient la Coordination seulement si aucun Admin Projet ne peut valider.
+- La phrase de confirmation du bouton « Valider les inventaires » (Paramètres de la Coordination) dit maintenant que seule la Coordination pourra encore valider.
+
+**Décision du porteur** : les « 0 » de l'accueil de la Coordination, à la place de « — », viennent de lui. On les garde.
+
+**Essais** : 516 serveur et 291 téléphone réussis. Un essai de sécurité disait encore que la page était fermée : mis à jour, puis relancé avec succès. À la main : inventaire validé sur le téléphone (stock corrigé de -3), un autre refusé sur le site ; Coordination du Tchad : ne voit rien.
+
+**Défaut trouvé (corrigé ensuite, voir plus bas)** : hors ligne, « Nouveau mouvement » a des listes vides tant qu'on ne l'a pas ouvert une première fois avec Internet. Il existait avant D4.
+
+**Suite** : D5 (Paramètres de l'Admin FOSA → Agent), après validation.
+
+## Suite (24/12/2026) — Téléphone : les formulaires ont leurs listes sans Internet
+
+Demandé par le porteur (« Corrige d'abord »). Le serveur n'a pas changé.
+
+**Cause** : une liste (sites, médicaments, lots…) n'était gardée que si on avait déjà ouvert le formulaire avec Internet.
+
+**Correction** : après chaque synchronisation, au plus une fois par quart d'heure, le téléphone garde les listes des formulaires, selon le rôle et les droits (`offline_form_data.dart`). FOSA : mouvements, stock, lots, dispensation, patients, entrées, inventaires, commandes. Admin Projet : FOSA et comptes. Coordination : projets et comptes. Internet coupé en route : on recommence à la synchronisation suivante. Les fiches en attente d'envoi ne sont pas effacées. Si rien n'a encore été gardé, « Nouveau mouvement » l'explique au lieu d'ouvrir un formulaire vide.
+
+**Essais** : 297 téléphone, aucun échec. Sur le vrai téléphone (relié à la copie), connexion puis coupure sans rien ouvrir avant : mouvement enregistré hors ligne puis reçu une seule fois par le serveur ; formulaires inventaire, réception, dispensation, FOSA, compte et projet ouverts avec leurs listes.
+
+**Non essayé sur le téléphone** : les formulaires des lots et des commandes, le compte Agent. Ils sont couverts par les essais automatiques.
+
+**Trouvé, non corrigé** :
+- Les listes des pages jamais ouvertes avec Internet disent « Aucune réception », « Aucun inventaire », « Aucune dispensation » ou « Aucun projet » : c'est faux, elles ne sont pas encore chargées.
+- « Synchroniser maintenant » respecte l'attente entre deux essais (jusqu'à 5 minutes). Rien n'est perdu, mais le bouton semble ne rien faire.
+- Pour un projet précis, la configuration médicale et les bailleurs ne sont pas préparés d'avance pour la Coordination.
+
+## Suite (24/12/2026) — Téléphone : « Aucun… » trompeurs et « Synchroniser maintenant »
+
+Demandé par le porteur (« Corrige les deux »). Le serveur n'a pas changé.
+
+**Listes** : le téléphone retient maintenant qu'une liste est déjà arrivée, même vide. Sans Internet, une liste jamais reçue dit « Cette liste n'est pas encore sur ce téléphone. Connectez-vous à Internet une première fois. » (`never_loaded.dart`). Une liste reçue vide dit toujours « Aucun… ». Les compteurs des réceptions et du stock montrent « — » au lieu de 0. Pages : réceptions, inventaires, dispensation, commandes, stock, lots, FOSA, sites, projets, bailleurs, coordinations, organisations, comptes, notifications.
+
+**Bouton** : il envoie tout de suite, sans attendre l'heure prévue du prochain essai. Ces essais ne comptent pas dans la limite des dix. Si un envoi est déjà en cours, le bouton attend sa fin : jamais de doublon. Serveur muet : « le reste repartira tout seul, rien n'est perdu » au lieu de « à corriger ».
+
+**Corrigé en passant** : la recherche d'un lot sans Internet ne trouvait jamais rien.
+
+**Essais** : 302 téléphone, aucun échec. Sur le vrai téléphone (relié à la copie) : messages vus pour réceptions, inventaires, ordonnances, dispensations et projets ; deux envois ratés, puis envoi réussi à la première touche après le retour d'Internet, reçu une seule fois.
+
+**Non essayé à la main** : une liste vraiment vide, les autres pages, l'anglais, la recherche d'un lot hors ligne (essais automatiques pour la liste vide et la recherche).
+
+**Reste** : la page Catalogue garde son message « Rien à montrer pour le moment. ».
+
+## Suite (24/12/2026) — Lot D5 : l'Admin FOSA règle les droits de chaque Agent
+
+Validé par le porteur (« Je valide D5 »). Site et serveur seulement ; aucune nouvelle table.
+
+**Fait**
+- Paramètres de l'Admin FOSA : panneau « Droits des Agents ». On choisit un Agent, puis on touche un bouton. Le réglage vaut pour ce compte seulement.
+- Six boutons. Allumés au départ : dispenser, enregistrer les ordonnances. Éteints au départ : entrées en stock, inventaires, commandes, mouvements de stock.
+- Si l'Admin Projet a coupé un droit pour la FOSA, le bouton de l'Agent est bloqué, avec la raison. Quand il le rend, l'ancien réglage de l'Agent revient tel quel.
+- Chaque changement est noté au journal de sécurité (qui, pour qui, quel droit).
+
+**Corrigé pendant les essais** : un Agent sans le droit de dispenser qui envoyait quand même le formulaire lisait une demande de photo. Le serveur dit maintenant que le droit est désactivé. Rien n'était enregistré avant non plus.
+
+**Trouvé** : les anciennes cases « Autorisations opérationnelles du site » (fiche d'un compte) ne sont pas accessibles à l'Admin FOSA. Pas de double réglage pour lui ; ce code n'a pas été touché. Si un ancien réglage existe, le bouton le lit et peut le couper.
+
+**Essais** : 521 serveur, aucun échec. À la main sur la copie : les six droits donnés, puis un vrai enregistrement avec chacun ; les six coupés, boutons disparus et envois refusés ; blocage par l'Admin Projet puis retour ; sombre, anglais, petit écran.
+
+**Non essayé à la main** : un deuxième Agent et une autre FOSA (essais automatiques seulement) ; l'Agent sur le vrai téléphone (il était utilisé).
+
+**À savoir** : la page « Commandes » n'est pas dans le menu de la FOSA ni de l'Agent. L'Agent qui a ce droit y va par son adresse.
+
+**Suite** : D6 (mêmes boutons sur le téléphone), après validation.
+
+## Suite (24/12/2026) — Lot D6 : les boutons de droits sur le téléphone
+
+Validé par le porteur (« Je valide D6 »). Aucune nouvelle table.
+
+**Fait**
+- Paramètres du téléphone : la même carte que sur le site, pour Sago, la Coordination, l'Admin Projet et l'Admin FOSA. Rien pour l'Agent ni pour un compte en lecture seule.
+- Mêmes règles que le site : le serveur a un seul endroit qui décide (`DelegatedRightsService`). Nouvelles adresses : `GET /api/v1/profile/rights` et `PUT /api/v1/profile/rights/{type}/{endroit}/{droit}`.
+- Éteindre demande une confirmation. Un droit coupé pour toute la FOSA est bloqué, avec la raison.
+- Sans Internet : on voit la dernière copie ; un bouton touché est marqué « En attente d'envoi » et part à la synchronisation.
+- Un bouton touché sans Internet n'écrase pas un changement plus récent : le serveur le refuse et dit qui a changé le droit. Le journal garde aussi l'heure du geste.
+
+**Corrigé pendant les essais**
+- Après l'envoi, le bouton restait marqué « en attente ». Le serveur rend maintenant le bouton touché.
+- Deux gestes faits dans la même seconde pouvaient partir dans le désordre. Ils partent dans l'ordre (toute la file d'attente en profite).
+
+**Essais** : 523 serveur et 309 téléphone, aucun échec. Le vrai code du téléphone, lancé depuis l'ordinateur contre la copie du serveur : les 25 boutons des quatre chefs éteints et rallumés, puis trois gestes sans Internet envoyés dans l'ordre pour chaque chef. Le panneau du site marche toujours (Coordination regardée à la main).
+
+**Sur le vrai téléphone (relié à la copie)** : FAIT.
+- Sago, Coordination (avec son avertissement), Admin Projet et Admin FOSA : tous leurs boutons s'affichent. 9 boutons touchés sur les 25, « Annuler » compris. Les autres sont testés par le même code depuis l'ordinateur.
+- Agent : gagne « Nouvelle réception », « Nouvel inventaire » et « Nouveau mouvement » (vrai mouvement de -2 reçu par le serveur), perd l'ajout de dispensation quand le droit est coupé, le retrouve ensuite. Pas de carte de droits pour lui.
+- Droit coupé par l'Admin Projet : bouton bloqué chez l'Admin FOSA, avec la raison.
+- Sans Internet, sans avoir ouvert la page avant : boutons lisibles, trois touchés, « En attente d'envoi ». Au retour : deux reçus, le troisième refusé car changé entre-temps sur le site, avec la phrase claire ; puis abandonné.
+
+**Non essayé sur le vrai téléphone** : l'anglais et le mode sombre de cette carte (anglais couvert par un essai automatique).
+
+**Suite** : les six lots D1 à D6 sont faits.
+
+## 24/12/2026 : lot V1, contrôle général (sans modification)
+
+**Demande du porteur** : avant tout envoi sur Git, contrôler tous les comptes, le site et le téléphone. Lots validés un par un : V1 contrôle, V2 retouche visuelle, V3 rapports, V4 Synchronisation du site, V5 stock et notifications, V6 épuration.
+
+**Fait** : les pages du menu et leurs sous-pages ouvertes sur la copie avec les cinq comptes, espaces mesurés, code lu par trois agents puis vérifié. Le résultat est dans [audit-general-2026-12-24.md](audit-general-2026-12-24.md).
+
+**À retenir** : l'« Échec de synchro » des tableaux de bord ne marche plus depuis l'envoi 387e91f1 (on ne garde que les envois réussis). À réparer en V4.
+
+**Pas fait** : les écrans du téléphone en direct, le mode sombre, l'anglais, les fenêtres ouvertes.
+
+
+## 24/12/2026 : lot V2, retouche visuelle (site et téléphone testés)
+
+**Validation** : « Je valide V2 ».
+
+**Fait sur le site**
+- Espaces : une seule règle commune dans `design-system.css` (20 px entre deux blocs, 16 px entre un titre et ce qu'il annonce). Page « Produits médicaux », lots, kits, référentiels, organisations, entrées en stock, comptes.
+- Motifs : nouvelle fenêtre `components/reason-sheet.blade.php`, au centre. Elle sert à « Refuser » un inventaire, « Compenser », « Libérer », « Retour ». Plus aucune case de motif visible dans une page.
+- Boutons trompeurs cachés : comptage d'un inventaire, modification des produits, des référentiels et des fournisseurs.
+- « Annuler » n'est plus rouge ; une erreur n'est plus verte ; « Refuser » et « Refusé(e) » partout.
+- Menu : la bonne ligne reste allumée, un nom long passe à la ligne. Lien « Retour » visible dans les fiches de compte.
+- Petit écran : chaque case du comptage a son nom.
+
+**Fait sur le téléphone**
+- Espace entre les cartes, titre « Stocks », deux cartes de même hauteur, « Dispensation » entier.
+- « Refuser » rouge, « Restaurer » vert.
+- Cachés sans le droit : valider une réception, ajouter ou modifier une FOSA et ses pharmacies, créer un compte.
+
+**Essais** : serveur 525 réussis ; téléphone 311 réussis, 0 avertissement. Sur la copie du site, à la main : quarantaine, libération, compensation, retour, inventaire créé, compté, soumis puis refusé avec son motif (sans motif, rien ne part).
+
+**Vrai téléphone (accord « Oui, il est libre »), sur la copie d'essai, les cinq comptes**
+- Agent : « Valider » absent sans le droit, présent avec. FOSA : lot restauré, réception validée (stock 57 455 → 61 355). Admin Projet et Coordination : un inventaire refusé chacun, motif obligatoire. Admin Projet sans le droit : aucun bouton sur les FOSA, leur fiche et les comptes. Sago : accueil et organisations ouverts.
+- Trouvé et corrigé pendant l'essai : cartes d'inventaire collées, et aussi quarantaines, lignes de réception, produits, comptage ; cartes de l'accueil de hauteurs différentes. Nouvel essai `card_spacing_test.dart`. Suite du téléphone : 312 réussis.
+- Mode sombre regardé (site et téléphone), anglais regardé sur une page du site.
+
+**Constats pour la suite (pas corrigés, hors du lot V2)**
+- Le téléphone ne relit les droits qu'à la connexion : un droit donné ou coupé ne change les boutons qu'après s'être reconnecté. Le serveur, lui, refuse tout de suite. Proposé pour V4.
+- Réception refusée parce qu'un inventaire gèle le stock : le téléphone dit seulement « Le serveur a refusé la validation », sans la vraie raison. Proposé pour V4.
+- Cartes de chiffres sans rapport sur Lots, Kits, Référentiels : V6.
+
+## 24/12/2026 : lot V3, les rapports (site et téléphone testés)
+
+Validé par le porteur : « Je valide V3 », puis « tu peux faire la compilation et tests dans le téléphone je valide ».
+
+**Fait, site et téléphone**
+- Bas de page : « PharmaCare » et « Page x / y ». Le titre et la période ne sont plus répétés.
+- « Période : Mensuel » devient « Type : Mensuel ».
+- Rapport journalier : la date n'est plus écrite à chaque ligne, ni dans « Aucune dispensation ce jour ».
+- « Réceptions / Réceptions » devient « Réceptions / Enregistrées ». Pareil pour inventaires et commandes.
+- Logo de la même taille partout, et présent sur l'écran Rapports du téléphone.
+- CSV : la fiche complète, le groupe de chaque chiffre, et une virgule décimale (Excel lisait « 2.5 » comme le 2 mai).
+
+**Fait, site**
+- Le rapport d'une réception utilise la même feuille que les autres : logo, auteur, date, état, imprimable avec numéro de page. Les justifications ont leur tableau.
+- Le CSV d'un inventaire : accents justes, FOSA, date, état, auteur.
+- Vrai défaut corrigé : « 2,50 » s'écrivait « 2 50 » sur le site et dans Word.
+- Mode sombre : le logo du menu a des coins arrondis au lieu d'un carré blanc.
+
+**Fait, téléphone**
+- PDF : un texte long passe à la ligne, il n'est plus coupé par « … ».
+
+**Essais** : site 529 réussis. Fichiers du site ouverts dans Word et Excel. Rapports ouverts avec Admin FOSA et Admin Projet, sur la copie d'essai.
+
+**Essais sur le vrai téléphone** (copie d'essai)
+- FOSA : les 7 rapports du mois, le rapport d'activité du jour, téléchargement Excel, Word, CSV et PDF. Les fichiers copiés du téléphone ont été ouverts et regardés.
+- Sans serveur (lien coupé) : rapports du mois et de l'année lus, date des données écrite, PDF créé.
+- Agent : lit les rapports, sans bouton « Télécharger » (droit voulu).
+- Admin Projet et Coordination : toutes les FOSA, puis une seule, et un téléchargement.
+- Mode sombre regardé. Téléphone remis en « Clair », déconnecté, relié au vrai site.
+- Site : 7 rapports du jour et du mois aussi ouverts en Coordination et en Agent.
+
+**À savoir** : dans « Structure », la FOSA et l'Agent lisent le nom de leur pharmacie, le Projet et la Coordination lisent le nom de la FOSA. C'est la règle déjà codée ; à garder ou à changer par le porteur.
+
+**Trouvé et corrigé pendant l'essai** : en mode sombre, les titres verts et bleus du rapport se lisaient mal sur le téléphone. Deux couleurs plus claires (`reportHeading`, `reportPanelTitle` dans `app_tokens.dart`), avec un contrôle automatique de lisibilité. Revu sur le téléphone. Tests du téléphone : 313 réussis.
+
+## 24/12/2026 : lot V4, la synchronisation (site et téléphone testés)
+
+Validé par le porteur : « Je valide V4 ».
+
+**Réparé : « Échec de synchro »**
+- Depuis l'envoi Git 387e91f1, le serveur ne gardait plus la trace d'un envoi refusé. L'alerte ne s'allumait donc plus.
+- Il la garde de nouveau, mais seulement pour un travail fait sans Internet (le téléphone dit son âge). Une faute corrigée tout de suite, avec Internet, ne compte pas.
+- On garde la raison du refus et le code de la fiche, chiffrés. Jamais le nom d'un patient.
+- La trace part quand l'envoi repasse, ou quand la personne touche « Abandonner » (adresse `DELETE /api/v1/auth/refused/{clé}` ; sans Internet, cela attend et part seul).
+
+**Fait : la page Synchronisation du site** (FOSA et Agent)
+- État, dernier contact du téléphone, envois à corriger, envois reçus sur 7 jours.
+- Ce qui est refusé et pourquoi, les téléphones de l'équipe (Admin FOSA seulement), les 10 derniers envois reçus.
+- L'Agent ne voit que ses envois. Le Projet et la Coordination gardent le tableau de leur accueil ; cette page leur reste fermée.
+
+**Téléphone** : « Abandonner » prévient le serveur ; titres plus justes (« Comptage — Inventaire » au lieu de « Modification »).
+
+**Essais**
+- Vrai échec depuis le téléphone (copie d'essai) : deux patients inventés créés sans serveur, codes pris entre-temps. Refus vus sur le téléphone, la page FOSA et les accueils du Projet et de la Coordination. Renvoyer : toujours refusé, une seule trace. Corriger : enregistré une fois. Abandonner sans Internet, puis retour du réseau : alerte éteinte partout.
+- Page ouverte à 1366 et 390 px, en clair et en sombre. Tests automatiques : site 535, téléphone 314.
+
+**À savoir**
+- Une connexion sur le site compte aussi comme contact pour l'état « À jour » (règle déjà en place).
+- Un refus compte 7 jours dans les alertes (règle déjà en place) ; sur le téléphone, il reste jusqu'à ce qu'on s'en occupe.
+- Pour V6 : sur le téléphone, l'accueil Coordination écrit « — · aujourd'hui » quand la FOSA n'a pas de catégorie ; le texte de « Tout est envoyé » n'est pas centré.
+
+## 24/12/2026 : lot V5, le stock et les notifications (site et téléphone testés)
+
+Validé par le porteur : « Je valide V5 ».
+
+**Messages « Nouveau produit disponible »**
+- Quand ? Une réception est validée, ou du stock est ajouté à la main (stock initial, réception, autre entrée). Pas pour une sortie, un retour ou une correction, ni pour une réception toute refusée.
+- Pour qui ? L'Admin FOSA, les Agents de cette FOSA et son Admin Projet. La personne qui a fait l'ajout n'en reçoit pas ; celle qui a saisi la réception garde « Réception validée ».
+- Plusieurs ajouts à la main le même jour font un seul message, qui compte (« 2 ajouts au stock aujourd'hui »), tant qu'il n'est pas lu.
+- Le message donne la FOSA et le nombre de produits, jamais le nom du médicament (règle déjà en place pour la cloche).
+- L'Admin Projet n'a pas la page Stock (choix de la V1) : son message ouvre ses rapports.
+
+**Le stock se met à jour seul**
+- Le serveur donne un numéro qui change à chaque entrée ou sortie visible par la personne (`StockWatchService`, adresse `notifications/news`).
+- Site : la page ouverte demande ce numéro toutes les 30 secondes et se recharge s'il a changé (accueil, stock, réceptions, lots, dispensation, rapports). Si la personne écrit, un bandeau « Le stock a changé » lui laisse le choix. Sans geste pendant 15 minutes, la page arrête de demander : la déconnexion automatique marche toujours.
+- Téléphone : même question à chaque synchronisation (2 minutes). Si le stock a bougé, les écrans ouverts et les listes gardées hors ligne sont repris.
+- Réparé : tirer l'accueil FOSA vers le bas rechargeait les chiffres sans les montrer.
+
+**Essais**
+- Site, copie d'essai : FOSA ajoute du stock, les pages de l'Agent et du Projet se mettent à jour en 24 secondes ; l'Agent écrit, rien n'est perdu ; réception REC-V5 validée, la Coordination voit ses chiffres bouger sans message ; Sago n'est pas concerné. Ordinateur, 390 px et mode sombre.
+- Vrai téléphone, copie d'essai : l'accueil puis l'écran Stock de l'Agent se mettent à jour seuls ; tirer vers le bas marche ; la cloche et son lien s'ouvrent (Agent : Stocks, Projet : Rapports). La FOSA ajoute 8 boîtes sans Internet : un seul envoi au retour du réseau, stock 57 540, Agent et Projet prévenus. Lots, Réceptions et accueil Coordination ouverts.
+- Tests automatiques : site 539, téléphone 316.
+
+**À savoir**
+- Les transferts entre sites n'envoient pas de message : aucun rôle n'a ce droit aujourd'hui.
+- Sur le téléphone, une entrée faite sans Internet n'est ajoutée au total affiché qu'après son envoi (comme avant). Au retour du réseau, l'envoi peut attendre le passage suivant, 2 minutes au plus ; « Synchroniser maintenant » l'envoie tout de suite.
+
+## 24/12/2026 : lot V6, la liste avant l’épuration
+
+Validé par le porteur : « Je valide V6 ». Première étape seulement : la liste est dans `docs/epuration-v6-liste.md`. Rien n’est enlevé avant son accord. Trouvé en plus : la FOSA et l’Agent ne voient leur liste standard ni sur le site, ni sur le téléphone (R1). Sago n’a pas été relu sur le téléphone, repris par le porteur.
+
+### Lot V6 : l'épuration, faite le 24/12/2026
+
+Accord du porteur : « Oui, toute la liste ». Les 37 points de `docs/epuration-v6-liste.md` sont codés.
+
+- **R1** : la FOSA et l'Agent lisent la liste publiée de leur projet (site et téléphone). Jamais un brouillon, jamais un autre projet. Avec deux projets, ils choisissent d'abord.
+- **R2, A8, B7** : `AuditTrailService::recentFor()` donne les activités de l'accueil, sans les connexions. Le nom français part du serveur : le téléphone l'affiche tel quel. Le journal d'audit garde tout.
+- **R3, C7** : migration `2026_12_24_130000` : seulement des noms affichés. Les codes et les droits ne changent pas.
+- **A7** : la colonne « Validation » part aussi quand la validation clinique est fermée ; elle revient avec elle.
+- **A17** : « Référentiel global » disparaît ; ce que la Coordination ajoute porte « Ajouté par vous », sinon on ne saurait plus les distinguer.
+
+**Vraie base** : sauvegarde `/data/avant-noms-20261224-210929.sqlite` (80 tables, saine, identique). Seuls changements : `roles` et `permissions` (des noms), `migrations` (+1).
+
+**Essais** : 546 serveur et 322 téléphone, aucun échec. Site (copie) : toutes les pages des cinq comptes relues (89 pages) ; vrais enregistrements d'un bailleur, de son association, d'un mouvement de stock ; filtre des comptes ; pages retouchées à 390 px.
+
+**Essais sur le vrai téléphone** (copie d'essai, version finale installée)
+- FOSA : accueil, liste standard (aussi sans serveur), stocks, entrées, dispensation avec ses états, profil. Agent : accueil et liste standard.
+- Projet : accueil, FOSA, comptes, liste, profil. Coordination : accueil, Ma Coordination, liste, profil.
+- Sago : accueil, organisations, configuration, standards, assistance, historique, journal d'audit, profil.
+- Vrai enregistrement : une FOSA modifiée par le Projet, retrouvée dans la base d'essai.
+
+**Défaut trouvé et corrigé** : dans Projet > FOSA, un grand bloc gris cachait « Modifier » et « Archiver ». Il venait de ma retouche des compteurs (un `Expanded` dans un `Wrap`), et aucun essai automatique ne le voyait. Les compteurs sont devenus `FacilityCounts`, avec un essai. Les pastilles d'état ne sont plus lues deux fois par un lecteur d'écran. Téléphone : 324 essais, aucun échec.
+
+**Erreur de ma part** : le volet des notifications s'est ouvert pendant une lecture, et l'outil a lu des notifications personnelles. Le relevé est effacé, rien n'est recopié ici. L'outil efface et s'arrête maintenant dès qu'un écran ne vient pas de PharmaCare.
+
+**Non essayé sur le téléphone** : le détail d'une réception, une remise partielle réelle (les états ont été posés dans la base d'essai), le mode sombre et l'anglais de ces retouches.
+
+## 24/12/2026 : contrôle général avant Git
+
+Le porteur a dit « Je valide V6 ». Contrôle refait sur la copie d'essai. Aucun code changé.
+
+- **Tests automatiques** : site 546, téléphone 324, aucun échec. Analyse Flutter : aucun problème.
+- **Pages du site** : 89 pages, cinq comptes, relues en grand, puis à 390 px en mode sombre. Rien ne déborde, aucun texte trop pâle.
+- **Vrais enregistrements par les boutons**
+  - FOSA : mouvement et annulation, quarantaine et sortie, lot, réception et validation, patient, ordonnance, dispensation avec photo, retour, inventaire (créer, démarrer, compter, soumettre), profil.
+  - Agent : ordonnance, dispensation avec photo, profil.
+  - Projet : FOSA, compte Agent, modification d'un compte, refus d'inventaire avec motif, profil.
+  - Coordination : bailleur, programme, pathologie, produit, projet et son Admin ; suspendre et réactiver un compte et une FOSA ; valider une FOSA ; profil.
+  - Sago : organisation et son compte Coordination, profil.
+- **Refus vérifiés** : dispensation sans photo, écart de réception sans motif, projet actif sans délais, connexion d'un compte suspendu.
+- **Rapports** : les 7 rapports, au mois et au jour, pour FOSA, Agent, Projet et Coordination.
+- **Avant Git** : aucun secret, aucune adresse personnelle, aucune base, aucun gros fichier dans ce qui partirait.
+
+**À décider** : le site accepte 6 connexions par minute pour une même adresse Internet, même réussies. Dans une FOSA qui partage une connexion, la 7e personne attend une minute.
+
+**Non refait** : le téléphone à la main (le porteur s'en servait). Son code n'a pas changé depuis la version installée et essayée le même soir. Non essayés ici : archiver et restaurer, l'import Excel, « Détruire », les kits, le code par e-mail et la double sécurité.

@@ -52,8 +52,11 @@ class DashboardController extends Controller
             ]);
         }
         $context = $this->dashboard->build($user);
-        $activities = ($user->hasPermission('audit.view') ? AuditLog::query()->withoutHealthData() : AuditLog::where('user_id', $user->id))
-            ->latest()->limit(8)->get(['id', 'event', 'created_at']);
+        // Chaque action part avec son nom en français : le téléphone l'affiche tel quel.
+        $trail = app(\App\Services\AuditTrailService::class);
+        $activities = $trail->recentFor($user)->map(fn ($log) => [
+            'id' => $log->id, 'event' => $log->event, 'label' => $trail->label($log->event), 'created_at' => $log->created_at,
+        ])->values();
         $movements = $user->hasPermission('stocks.view')
             ? StockMovement::with(['product:id,name', 'site:id,name'])->whereIn('site_id', $context['siteIds'])->latest('validated_at')->limit(6)->get()
             : collect();

@@ -9,7 +9,7 @@
     $statusShort = ['pending' => 'En attente', 'validated' => 'Validée', 'refused' => 'Refusée', 'suspended' => 'Suspendue'];
 @endphp
 @push('styles')<style>
-.mc{width:100%;box-sizing:border-box;max-width:1440px;margin:auto;padding:28px 32px 60px;color:var(--pc-color-text)}
+.mc{width:100%;box-sizing:border-box;margin:0;padding:0;color:var(--pc-color-text)}
 .mc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}.mc-head h1{margin:0;font-size:24px}.mc-head p{margin:4px 0 0;color:var(--pc-color-text-muted)}
 .mc-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;padding:8px 14px;border-radius:10px;border:1px solid var(--pc-color-border);background:var(--pc-color-surface);color:var(--pc-color-text);font:inherit;font-weight:700;text-decoration:none;cursor:pointer;white-space:nowrap}
 .mc-btn.primary{background:var(--pc-color-primary-strong);border-color:var(--pc-color-primary-strong);color:#fff}.mc-btn.danger{border-color:var(--pc-status-danger-text);color:var(--pc-status-danger-text)}.mc-btn.sm{min-height:32px;padding:5px 11px;font-size:13px}
@@ -112,7 +112,7 @@ details.mc-row>summary{list-style:none;cursor:pointer}details.mc-row>summary::-w
                             <button class="mc-btn danger" type="button" data-sheet-open="refuse-sheet">Refuser avec un motif</button>
                             <form method="post" action="{{ route('coordination.facilities.validate', $f->id) }}">@csrf<button class="mc-btn primary"><span class="material-symbols-outlined">check</span> Valider la FOSA</button></form>
                         </div>
-                        <p class="mc-note">Après validation, l’Admin Projet pourra créer les comptes Admin Site et Utilisateur Site de cette FOSA.</p>
+                        <p class="mc-note">Après validation, l’Admin Projet pourra créer les comptes Admin FOSA et Agent FOSA de cette FOSA.</p>
                     @endif
                 </article>
             </div>
@@ -164,11 +164,11 @@ details.mc-row>summary{list-style:none;cursor:pointer}details.mc-row>summary::-w
                             @php($status = \App\Services\CoordinationService::accountStatus($account))
                             <tr>
                                 <td>{{ $account->name }}</td>
-                                <td class="mc-muted">{{ $account->roles->first()?->code === 'site_admin' ? 'Admin Site' : 'Utilisateur Site' }}</td>
+                                <td class="mc-muted">{{ $account->roles->first()?->code === 'site_admin' ? 'Admin FOSA' : 'Agent FOSA' }}</td>
                                 <td class="mc-muted">{{ $account->username }}</td>
                                 <td class="mc-muted">Dernière connexion : {{ $account->last_login_at ? $account->last_login_at->diffForHumans() : 'jamais (1re connexion à faire)' }}</td>
                                 <td><span class="mc-badge {{ $status['tone'] }}">{{ $status['label'] }}</span></td>
-                                <td class="mc-actions">@if($c['can_act'])
+                                <td class="mc-actions">@if($c['can_act'] && $canManageProjectAdmins)
                                     <x-app-action-menu>@include('accounts.actions')</x-app-action-menu>
                                 @endif</td>
                             </tr>
@@ -207,7 +207,7 @@ details.mc-row>summary{list-style:none;cursor:pointer}details.mc-row>summary::-w
                             <td class="mc-muted">{{ $account->email ?: $account->username }}</td>
                             <td>@if($projectRole)<span class="mc-badge brand">Admin Projet, {{ $c['projects']->firstWhere('id', $projectRole->pivot->scope_id)?->code ?? '—' }}</span>@else<span class="mc-badge neutral">Coordination (lecture seule)</span>@endif</td>
                             <td><span class="mc-badge {{ $status['tone'] }}">{{ $status['label'] }}</span></td>
-                            <td class="mc-actions">@if($c['can_act'])
+                            <td class="mc-actions">@if($c['can_act'] && $canManageProjectAdmins)
                                 <x-app-action-menu>@include('accounts.actions')</x-app-action-menu>
                             @endif</td>
                         </tr>
@@ -223,7 +223,7 @@ details.mc-row>summary{list-style:none;cursor:pointer}details.mc-row>summary::-w
 
     @if($tab === 'journal')
         {{-- La Coordination voit ses comptes bloqués et ce qui n'est pas normal, puis agit avec les trois points. --}}
-        <section class="settings-card" style="margin-bottom:18px"><header><span class="material-symbols-outlined" aria-hidden="true">lock</span><div><h2>Comptes bloqués</h2><p>Les Admin Projet, Admin Site et Utilisateurs Site de votre coordination.</p></div></header>@include('accounts.blocked', ['blocked' => $c['blocked']])</section>
+        <section class="settings-card" style="margin-bottom:18px"><header><span class="material-symbols-outlined" aria-hidden="true">lock</span><div><h2>Comptes bloqués</h2><p>Les Admin Projet, Admin FOSA et Agents de votre coordination.</p></div></header>@include('accounts.blocked', ['blocked' => $c['blocked']])</section>
         <section class="settings-card" style="margin-bottom:18px"><header><span class="material-symbols-outlined" aria-hidden="true">gpp_maybe</span><div><h2>Activités suspectes</h2><p>Les connexions anormales des 7 derniers jours.</p></div></header>@include('accounts.alerts', ['alerts' => $c['alerts']])</section>
         @include('missions.partials.journal', ['entries' => $c['journal'], 'compact' => false])
     @endif

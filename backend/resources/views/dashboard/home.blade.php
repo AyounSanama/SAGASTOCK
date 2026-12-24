@@ -29,7 +29,7 @@
         @foreach($widgets as $widget)
             <x-app-kpi-card
                 :label="$widget['label']"
-                :value="number_format((float) $widget['value'], $widget['key']==='stock_quantity' ? 2 : 0, ',', \App\Support\Display::THOUSANDS)"
+                :value="\App\Support\Display::quantity($widget['value'])"
                 :icon="config('pharmacare_ui.module_icons.'.$widget['icon'], 'dashboard')"
                 :caption="$widget['caption']"
                 :href="$widget['key'] === 'products' && $noProductsPage ? null : $widget['route']"
@@ -128,16 +128,7 @@
                 </header>
                 <div class="dashboard-card-body activity-list">
                     @forelse($activities as $activity)
-                        @php($activityLabel = match($activity->event) {
-                            'facility.created' => 'Formation sanitaire créée',
-                            'facility.updated' => 'Formation sanitaire modifiée',
-                            'site.created' => 'Point de dispensation créé',
-                            'site.updated' => 'Point de dispensation modifié',
-                            'user.created' => 'Utilisateur créé',
-                            'user.updated' => 'Utilisateur modifié',
-                            default => str_replace(['.','_'],' ',ucfirst($activity->event)),
-                        })
-                        <div class="dashboard-activity"><span class="activity-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 2M21 12a9 9 0 1 1-9-9"/></svg></span><div><p><strong>{{ $activity->user?->name ?? 'Système' }}</strong><br>{{ $activityLabel }}</p><small>{{ $activity->created_at->locale('fr')->diffForHumans() }}</small></div></div>
+                        <div class="dashboard-activity"><span class="activity-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 2M21 12a9 9 0 1 1-9-9"/></svg></span><div><p><strong>{{ $activity->user?->name ?? 'Système' }}</strong><br>{{ app(\App\Services\AuditTrailService::class)->label($activity->event) }}</p><small>{{ $activity->created_at->locale('fr')->diffForHumans() }}</small></div></div>
                     @empty
                         <div class="dashboard-empty"><span class="dashboard-empty-icon">✓</span><span>Aucune activité récente.</span></div>
                     @endforelse

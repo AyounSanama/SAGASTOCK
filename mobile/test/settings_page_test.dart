@@ -54,7 +54,8 @@ void main() {
   setUp(() {
     // Sans jeton : le verrou par code PIN ne couvre pas l'écran d'essai.
     FlutterSecureStorage.setMockInitialValues({
-      'cached_user': '{"id":1,"role":"sago_admin"}',
+      // Un Agent n'a pas de droits à régler (ces boutons : rights_card_test).
+      'cached_user': '{"id":1,"role":"site_user"}',
     });
   });
   tearDown(() {

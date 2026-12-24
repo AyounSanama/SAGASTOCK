@@ -53,7 +53,7 @@ class PeriodicReportService
     private const ADJUSTMENTS = ['adjustment_in', 'adjustment_out', 'loss', 'damage', 'expiry', 'quarantine', 'quarantine_release', 'destruction'];
 
     /** Les noms français des états des commandes et des réceptions. */
-    private const ORDER_STATUSES = ['draft' => 'Brouillon', 'submitted' => 'En approbation', 'approved' => 'Approuvée', 'rejected' => 'Rejetée', 'preparing' => 'En préparation', 'completed' => 'Clôturée'];
+    private const ORDER_STATUSES = ['draft' => 'Brouillon', 'submitted' => 'En approbation', 'approved' => 'Approuvée', 'rejected' => 'Refusée', 'preparing' => 'En préparation', 'completed' => 'Clôturée'];
 
     private const RECEIPT_STATUSES = ['draft' => 'Brouillon', 'validated' => 'Validée'];
 
@@ -122,6 +122,19 @@ class PeriodicReportService
             }, $parts['sections']);
         }
 
+        // Un seul jour : la colonne « Date » répéterait ce jour à chaque ligne.
+        // Il est déjà sous le titre. Le mot « Total » passe dans la case suivante.
+        if ($period === 'day') {
+            $parts['sections'] = array_map(function (array $section) {
+                $section['columns'] = array_values(array_filter($section['columns'], fn ($c) => $c['key'] !== 'date'));
+                if (isset($section['totals']['date'])) {
+                    $section['totals'] = [$section['columns'][0]['key'] => $section['totals']['date'], ...array_diff_key($section['totals'], ['date' => 1])];
+                }
+
+                return $section;
+            }, $parts['sections']);
+        }
+
         return [...$report, ...$parts];
     }
 
@@ -168,14 +181,14 @@ class PeriodicReportService
     }
 
     /**
-     * La période dite dans une phrase : « le 10/12/2026 », « du 07/12/2026
+     * La période dite dans une phrase : « ce jour », « du 07/12/2026
      * au 13/12/2026 », « en novembre 2026 », « en 2026 ».
      */
     private function when(CarbonImmutable $start, CarbonImmutable $end): string
     {
         $months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
         if ($start->isSameDay($end)) {
-            return 'le '.$start->format('d/m/Y');
+            return 'ce jour'; // la date est déjà sous le titre
         }
         if ($start->dayOfYear === 1 && $end->month === 12 && $end->day === 31) {
             return 'en '.$start->year;
@@ -426,7 +439,7 @@ class PeriodicReportService
 
         return [
             'summary' => [
-                ['group' => 'Réceptions', 'label' => 'Réceptions', 'value' => $list->count()],
+                ['group' => 'Réceptions', 'label' => 'Enregistrées', 'value' => $list->count()],
                 ['group' => 'Réceptions', 'label' => 'Validées', 'value' => $list->where('status', 'validated')->count()],
                 ['group' => 'Quantités (en unités)', 'label' => 'Unités reçues', 'value' => (float) $rows->sum('received'), 'unit' => 'unités'],
                 ['group' => 'Valeur (en FCFA)', 'label' => 'Valeur acceptée', 'value' => (float) $rows->sum('value'), 'unit' => 'money'],
@@ -470,7 +483,7 @@ class PeriodicReportService
 
         return [
             'summary' => [
-                ['group' => 'Inventaires', 'label' => 'Inventaires', 'value' => $list->count()],
+                ['group' => 'Inventaires', 'label' => 'Enregistrés', 'value' => $list->count()],
                 ['group' => 'Inventaires', 'label' => 'Validés', 'value' => $list->where('status', 'validated')->count()],
                 ['group' => 'Écarts', 'label' => 'Lots avec écart', 'value' => $rows->sum('gaps')],
                 ['group' => 'Écarts', 'label' => 'Écart valorisé', 'value' => (float) $rows->sum('variance_value'), 'unit' => 'money'],
@@ -514,7 +527,7 @@ class PeriodicReportService
 
         return [
             'summary' => [
-                ['group' => 'Commandes', 'label' => 'Commandes', 'value' => $list->count()],
+                ['group' => 'Commandes', 'label' => 'Enregistrées', 'value' => $list->count()],
                 ['group' => 'Commandes', 'label' => 'En cours', 'value' => $list->whereIn('status', ['submitted', 'approved', 'preparing'])->count()],
                 ['group' => 'Commandes', 'label' => 'Clôturées', 'value' => $list->where('status', 'completed')->count()],
                 ['group' => 'Quantités (en unités)', 'label' => 'Unités demandées', 'value' => (float) $rows->sum('requested'), 'unit' => 'unités'],

@@ -50,9 +50,9 @@ class EnforceV1ModuleAvailability
             return $this->refuse($request);
         }
 
-        // Admin Projet et inventaires : il lit, valide ou refuse seulement.
-        // Créer, démarrer, compter et soumettre restent à la FOSA (22/12/2026).
-        if ($role === GovernanceService::PROJECT_ADMIN && ! $request->isMethodSafe()
+        // Admin Projet et Coordination, inventaires : ils lisent, valident ou refusent seulement.
+        // Créer, démarrer, compter et soumettre restent à la FOSA (22 et 24/12/2026).
+        if (! $request->isMethodSafe()
             && preg_match('#^(?:api/v1/)?organizations/[^/]+/inventories(?:/|$)#', $path)
             && ! preg_match('#/inventories/[^/]+/validate$#', $path)) {
             return $this->refuse($request);
@@ -66,7 +66,7 @@ class EnforceV1ModuleAvailability
     /** Répond que ce module n’est pas encore ouvert. */
     private function refuse(Request $request): Response
     {
-        $message = 'Ce module n’est pas disponible dans la version de test actuelle de PharmaCare.';
+        $message = 'Cette page n’est pas ouverte pour votre compte.';
         return $request->expectsJson() || $request->is('api/*')
             ? response()->json(['message' => $message, 'code' => 'module_not_available_v1'], 403)
             : response()->view('errors.403', ['message' => $message], 403);
@@ -96,8 +96,12 @@ class EnforceV1ModuleAvailability
         // ouvrir le module Utilisateurs (absent du menu V1 de la Coordination).
         if ($role === GovernanceService::COORDINATION_ADMIN && $path === 'users' && $request->isMethod('post')) return true;
         if (preg_match('#^organizations/[^/]+/catalog$#', $path)) {
-            return $request->query('section', 'lists') === 'lists';
+            $section = $request->query('section', 'lists');
+
+            return $section === 'lists' || ($section === 'kits' && $role === GovernanceService::COORDINATION_ADMIN);
         }
+        // Les kits sont ouverts à la Coordination (porteur, 24/12/2026).
+        if ($role === GovernanceService::COORDINATION_ADMIN && ($path === 'kits' || preg_match('#^organizations/[^/]+/catalog/kits(?:/|$)#', $path))) return true;
         if (preg_match('#^organizations/[^/]+/catalog/lists(?:/|$)#', $path)) return true;
         if (preg_match('#^organizations/[^/]+/catalog(?:/|$)#', $path)) return false;
         // Les adresses longues permises à ce rôle (liste dans config/pharmacare_v1.php).

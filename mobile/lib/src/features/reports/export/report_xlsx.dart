@@ -562,7 +562,7 @@ Uint8List buildReportXlsx(
   // Le pied de chaque page imprimée : texte gris 9 pt.
   const footerFont = '&"Inter,Regular"&9&K${ReportColors.grey}';
   final footerCode = xmlEscape(
-    '&L$footerFont${reportFooterText(report).replaceAll('&', '&&')}'
+    '&L$footerFont$reportFooterText'
     '&R${footerFont}Page &P / &N',
   );
   final worksheet =

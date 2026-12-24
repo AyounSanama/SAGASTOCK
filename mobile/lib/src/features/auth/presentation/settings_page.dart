@@ -14,14 +14,18 @@ import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/widgets/app_password_field.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../data/auth_service.dart';
+import '../data/rights_service.dart';
 import '../../../core/widgets/app_select_field.dart';
+import 'rights_card.dart';
 
-/// Les réglages de la personne : apparence, langue, double authentification.
+/// Les réglages de la personne : apparence, langue, double authentification,
+/// et les droits du niveau juste en dessous.
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({this.auth, super.key});
+  const SettingsPage({this.auth, this.rights, super.key});
 
-  /// Donné seulement par les tests.
+  /// Donnés seulement par les tests.
   final AuthService? auth;
+  final RightsService? rights;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -33,6 +37,10 @@ class _SettingsPageState extends State<SettingsPage> {
   final _password = TextEditingController();
   final _code = TextEditingController();
 
+  late final RightsService _rights = widget.rights ?? RightsService();
+
+  /// Vrai si la personne a des droits à régler chez le niveau du dessous.
+  bool _isChief = false;
   bool _enabled = false;
   bool _required = false;
   bool _busy = false;
@@ -67,6 +75,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       _enabled = user?['two_factor_enabled'] == true;
       _required = user?['two_factor_setup_required'] == true;
+      _isChief = RightsService.concerns(user);
     });
   }
 
@@ -222,6 +231,11 @@ class _SettingsPageState extends State<SettingsPage> {
             children: _twoFactor(),
           ),
         ),
+        // Tant que la double authentification manque, le serveur refuse le reste.
+        if (_isChief && !_required) ...[
+          const SizedBox(height: 16),
+          RightsCard(service: _rights),
+        ],
       ],
     ),
   );

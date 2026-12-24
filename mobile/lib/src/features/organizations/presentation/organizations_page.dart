@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/data/never_loaded.dart';
 import '../../../core/localization/app_texts.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
@@ -187,12 +188,22 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
                 ),
               )
             else if (_organizations.isEmpty && _archived)
-              Text(tr('Aucune organisation archivée.'))
+              Text(
+                NeverLoaded.text(
+                  'organizations.archived',
+                  tr('Aucune organisation archivée.'),
+                ),
+              )
             else if (_organizations.isEmpty)
               _MessageCard(
                 icon: Icons.business_outlined,
-                title: 'Aucune organisation trouvée',
-                message: 'Créez la première organisation pour commencer.',
+                title: NeverLoaded.has('organizations')
+                    ? tr(NeverLoaded.title)
+                    : 'Aucune organisation trouvée',
+                message: NeverLoaded.text(
+                  'organizations',
+                  'Créez la première organisation pour commencer.',
+                ),
                 action: AppButton.add(
                   label: 'Nouvelle organisation',
                   icon: Icons.add_rounded,

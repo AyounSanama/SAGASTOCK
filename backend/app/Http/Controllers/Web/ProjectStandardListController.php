@@ -8,6 +8,8 @@ class ProjectStandardListController extends Controller {
  public function __construct(private UserScopeService $scopes,private StandardListGenerationService $generator,private GovernanceService $governance,private \App\Services\AuditService $audit){}
  /** Ouvre la liste du projet. S'il y a plusieurs projets, on choisit d'abord. */
  public function home(Request $r):View|RedirectResponse{
+  // La FOSA et l'Agent lisent la liste en vigueur de leur projet.
+  if($this->governance->isSiteRole($r->user())) return $this->siteHome($r);
   // Les autres rôles gardent leur page du catalogue.
   if(!in_array($this->governance->roleCode($r->user()),[GovernanceService::COORDINATION_ADMIN,GovernanceService::PROJECT_ADMIN],true)) return app(CatalogController::class)->home($r,'lists');
   $projects=$this->scopes->projects($r->user())->orderBy('name')->get();
@@ -15,8 +17,20 @@ class ProjectStandardListController extends Controller {
   $lists=StandardList::where('scope_type','project')->whereIn('scope_id',$projects->pluck('id'))->with(['versions'=>fn($q)=>$q->withCount('products')->latest('version_number')])->get()->keyBy('scope_id');
   return view('projects.standard-lists',compact('projects','lists'));
  }
+ /** Ouvre la liste du projet de la FOSA. S'il y a plusieurs projets, on choisit d'abord. */
+ private function siteHome(Request $r):View|RedirectResponse{
+  $siteIds=$this->scopes->siteIds($r->user());
+  $projects=Project::whereHas('healthFacilities.sites',fn($q)=>$q->whereIn('sites.id',$siteIds))->orderBy('name')->get();
+  if($projects->count()===1) return redirect()->route('projects.standard-list.show',$projects->first());
+  // La FOSA ne voit jamais un brouillon : seulement ce qui est publié.
+  $lists=StandardList::where('scope_type','project')->where('is_active',true)->whereIn('scope_id',$projects->pluck('id'))->with(['versions'=>fn($q)=>$q->where('status','published')->withCount('products')->latest('version_number')])->get()->keyBy('scope_id');
+  return view('projects.standard-lists',compact('projects','lists'));
+ }
  /** Montre la Liste Standard du projet. */
- public function show(Request $r,Project $project):View{$this->access($r,$project);return $this->page($r,$project);}
+ public function show(Request $r,Project $project):View{
+  // La FOSA lit seulement la version publiée.
+  if($this->governance->isSiteRole($r->user())){Gate::authorize('viewStandardList',$project);return $this->publishedPage($project);}
+  $this->access($r,$project);return $this->page($r,$project);}
  /** Fabrique la liste avec les produits reliés aux choix du projet. */
  public function generate(Request $r,Project $project):View{$this->manage($r,$project);$context=$this->standardListContext($r,$project);return $this->page($r,$project,$context,$this->generator->generate($project,$context));}
  /** Enregistre les corrections faites à la main. */
@@ -31,6 +45,8 @@ class ProjectStandardListController extends Controller {
   return back()->with('status','Liste standard validée et activée.');}
  /** Prépare la page. */
  private function page(Request $r,Project $p,?array $context=null,$recommended=null):View{$list=StandardList::where('scope_type','project')->where('scope_id',$p->id)->with(['versions'=>fn($q)=>$q->with(['products.standardLinks.careLevel:id,name'])->latest('version_number')])->first();return view('projects.standard-list',['project'=>$p->load('organization','mission.country'),'list'=>$list,'options'=>$this->generator->options($p->organization),'context'=>$context??$this->generator->withProjectDefaults($p,[]),'needsRegeneration'=>$this->generator->needsRegeneration($p,$list?->versions->firstWhere('status','published')),'configuration'=>app(\App\Services\ProjectMedicalConfigurationService::class)->get($p),'generated'=>$recommended!==null,'recommended'=>$recommended??collect(),'canManage'=>$r->user()->can('configure',$p)]);}
+ /** La page de la FOSA : la liste publiée, sans brouillon ni bouton. */
+ private function publishedPage(Project $p):View{$list=StandardList::where('scope_type','project')->where('scope_id',$p->id)->where('is_active',true)->with(['versions'=>fn($q)=>$q->where('status','published')->with(['products.standardLinks.careLevel:id,name'])->latest('version_number')])->first();return view('projects.standard-list',['project'=>$p,'list'=>$list,'needsRegeneration'=>false,'generated'=>false,'recommended'=>collect(),'canManage'=>false,'readOnlyList'=>true]);}
  /** Vérifie que le projet est bien à la personne. */
  private function access(Request $r,Project $p):void{Gate::authorize('view',$p);} private function manage(Request $r,Project $p):void{Gate::authorize('configure',$p);}
 }

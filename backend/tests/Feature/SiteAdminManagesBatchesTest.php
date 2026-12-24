@@ -79,6 +79,16 @@ class SiteAdminManagesBatchesTest extends TestCase
         return Batch::create(['organization_id' => $this->organization->id, 'product_id' => $this->product->id, 'batch_number' => $number, 'expires_on' => now()->addYear(), 'status' => 'available']);
     }
 
+    /** Lot V2 : sans le droit du catalogue, un produit se lit mais ne montre aucun bouton pour le changer. */
+    public function test_products_are_read_only_without_the_catalog_right(): void
+    {
+        $page = "/organizations/{$this->organization->id}/catalog?section=products";
+        $update = route('organizations.catalog.products.update', [$this->organization, $this->product]);
+
+        $this->actingAs($this->admin)->get($page)->assertOk()->assertSee('Paracétamol')->assertDontSee($update);
+        $this->actingAs($this->admin)->put($update, ['code' => 'X', 'name' => 'X'])->assertForbidden();
+    }
+
     /** Fait entrer ou sortir des boîtes. */
     private function move(Site $site, Batch $batch, string $type, int $quantity, array $context = []): StockMovement
     {

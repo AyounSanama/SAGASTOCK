@@ -1,9 +1,11 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/security/account_fields.dart';
 import '../../../core/widgets/app_date_field.dart';
 
+import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_tokens.dart';
 
 import '../../../core/access/application_access.dart';
@@ -24,7 +26,7 @@ class BatchesPage extends StatefulWidget {
 }
 
 /// Ce que « BatchesPage » retient pendant qu'on s'en sert.
-class _BatchesPageState extends State<BatchesPage> {
+class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
   final _service = StockService();
   final _search = TextEditingController();
   List<Map<String, dynamic>> _organizations = [];
@@ -41,6 +43,7 @@ class _BatchesPageState extends State<BatchesPage> {
   @override
   void initState() {
     super.initState();
+    refreshWhenStockMoves(() => _load(spinner: false));
     _initialize();
   }
 
@@ -93,13 +96,13 @@ class _BatchesPageState extends State<BatchesPage> {
   }
 
   /// Charge ce que l'écran doit montrer.
-  Future<void> _load() async {
+  Future<void> _load({bool spinner = true}) async {
     if (_organizationId == null) {
       if (mounted) setState(() => _loading = false);
       return;
     }
     setState(() {
-      _loading = true;
+      if (spinner) _loading = true;
       _error = null;
     });
     try {
@@ -209,9 +212,8 @@ class _BatchesPageState extends State<BatchesPage> {
             compact: true,
             onPressed: () => Navigator.pop(context, false),
           ),
-          AppButton.archive(
-            compact: true,
-            label: archived ? 'Restaurer' : 'Archiver',
+          _archiveButton(
+            archived: archived,
             onPressed: () => Navigator.pop(context, true),
           ),
         ],
@@ -318,9 +320,12 @@ class _BatchesPageState extends State<BatchesPage> {
           else if (_error != null)
             _EmptyState(icon: Icons.error_outline, message: _error!)
           else if (_batches.isEmpty)
-            const _EmptyState(
+            _EmptyState(
               icon: Icons.inventory_2_outlined,
-              message: 'Aucun lot ne correspond aux critères.',
+              message: NeverLoaded.text(
+                StockService.batchListKey('$_organizationId', status: _status),
+                'Aucun lot ne correspond aux critères.',
+              ),
             )
           else
             ..._batches.map(_batchCard),
@@ -328,6 +333,19 @@ class _BatchesPageState extends State<BatchesPage> {
       ),
     ),
   );
+
+  /// « Archiver » est rouge ; « Restaurer » ne l'est pas : il ne retire rien.
+  Widget _archiveButton({
+    required bool archived,
+    required VoidCallback onPressed,
+  }) => archived
+      ? AppButton.validate(
+          compact: true,
+          label: 'Restaurer',
+          icon: Icons.restore_rounded,
+          onPressed: onPressed,
+        )
+      : AppButton.archive(compact: true, onPressed: onPressed);
 
   /// La carte d'un lot.
   Widget _batchCard(Map<String, dynamic> batch) {
@@ -388,9 +406,8 @@ class _BatchesPageState extends State<BatchesPage> {
                       compact: true,
                       onPressed: () => _openForm(batch),
                     ),
-                  AppButton.archive(
-                    compact: true,
-                    label: _status == 'archived' ? 'Restaurer' : 'Archiver',
+                  _archiveButton(
+                    archived: _status == 'archived',
                     onPressed: () => _archiveOrRestore(batch),
                   ),
                 ],

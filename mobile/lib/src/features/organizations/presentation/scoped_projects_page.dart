@@ -1176,6 +1176,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
           else if (_projects.isEmpty)
             AppEmptyState(
               icon: Icons.account_tree_outlined,
+              collection: _archived ? 'projects.archived' : 'projects',
               title: _archived ? 'Aucun projet archivé' : 'Aucun projet',
               description: _archived
                   ? 'Les projets archivés apparaîtront ici.'
@@ -1369,6 +1370,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
             else if (_projects.isEmpty)
               AppEmptyState(
                 icon: Icons.account_tree_outlined,
+                collection: _archived ? 'projects.archived' : 'projects',
                 title: _archived ? 'Aucun projet archivé' : 'Aucun projet',
                 description: _archived
                     ? 'Les projets archivés apparaîtront ici.'

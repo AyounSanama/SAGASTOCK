@@ -33,6 +33,9 @@ const _english = <String, String>{
   'Désarchiver cette organisation ?': 'Unarchive this organization?',
   'Organisation désarchivée.': 'Organization unarchived.',
   'Aucune organisation archivée.': 'No archived organization.',
+  'Liste pas encore chargée': 'List not loaded yet',
+  'Cette liste n’est pas encore sur ce téléphone. Connectez-vous à Internet une première fois.':
+      'This list is not on this phone yet. Connect to the Internet once.',
   'Archives': 'Archives',
   'Actions': 'Actions',
   'Toutes les actions': 'All actions',
@@ -225,4 +228,62 @@ const _english = <String, String>{
       'The log needs a network connection. Check it and try again.',
   'Action sensible': 'Sensitive action',
   'Voir plus': 'Show more',
+  // Les boutons de droits (mêmes mots que sur le site).
+  'Droits des Coordinations': 'Coordination rights',
+  'Activez ou désactivez ce que chaque Coordination peut faire. Le changement est immédiat et noté au journal.':
+      'Turn on or off what each Coordination can do. The change is immediate and recorded in the log.',
+  'Aucune Coordination pour le moment.': 'No Coordination yet.',
+  'Choisir…': 'Choose…',
+  'Gérer les produits': 'Manage products',
+  'Gérer les listes standards et la configuration médicale':
+      'Manage standard lists and medical configuration',
+  'Gérer les projets': 'Manage projects',
+  'Gérer les bailleurs et programmes': 'Manage donors and programmes',
+  'Gérer les comptes': 'Manage accounts',
+  'Télécharger les rapports': 'Download reports',
+  'Activé': 'Enabled',
+  'Droit activé.': 'Right enabled.',
+  'Droit désactivé.': 'Right disabled.',
+  'Droits des Admin Projet': 'Project Admin rights',
+  'Activez ou désactivez ce que les Admin Projet de chaque projet peuvent faire. Le changement est immédiat et noté au journal.':
+      'Turn on or off what the Project Admins of each project can do. The change is immediate and recorded in the log.',
+  'Aucun projet pour le moment.': 'No project yet.',
+  'Gérer les FOSA': 'Manage health facilities',
+  'Voir les FOSA': 'View health facilities',
+  'Gérer les comptes des FOSA': 'Manage health facility accounts',
+  'Valider les inventaires': 'Validate inventories',
+  'Droits des FOSA': 'Health facility rights',
+  'Activez ou désactivez ce que chaque FOSA peut faire. Un droit désactivé l’est pour l’Admin FOSA et tous ses utilisateurs. Le changement est immédiat et noté au journal.':
+      'Turn on or off what each health facility can do. A disabled right is disabled for its admin and all its users. The change is immediate and recorded in the log.',
+  'Aucune FOSA pour le moment.': 'No health facility yet.',
+  'Droits des Agents': 'Agent rights',
+  'Activez ou désactivez ce que chaque Agent peut faire. Le réglage vaut pour ce compte seulement. Le changement est immédiat et noté au journal.':
+      'Turn on or off what each Agent can do. The setting applies to this account only. The change is immediate and recorded in the log.',
+  'Aucun Agent pour le moment.': 'No Agent yet.',
+  'Enregistrer les ordonnances': 'Record prescriptions',
+  'L’Admin Projet a désactivé ce droit pour toute la FOSA.':
+      'The Project Admin has disabled this right for the whole health facility.',
+  'Gérer les lots': 'Manage batches',
+  'Enregistrer les mouvements de stock': 'Record stock movements',
+  'Corriger le stock et mettre en quarantaine': 'Correct stock and quarantine',
+  'Enregistrer les entrées en stock': 'Record stock receipts',
+  'Dispenser les médicaments': 'Dispense medicines',
+  'Gérer les patients': 'Manage patients',
+  'Faire les inventaires': 'Carry out inventories',
+  'Préparer les commandes': 'Prepare orders',
+  'Projet': 'Project',
+  'Droits': 'Rights',
+  'Désactiver ce droit ?': 'Disable this right?',
+  'Sans Internet, le changement attend la prochaine synchronisation.':
+      'Without Internet, the change waits for the next synchronization.',
+  'En attente d’envoi': 'Waiting to be sent',
+  'Les droits n’ont pas pu être chargés.': 'The rights could not be loaded.',
+  'Enregistré sur le téléphone. Envoi à la prochaine synchronisation.':
+      'Saved on the phone. It will be sent at the next synchronization.',
+  'Cette personne perd ce droit tout de suite.':
+      'This person loses this right immediately.',
+  'Tous ses comptes perdent ce droit tout de suite.':
+      'All its accounts lose this right immediately.',
+  'Attention : seule votre Coordination pourra encore valider les inventaires de ce projet.':
+      'Warning: only your Coordination will still be able to validate the inventories of this project.',
 };

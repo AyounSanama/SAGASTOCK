@@ -43,11 +43,7 @@ class ApplicationNavigationService
     /** Tous les droits de la personne. */
     public function permissions(User $user): Collection
     {
-        return $user->roles()->with('permissions:id,code')->get()
-            ->pluck('permissions')->flatten()->pluck('code')
-            ->merge($user->directPermissions()->pluck('code'))
-            ->when($user->read_only, fn (Collection $codes) => $codes->filter(fn (string $code) => User::isReadPermission($code)))
-            ->unique()->values();
+        return app(DelegatedRightsService::class)->permissions($user);
     }
 
     /** Les lignes du menu, pour cette personne. */
@@ -68,6 +64,7 @@ class ApplicationNavigationService
                 }
                 if ($role === GovernanceService::COORDINATION_ADMIN && $item['key'] === 'missions') {
                     $item['label'] = 'Ma Coordination';
+                    $item['active_routes'] = ['organizations.missions.*'];
                 }
                 if ($role === GovernanceService::COORDINATION_ADMIN && $item['key'] === 'standard-lists') {
                     $item['label'] = 'Liste standard du projet';
@@ -91,6 +88,11 @@ class ApplicationNavigationService
                 if ($item['key'] === 'standard-lists') {
                     // /standard-lists redirige vers la Liste Standard du catalogue.
                     $item['active_routes'] = ['modules.standard-lists', 'organizations.catalog.*', 'projects.standard-list.*'];
+                }
+                // Les pages d'une FOSA ont deux adresses : la ligne reste allumée sur les deux.
+                $second = ['stocks' => 'stocks', 'receipts' => 'receipts', 'dispensing' => 'dispensations', 'inventories' => 'inventories', 'inventory-orders' => 'inventories', 'orders' => 'orders'][$item['key']] ?? null;
+                if ($second !== null) {
+                    $item['active_routes'] = ["organizations.$second.*"];
                 }
                 if ($role === GovernanceService::PROJECT_ADMIN && $item['key'] === 'users') {
                     $item['label'] = 'Équipe FOSA';

@@ -4,6 +4,9 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/access/application_access.dart';
+import '../../../core/data/never_loaded.dart';
+import '../../../core/localization/app_texts.dart';
 import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/security/account_fields.dart';
@@ -11,6 +14,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
+import '../../auth/data/auth_service.dart';
 import '../../organizations/data/organization_service.dart';
 import '../data/structure_service.dart';
 import '../../../core/widgets/app_select_field.dart';
@@ -144,6 +148,9 @@ class _FacilitiesPageState extends State<FacilitiesPage>
   late final TabController _tabs;
   List<Map<String, dynamic>> _active = [];
   List<Map<String, dynamic>> _archived = [];
+
+  /// Vrai si la personne peut ajouter, modifier et ranger des FOSA.
+  bool _canManage = false;
   List<Map<String, dynamic>> _missions = [];
   List<Map<String, dynamic>> _projects = [];
   bool _loading = true;
@@ -155,7 +162,20 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
     _load();
+    _readRights();
     refreshAfterSync(_service.pendingCount(), _load);
+  }
+
+  /// Relit les droits gardés sur le téléphone.
+  Future<void> _readRights() async {
+    final user = await AuthService().cachedUser();
+    if (!mounted) return;
+    setState(
+      () => _canManage = ApplicationAccess.allows(
+        user,
+        'health_facilities.manage',
+      ),
+    );
   }
 
   @override
@@ -398,10 +418,13 @@ class _FacilitiesPageState extends State<FacilitiesPage>
               ),
               bottom: stateTabs,
             ),
-      floatingActionButton: AppFab(
-        tooltip: 'Ajouter une formation sanitaire',
-        onPressed: _openFacilityForm,
-      ),
+      // La Coordination peut couper ce droit : sans lui, on ne fait que regarder.
+      floatingActionButton: !_canManage
+          ? null
+          : AppFab(
+              tooltip: 'Ajouter une formation sanitaire',
+              onPressed: _openFacilityForm,
+            ),
       body: Column(
         children: [
           if (widget.embedded)
@@ -468,20 +491,21 @@ class _FacilitiesPageState extends State<FacilitiesPage>
                                 organizationId: widget.organizationId,
                                 facility: facility,
                                 service: _service,
+                                canManage: _canManage,
                               ),
                             ),
                           );
                           await _load();
                         },
-                        onEdit: _openFacilityForm,
-                        onArchive: _archive,
+                        onEdit: _canManage ? _openFacilityForm : null,
+                        onArchive: _canManage ? _archive : null,
                       ),
                       _FacilityList(
                         facilities: _archived,
                         onRefresh: _load,
                         emptyMessage: 'Aucune formation sanitaire archivée.',
                         archived: true,
-                        onRestore: _restore,
+                        onRestore: _canManage ? _restore : null,
                       ),
                     ],
                   ),
@@ -1596,9 +1620,12 @@ class FacilityDetailsPage extends StatefulWidget {
     required this.organizationId,
     required this.facility,
     required this.service,
+    this.canManage = true,
     super.key,
   });
 
+  /// Faux : on lit la fiche sans pouvoir la changer.
+  final bool canManage;
   final String organizationId;
   final Map<String, dynamic> facility;
   final StructureService service;
@@ -1770,6 +1797,7 @@ class _FacilityDetailsPageState extends State<FacilityDetailsPage>
               color: AppTheme.blue,
               values: _list('departments'),
               archivedValues: _list('archived_departments'),
+              canManage: widget.canManage,
               onAdd: () => _openChild('department'),
               onEdit: (value) => _openChild('department', value),
               onArchive: (value) => _archiveChild('department', value),
@@ -1782,6 +1810,7 @@ class _FacilityDetailsPageState extends State<FacilityDetailsPage>
               color: AppTheme.green,
               values: _list('pharmacies'),
               archivedValues: _list('archived_pharmacies'),
+              canManage: widget.canManage,
               onAdd: () => _openChild('pharmacy'),
               onEdit: (value) => _openChild('pharmacy', value),
               onArchive: (value) => _archiveChild('pharmacy', value),
@@ -1794,6 +1823,7 @@ class _FacilityDetailsPageState extends State<FacilityDetailsPage>
               color: AppTheme.purple,
               values: _list('sites'),
               archivedValues: _list('archived_sites'),
+              canManage: widget.canManage,
               onAdd: () => _openChild('site'),
               onEdit: (value) => _openChild('site', value),
               onArchive: (value) => _archiveChild('site', value),
@@ -2051,8 +2081,12 @@ class _FacilityList extends StatelessWidget {
         icon: archived
             ? Icons.inventory_2_outlined
             : Icons.local_hospital_outlined,
-        title: archived ? 'Aucune archive' : 'Aucune formation sanitaire',
-        message: emptyMessage,
+        title: NeverLoaded.has('structures')
+            ? tr(NeverLoaded.title)
+            : archived
+            ? 'Aucune archive'
+            : 'Aucune formation sanitaire',
+        message: NeverLoaded.text('structures', emptyMessage),
       );
     }
     return RefreshIndicator(
@@ -2149,26 +2183,9 @@ class _FacilityCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  _CountChip(
-                    icon: Icons.account_tree_outlined,
-                    label: '${_count(facility, 'departments')} départ.',
-                    color: AppTheme.blue,
-                  ),
-                  const SizedBox(width: 7),
-                  _CountChip(
-                    icon: Icons.local_pharmacy_outlined,
-                    label: '${_count(facility, 'pharmacies')} pharm.',
-                    color: AppTheme.green,
-                  ),
-                  const SizedBox(width: 7),
-                  _CountChip(
-                    icon: Icons.inventory_2_outlined,
-                    label: '${_count(facility, 'sites')} sites',
-                    color: AppTheme.purple,
-                  ),
-                ],
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FacilityCounts(facility: facility),
               ),
               if (showProjects && projects.isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -2182,24 +2199,30 @@ class _FacilityCard extends StatelessWidget {
                   ),
                 ),
               ],
-              const Divider(height: 22),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: archived
-                    ? [
-                        AppButton.validate(
-                          compact: true,
-                          label: 'Restaurer',
-                          icon: Icons.restore_rounded,
-                          onPressed: onRestore,
-                        ),
-                      ]
-                    : [
-                        AppButton.edit(compact: true, onPressed: onEdit),
-                        const SizedBox(width: 8),
-                        AppButton.archive(compact: true, onPressed: onArchive),
-                      ],
-              ),
+              // Aucun bouton permis : ni trait, ni bouton gris.
+              if (onEdit != null || onRestore != null) ...[
+                const Divider(height: 22),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: archived
+                      ? [
+                          AppButton.validate(
+                            compact: true,
+                            label: 'Restaurer',
+                            icon: Icons.restore_rounded,
+                            onPressed: onRestore,
+                          ),
+                        ]
+                      : [
+                          AppButton.edit(compact: true, onPressed: onEdit),
+                          const SizedBox(width: 8),
+                          AppButton.archive(
+                            compact: true,
+                            onPressed: onArchive,
+                          ),
+                        ],
+                ),
+              ],
             ],
           ),
         ),
@@ -2258,6 +2281,7 @@ class _ChildSection extends StatelessWidget {
     required this.color,
     required this.values,
     required this.archivedValues,
+    required this.canManage,
     required this.onAdd,
     required this.onEdit,
     required this.onArchive,
@@ -2269,6 +2293,7 @@ class _ChildSection extends StatelessWidget {
   final Color color;
   final List<Map<String, dynamic>> values;
   final List<Map<String, dynamic>> archivedValues;
+  final bool canManage;
   final VoidCallback onAdd;
   final ValueChanged<Map<String, dynamic>> onEdit;
   final ValueChanged<Map<String, dynamic>> onArchive;
@@ -2302,12 +2327,13 @@ class _ChildSection extends StatelessWidget {
                     ),
                   ),
                 ),
-                AppIconAction(
-                  icon: Icons.add_rounded,
-                  tooltip: 'Ajouter',
-                  color: AppActionColor.orange,
-                  onPressed: onAdd,
-                ),
+                if (canManage)
+                  AppIconAction(
+                    icon: Icons.add_rounded,
+                    tooltip: 'Ajouter',
+                    color: AppActionColor.orange,
+                    onPressed: onAdd,
+                  ),
               ],
             ),
             if (values.isEmpty)
@@ -2332,33 +2358,36 @@ class _ChildSection extends StatelessWidget {
                         ? '${value['code']} · En attente de synchronisation'
                         : '${value['code']}',
                   ),
-                  trailing: PopupMenuButton<String>(
-                    tooltip: 'Actions',
-                    onSelected: (action) =>
-                        action == 'edit' ? onEdit(value) : onArchive(value),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'edit',
-                        child: ListTile(
-                          leading: Icon(
-                            Icons.edit_outlined,
-                            color: AppTheme.orange,
-                          ),
-                          title: Text('Modifier'),
+                  trailing: !canManage
+                      ? null
+                      : PopupMenuButton<String>(
+                          tooltip: 'Actions',
+                          onSelected: (action) => action == 'edit'
+                              ? onEdit(value)
+                              : onArchive(value),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: 'edit',
+                              child: ListTile(
+                                leading: Icon(
+                                  Icons.edit_outlined,
+                                  color: AppTheme.orange,
+                                ),
+                                title: Text('Modifier'),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'archive',
+                              child: ListTile(
+                                leading: Icon(
+                                  Icons.archive_outlined,
+                                  color: AppTheme.red,
+                                ),
+                                title: Text('Archiver'),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      PopupMenuItem(
-                        value: 'archive',
-                        child: ListTile(
-                          leading: Icon(
-                            Icons.archive_outlined,
-                            color: AppTheme.red,
-                          ),
-                          title: Text('Archiver'),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
             if (archivedValues.isNotEmpty) ...[
               const Divider(),
@@ -2378,12 +2407,14 @@ class _ChildSection extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                       title: Text('${value['name']}'),
                       subtitle: Text('${value['code']}'),
-                      trailing: AppIconAction(
-                        icon: Icons.restore_rounded,
-                        tooltip: 'Restaurer',
-                        color: AppActionColor.green,
-                        onPressed: () => onRestore(value),
-                      ),
+                      trailing: !canManage
+                          ? null
+                          : AppIconAction(
+                              icon: Icons.restore_rounded,
+                              tooltip: 'Restaurer',
+                              color: AppActionColor.green,
+                              onPressed: () => onRestore(value),
+                            ),
                     ),
                 ],
               ),
@@ -2393,6 +2424,38 @@ class _ChildSection extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Les compteurs d'une FOSA : services, pharmacies, sites.
+class FacilityCounts extends StatelessWidget {
+  const FacilityCounts({required this.facility, super.key});
+  final Map<String, dynamic> facility;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 7,
+    runSpacing: 7,
+    children: [
+      // Un compteur à zéro n'apprend rien : on ne le montre pas.
+      if (_count(facility, 'departments') > 0)
+        _CountChip(
+          icon: Icons.account_tree_outlined,
+          label: _counted(facility, 'departments', 'service'),
+          color: AppTheme.blue,
+        ),
+      if (_count(facility, 'pharmacies') > 0)
+        _CountChip(
+          icon: Icons.local_pharmacy_outlined,
+          label: _counted(facility, 'pharmacies', 'pharmacie'),
+          color: AppTheme.green,
+        ),
+      _CountChip(
+        icon: Icons.inventory_2_outlined,
+        label: _counted(facility, 'sites', 'site'),
+        color: AppTheme.purple,
+      ),
+    ],
+  );
 }
 
 /// Une étiquette avec un nombre.
@@ -2408,32 +2471,30 @@ class _CountChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: .08),
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -2487,6 +2548,12 @@ class _EmptyState extends StatelessWidget {
 /// Combien il y en a.
 int _count(Map<String, dynamic> value, String key) =>
     (value[key] as List<dynamic>? ?? []).length;
+
+/// Le nombre et le mot : « 1 site », « 2 sites ».
+String _counted(Map<String, dynamic> value, String key, String word) {
+  final count = _count(value, key);
+  return '$count $word${count > 1 ? 's' : ''}';
+}
 
 /// Le type de la FOSA, en français.
 String _facilityType(String type) =>

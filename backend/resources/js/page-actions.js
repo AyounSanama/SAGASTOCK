@@ -11,6 +11,23 @@ const stop = (event) => {
     event.stopImmediatePropagation();
 };
 
+/** Vide la fenêtre du motif, puis y met l'adresse, le sujet et les valeurs du bouton touché. */
+const prepareReason = (button) => {
+    const sheet = document.getElementById(button.dataset.sheetOpen);
+    const form = sheet?.querySelector('form');
+    if (!form) return;
+    form.reset();
+    form.action = button.dataset.reasonUrl;
+    form.querySelector('[data-reason-subject]').textContent = button.dataset.reasonSubject ?? '';
+    Object.entries(JSON.parse(button.dataset.reasonValues ?? '{}')).forEach(([name, value]) => {
+        if (form.elements[name]) form.elements[name].value = value;
+    });
+    // data-reason-max : on ne peut pas rendre plus que ce qui a été remis.
+    const quantity = form.querySelector('[data-reason-quantity]');
+    if (quantity && button.dataset.reasonMax) quantity.max = button.dataset.reasonMax;
+    sheet.dispatchEvent(new Event('sheet:filled'));
+};
+
 // data-confirm sur un formulaire : on demande avant d'envoyer.
 document.addEventListener('submit', (event) => {
     const question = event.target.dataset.confirm;
@@ -35,10 +52,10 @@ document.addEventListener('click', (event) => {
         }
         button.form.elements[button.dataset.promptField].value = answer;
     }
+    // data-reason-url : prépare la fenêtre du motif (voir reason-sheet.blade.php) avant qu'elle s'ouvre.
+    if (button.dataset.reasonUrl) prepareReason(button);
     // data-dialog-open : ouvre la fenêtre qui porte ce nom.
     if (button.dataset.dialogOpen) document.getElementById(button.dataset.dialogOpen)?.showModal();
-    // data-print : imprime la page.
-    if ('print' in button.dataset) window.print();
     // data-pick-date : ouvre le calendrier de la case qui porte ce nom.
     if (button.dataset.pickDate) {
         const field = button.form.elements[button.dataset.pickDate];

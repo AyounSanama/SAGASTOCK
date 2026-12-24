@@ -18,8 +18,8 @@ body{margin:0;background:#F7F8F5;font-family:Inter,system-ui,sans-serif;color:#1
 .print-bar button:hover{background:#8A5220}
 .sheet{max-width:1100px;margin:24px auto;padding:0 16px}
 @page{size:A4 landscape;margin:12mm 14mm 16mm;
-  /* Le pied gris de chaque page, comme dans le modèle : titre à gauche, page à droite. */
-  @bottom-left{content:"{!! e(addslashes('PharmaCare · '.$report['title'].' · '.$report['period']['label']), false) !!}";font:9pt Inter,sans-serif;color:#6B7280}
+  /* Le pied gris de chaque page : le nom à gauche, la page à droite. */
+  @bottom-left{content:"{{ \App\Services\Reports\ReportFileExporter::FOOTER }}";font:9pt Inter,sans-serif;color:#6B7280}
   @bottom-right{content:"Page " counter(page) " / " counter(pages);font:9pt Inter,sans-serif;color:#6B7280}
 }
 @media print{
@@ -27,7 +27,6 @@ body{margin:0;background:#F7F8F5;font-family:Inter,system-ui,sans-serif;color:#1
   .print-bar{display:none}
   .sheet{max-width:none;margin:0;padding:0}
   .pc-report{border:0!important;box-shadow:none!important;border-radius:0!important;padding:0!important;max-width:none!important}
-  .pc-report__foot{display:none!important}
   .pc-report thead{display:table-header-group}
   .pc-report tr{break-inside:avoid}
   .pc-report h4,.pc-report__panels{break-after:avoid}

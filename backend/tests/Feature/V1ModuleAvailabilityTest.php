@@ -27,8 +27,8 @@ class V1ModuleAvailabilityTest extends TestCase
         $project = $this->actor('project_admin', 'project');
 
         $coordinationItems = collect($navigation->items($coordination));
-        $this->assertSame(['dashboard', 'missions', 'projects', 'standard-lists', 'reports', 'profile'], $coordinationItems->pluck('key')->all());
-        $this->assertSame(['Tableau de bord', 'Ma Coordination', 'Configuration des projets', 'Liste standard du projet', 'Rapports', 'Mon profil'], $coordinationItems->pluck('label')->all());
+        $this->assertSame(['dashboard', 'missions', 'projects', 'standard-lists', 'inventories', 'reports', 'profile'], $coordinationItems->pluck('key')->all());
+        $this->assertSame(['Tableau de bord', 'Ma Coordination', 'Configuration des projets', 'Liste standard du projet', 'Inventaires', 'Rapports', 'Mon profil'], $coordinationItems->pluck('label')->all());
         $this->assertSame('/projects', $coordinationItems->firstWhere('key', 'projects')['path']);
 
         $projectItems = collect($navigation->items($project));

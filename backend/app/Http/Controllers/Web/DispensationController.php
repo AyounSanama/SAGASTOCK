@@ -63,6 +63,8 @@ class DispensationController extends Controller
     /** Crée une remise de médicaments, après avoir vérifié les informations. */
     public function storeDispensation(Request $request, Organization $organization): RedirectResponse
     {
+        // Le droit d'abord : sinon la personne lirait « il manque la photo » au lieu de « droit désactivé ».
+        abort_unless($request->user()->hasPermission('dispensations.manage'), 403);
         // Comme sur le téléphone : sans ordonnance enregistrée, la photo de l'ordonnance est obligatoire.
         $request->validate([
             'attachment' => [Rule::requiredIf(! $request->filled('prescription_id')), ...FormFields::attachment()],
@@ -73,7 +75,7 @@ class DispensationController extends Controller
         $translated->merge(['dispensed_at' => LocalTime::fromForm($request->input('dispensed_at'))]);
         $response = $this->clinical->storeDispensation($translated, $organization);
         $status = data_get($response->getData(true), 'dispensation.status');
-        return back()->with('status', match ($status) { 'partial' => 'Dispensation partielle enregistrée ; reliquat en attente.', 'stockout' => 'Rupture enregistrée ; ordonnance mise en attente.', default => 'Dispensation FEFO validée et stock mis à jour.' });
+        return back()->with('status', match ($status) { 'partial' => 'Dispensation partielle enregistrée ; reliquat en attente.', 'stockout' => 'Rupture enregistrée ; ordonnance mise en attente.', default => 'Dispensation validée et stock mis à jour.' });
     }
     /** Reprend des médicaments déjà remis. */
     public function returnDispensation(Request $request, Organization $organization, Dispensation $dispensation): RedirectResponse

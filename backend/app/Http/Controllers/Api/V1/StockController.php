@@ -99,6 +99,7 @@ class StockController extends Controller
         $batch = app(\App\Services\StockBatchResolver::class)->resolve($organization, $data);
         $movement = $this->ledger->recordFromForm($organization, $site, $batch, $data['movement_type'], $data['quantity'], $request->user()->id, $data['reason'] ?? null, $data['client_reference'] ?? null);
         $this->audit->record($request, 'stock.movement.validated', $movement, [], $movement->toArray());
+        app(\App\Services\OperationalNotifier::class)->stockAdded($movement);
 
         return response()->json(['movement' => $movement], 201);
     }
