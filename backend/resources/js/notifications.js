@@ -1,3 +1,4 @@
+/* La cloche : affiche les messages et les marque comme lus. */
 document.addEventListener('DOMContentLoaded', () => {
     const center = document.querySelector('[data-notifications]');
     if (!center) return;

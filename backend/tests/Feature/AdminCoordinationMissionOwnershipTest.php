@@ -99,7 +99,7 @@ class AdminCoordinationMissionOwnershipTest extends TestCase
             'code' => 'NUTRITION',
             'name' => 'Projet Nutrition',
             'description' => 'Prise en charge nutritionnelle',
-            'admin' => ['first_name' => 'Admin', 'last_name' => 'Projet', 'email' => 'nutrition@example.test', 'password' => 'PharmaCare!2026', 'password_confirmation' => 'PharmaCare!2026'],
+            'admin' => ['first_name' => 'Admin', 'last_name' => 'Projet', 'email' => 'nutrition@example.test', 'password' => 'Tabouret!2026', 'password_confirmation' => 'Tabouret!2026'],
             'is_active' => '1',
         ])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('projects', [
@@ -129,7 +129,7 @@ class AdminCoordinationMissionOwnershipTest extends TestCase
         foreach (['Jean', 'Marie'] as $name) {
             $this->post(route('organizations.projects.store', $organization), ['order_period_months' => 1, 'delivery_lead_time_months' => 1, 'safety_stock_months' => 1, 
                 'mission_id' => $mission->id, 'code' => strtoupper($name), 'name' => 'Projet '.$name,
-                'admin' => ['first_name' => $name, 'last_name' => 'Projet', 'email' => strtolower($name).'@example.test', 'password' => 'PharmaCare!2026', 'password_confirmation' => 'PharmaCare!2026'],
+                'admin' => ['first_name' => $name, 'last_name' => 'Projet', 'email' => strtolower($name).'@example.test', 'password' => 'Tabouret!2026', 'password_confirmation' => 'Tabouret!2026'],
             ])->assertRedirect()->assertSessionHasNoErrors();
             $project = Project::where('code', strtoupper($name))->firstOrFail();
             $this->assertDatabaseHas('role_user', ['user_id' => User::where('email', strtolower($name).'@example.test')->value('id'), 'scope_type' => 'project', 'scope_id' => $project->id]);

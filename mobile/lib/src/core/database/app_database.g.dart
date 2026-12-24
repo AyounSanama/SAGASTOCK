@@ -339,17 +339,40 @@ class $LocalEntitiesTable extends LocalEntities
 }
 
 class LocalEntity extends DataClass implements Insertable<LocalEntity> {
+  /// L'identifiant sur le téléphone.
   final String localId;
+
+  /// La sorte de fiche.
   final String entityType;
+
+  /// La personne à qui appartient la fiche.
   final String ownerUserId;
+
+  /// L'organisation de la personne.
   final String? organizationId;
+
+  /// L'identifiant sur le serveur.
   final String? remoteId;
+
+  /// Le contenu de la fiche.
   final String payloadJson;
+
+  /// Envoyée, ou en attente.
   final String syncState;
+
+  /// La version connue du serveur.
   final String? serverVersion;
+
+  /// Archivée ou non.
   final bool isDeleted;
+
+  /// Créée quand.
   final DateTime createdAt;
+
+  /// Changée quand.
   final DateTime updatedAt;
+
+  /// Échangée avec le serveur quand.
   final DateTime? lastSyncedAt;
   const LocalEntity({
     required this.localId,
@@ -1210,22 +1233,55 @@ class $OfflineOperationsTable extends OfflineOperations
 
 class OfflineOperation extends DataClass
     implements Insertable<OfflineOperation> {
+  /// Le numéro de l'action.
   final String operationId;
+
+  /// Le numéro qui évite de faire deux fois la même action.
   final String idempotencyKey;
+
+  /// La personne à qui appartient la fiche.
   final String ownerUserId;
+
+  /// L'organisation de la personne.
   final String? organizationId;
+
+  /// La sorte de fiche.
   final String entityType;
+
+  /// La fiche concernée.
   final String? localEntityId;
+
+  /// Créer, modifier ou archiver.
   final String method;
+
+  /// L'adresse sur le serveur.
   final String endpoint;
+
+  /// Le contenu de la fiche.
   final String payloadJson;
+
+  /// L'action à envoyer avant celle-ci.
   final String? dependencyOperationId;
+
+  /// Où en est l'action.
   final String status;
+
+  /// Combien d'essais déjà faits.
   final int attemptCount;
+
+  /// Combien d'essais au plus.
   final int maxAttempts;
+
+  /// Quand réessayer.
   final DateTime? nextAttemptAt;
+
+  /// La dernière erreur.
   final String? lastError;
+
+  /// Créée quand.
   final DateTime createdAt;
+
+  /// Changée quand.
   final DateTime updatedAt;
   const OfflineOperation({
     required this.operationId,
@@ -2043,15 +2099,34 @@ class $SynchronizationStatesTable extends SynchronizationStates
 
 class SynchronizationState extends DataClass
     implements Insertable<SynchronizationState> {
+  /// L'endroit concerné.
   final String scopeKey;
+
+  /// La personne à qui appartient la fiche.
   final String ownerUserId;
+
+  /// L'organisation de la personne.
   final String? organizationId;
+
+  /// La sorte de fiche.
   final String entityType;
+
+  /// Où l'on s'est arrêté.
   final String? cursor;
+
+  /// La version connue du serveur.
   final String? serverVersion;
+
+  /// Dernière lecture.
   final DateTime? lastPulledAt;
+
+  /// Dernier envoi.
   final DateTime? lastPushedAt;
+
+  /// La dernière erreur.
   final String? lastError;
+
+  /// Changée quand.
   final DateTime updatedAt;
   const SynchronizationState({
     required this.scopeKey,
@@ -2751,7 +2826,16 @@ class $$LocalEntitiesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$LocalEntitiesTable, LocalEntity>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $LocalEntitiesTable,
+                    LocalEntity
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -3210,7 +3294,16 @@ class $$OfflineOperationsTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$OfflineOperationsTable, OfflineOperation>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $OfflineOperationsTable,
+                    OfflineOperation
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
@@ -3536,7 +3629,19 @@ class $$SynchronizationStatesTableTableManager
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<
+                    $SynchronizationStatesTable,
+                    SynchronizationState
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SynchronizationStatesTable,
+                    SynchronizationState
+                  >(db, table, e),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),

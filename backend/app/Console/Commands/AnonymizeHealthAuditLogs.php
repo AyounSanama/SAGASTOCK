@@ -18,6 +18,7 @@ class AnonymizeHealthAuditLogs extends Command
 
     protected $description = 'Retire les valeurs de santé des entrées existantes du journal d’audit (S-05).';
 
+    /** Cache les données de santé des anciennes lignes du journal. */
     public function handle(): int
     {
         $query = AuditLog::query()

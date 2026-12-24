@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\SaveProjectMedicalConfigurationRequest;
 use App\Models\Project;
 use App\Services\AuditService;
-use App\Services\CareLevelHierarchyService;
 use App\Services\ProjectMedicalConfigurationService;
 use App\Services\UserScopeService;
 use Illuminate\Http\RedirectResponse;
@@ -23,6 +22,7 @@ class ProjectMedicalConfigurationController extends Controller
         private AuditService $audit,
     ) {}
 
+    /** Montre les choix médicaux du projet. */
     public function show(Request $request, Project $project): View
     {
         Gate::authorize('view', $project);
@@ -32,11 +32,11 @@ class ProjectMedicalConfigurationController extends Controller
             'project' => $project,
             'configuration' => $this->configuration->get($project),
             'options' => $this->configuration->options($project),
-            'levels' => CareLevelHierarchyService::DEPTH_LABELS,
             'canManage' => $request->user()->can('configure', $project),
         ]);
     }
 
+    /** Enregistre les niveaux, populations et pathologies du projet. */
     public function update(SaveProjectMedicalConfigurationRequest $request, Project $project): RedirectResponse
     {
         $old = $this->configuration->get($project);
@@ -46,12 +46,11 @@ class ProjectMedicalConfigurationController extends Controller
         return back()->with('status', 'Configuration médicale enregistrée.');
     }
 
+    /** Un résumé court pour le journal. */
     private function summary(array $configuration): array
     {
         return [
-            'care_level_ids' => collect($configuration['care_levels'])->pluck('id')->all(),
-            'target_population_ids' => collect($configuration['target_populations'])->pluck('id')->all(),
-            'pathologies' => collect($configuration['pathologies'])->map(fn ($row) => [$row['id'] => $row['target_population_ids']])->all(),
+            'levels' => collect($configuration['levels'])->toArray(),
         ];
     }
 }

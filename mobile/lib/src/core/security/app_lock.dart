@@ -6,6 +6,9 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../config/app_config.dart';
+
+/// L'état du verrou de l'application : ouvert, fermé, code à créer…
 enum AppLockState { unlocked, locked, setupRequired }
 
 /// S-03 — Verrouillage de l'application par code PIN.
@@ -22,8 +25,14 @@ class AppLock {
     FlutterSecureStorage? storage,
     DateTime Function()? clock,
     this.inactivityLimit = const Duration(minutes: 5),
+    this.skipPin = AppConfig.skipPin,
   }) : _storage = storage ?? const FlutterSecureStorage(),
        _clock = clock ?? DateTime.now;
+
+  /// TEMPORAIRE recette 22/12/2026 : à retirer. Vrai seulement si l'appli
+  /// d'essai est construite avec `--dart-define=SKIP_PIN=true` : alors le
+  /// code PIN n'est ni créé ni demandé.
+  final bool skipPin;
 
   static final AppLock instance = AppLock();
 
@@ -41,10 +50,13 @@ class AppLock {
   DateTime? _lastActivity;
   int _failedAttempts = 0;
 
+  /// Combien d'essais il reste.
   int get remainingAttempts => maxAttempts - _failedAttempts;
 
+  /// Dit si le code a la bonne forme.
   static bool isValidPin(String pin) => RegExp(r'^\d{4,6}$').hasMatch(pin);
 
+  /// Dit si un code existe déjà.
   Future<bool> hasPin() async => (await _storage.read(key: _hashKey)) != null;
 
   /// À appeler à chaque interaction de l'utilisateur.
@@ -55,7 +67,8 @@ class AppLock {
   /// Réévalue l'état : session ouverte sans PIN → création obligatoire ;
   /// inactivité dépassée (ou démarrage à froid) → verrouillé.
   Future<void> evaluate({required bool hasSession}) async {
-    if (!hasSession) {
+    // TEMPORAIRE recette 22/12/2026 : à retirer. Pas de PIN du tout.
+    if (skipPin || !hasSession) {
       _lastActivity = null;
       _failedAttempts = 0;
       state.value = AppLockState.unlocked;
@@ -72,6 +85,7 @@ class AppLock {
     }
   }
 
+  /// Enregistre un code. On garde son empreinte, jamais le code.
   Future<void> setPin(String pin) async {
     if (!isValidPin(pin)) {
       throw ArgumentError('Le code PIN doit comporter 4 à 6 chiffres.');
@@ -97,8 +111,10 @@ class AppLock {
     return false;
   }
 
+  /// Trop d'essais : c'est fermé.
   bool get lockedOut => _failedAttempts >= maxAttempts;
 
+  /// Ouvre l'application.
   void _unlock() {
     _failedAttempts = 0;
     _lastActivity = _clock();

@@ -3,7 +3,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../../core/data/local_first_repository.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/security/offline_password.dart';
 
+/// Les comptes des personnes.
 class UserService {
   UserService({ApiClient? client, FlutterSecureStorage? storage})
     : _client = client ?? ApiClient(),
@@ -17,6 +19,7 @@ class UserService {
   final FlutterSecureStorage _storage;
   final LocalFirstRepository _repository;
 
+  /// Les comptes.
   Future<List<Map<String, dynamic>>> users({
     String search = '',
     bool archived = false,
@@ -26,17 +29,20 @@ class UserService {
     query: {if (search.isNotEmpty) 'search': search},
   );
 
+  /// Les rôles que la personne peut donner.
+  /// Gardés sur le téléphone : on peut créer un compte sans internet.
   Future<List<Map<String, dynamic>>> assignableRoles() async {
-    final response = await _client.dio.get<Map<String, dynamic>>(
-      '/assignable-roles',
-      options: await _authorized(),
+    final response = await _repository.document(
+      collection: 'users.assignable_roles',
+      endpoint: '/assignable-roles',
     );
-    return (response.data?['roles'] as List<dynamic>? ?? const [])
+    return (response['roles'] as List<dynamic>? ?? const [])
         .whereType<Map>()
         .map((item) => Map<String, dynamic>.from(item))
         .toList(growable: false);
   }
 
+  /// Crée.
   Future<Map<String, dynamic>> create(Map<String, dynamic> data) async {
     final response = await _client.dio.post<Map<String, dynamic>>(
       '/users',
@@ -46,42 +52,107 @@ class UserService {
     return response.data ?? const {};
   }
 
-  Future<Map<String, dynamic>> update(
+  /// Crée un compte sans internet (règle H-2).
+  ///
+  /// Le mot de passe est fabriqué ici et rendu à l'écran, qui le montre une
+  /// seule fois. Seule son empreinte part dans la file d'attente. Le compte
+  /// apparaît tout de suite dans la liste, marqué « en attente ».
+  Future<HandedAccount> createWithHandedPassword(
+    Map<String, dynamic> data, {
+    Map<String, dynamic>? preview,
+  }) async {
+    final password = OfflinePassword.generate();
+    final fingerprint = await OfflinePassword.fingerprint(password);
+    final clean = Map<String, dynamic>.from(data)
+      ..remove('password')
+      ..remove('password_confirmation');
+    final synced = await _repository.mutate(
+      collection: 'users',
+      endpoint: '/users',
+      method: 'POST',
+      payload: {...clean, 'password_hash': fingerprint},
+      // La fiche de la liste ne garde ni le mot de passe ni son empreinte.
+      optimisticPayload: {...clean, ...?preview},
+    );
+    return HandedAccount(password: password, synced: synced);
+  }
+
+  /// Modifie. Sans internet, le changement attend la synchronisation (H-1)
+  /// et la fiche du téléphone est mise à jour tout de suite.
+  Future<bool> update(
     String userId,
-    Map<String, dynamic> data,
-  ) async {
-    final response = await _client.dio.put<Map<String, dynamic>>(
-      '/users/$userId',
-      data: data,
-      options: await _authorized(),
+    Map<String, dynamic> data, {
+    Map<String, dynamic> current = const {},
+  }) => _repository.mutate(
+    collection: 'users',
+    endpoint: '/users/$userId',
+    method: 'PUT',
+    payload: data,
+    remoteId: userId,
+    optimisticPayload: {...current, ...data},
+  );
+
+  /// Range aux archives. Sans internet, cela attend la synchronisation.
+  Future<bool> archive(String userId) => _repository.mutateEntityState(
+    collection: 'users',
+    organizationId: null,
+    remoteId: userId,
+    endpoint: '/users/$userId',
+    method: 'DELETE',
+    deleted: true,
+  );
+
+  /// Ressort des archives. Sans internet, cela attend la synchronisation.
+  Future<bool> restore(String userId) => _repository.mutateEntityState(
+    collection: 'users.archived',
+    organizationId: null,
+    remoteId: userId,
+    endpoint: '/users/archived/$userId/restore',
+    // Le compte quitte la liste des archives du téléphone.
+    deleted: true,
+  );
+
+  /// Réinitialise sans internet (règle H-2) : nouveau mot de passe fabriqué
+  /// ici, montré une seule fois ; seule son empreinte attend l'envoi.
+  Future<HandedAccount> resetPasswordWithHandedPassword(String userId) async {
+    final password = OfflinePassword.generate();
+    final fingerprint = await OfflinePassword.fingerprint(password);
+    final synced = await _repository.mutate(
+      collection: 'users.password_resets',
+      endpoint: '/users/$userId/reset-password',
+      method: 'POST',
+      payload: {'password_hash': fingerprint},
+      // Rien de secret n'est gardé dans la fiche du téléphone.
+      optimisticPayload: {'user_id': userId},
     );
-    return response.data ?? const {};
+    return HandedAccount(password: password, synced: synced);
   }
 
-  Future<void> archive(String userId) async {
-    await _client.dio.delete<void>(
-      '/users/$userId',
-      options: await _authorized(),
-    );
-  }
-
-  Future<void> restore(String userId) async {
-    await _client.dio.post<void>(
-      '/users/archived/$userId/restore',
-      options: await _authorized(),
-    );
-  }
-
-  Future<void> resetPassword(String userId) async {
-    await _client.dio.post<Map<String, dynamic>>(
+  /// Réinitialise le mot de passe : la personne reçoit un e-mail pour
+  /// choisir le sien (décision du porteur, 22/12/2026). Rend la phrase du
+  /// serveur à montrer au responsable.
+  Future<String?> resetPassword(String userId) async {
+    final response = await _client.dio.post<Map<String, dynamic>>(
       '/users/$userId/reset-password',
       options: await _authorized(),
     );
+    final message = response.data?['message'];
+    return message is String && message.isNotEmpty ? message : null;
   }
 
+  /// Joint la clé de la personne à la demande.
   Future<Options> _authorized() async => Options(
     headers: {
       'Authorization': 'Bearer ${await _storage.read(key: 'auth_token')}',
     },
   );
+}
+
+/// Un compte créé sans internet : le mot de passe à remettre en main propre,
+/// et si le compte est déjà arrivé sur le serveur.
+class HandedAccount {
+  const HandedAccount({required this.password, required this.synced});
+
+  final String password;
+  final bool synced;
 }

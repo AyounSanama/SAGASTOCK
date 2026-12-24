@@ -5,16 +5,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../database/app_database.dart';
+import '../access/application_access.dart';
 import '../access/session_scope.dart';
 import '../data/local_first_repository.dart';
+import '../../features/reports/data/periodic_report_service.dart';
 import 'sync_service.dart';
 import 'legacy_outbox_migrator.dart';
 
+/// Allume et éteint la synchronisation avec la session.
 abstract final class SyncBootstrap {
   static AppDatabase? _database;
   static SyncService? _service;
   static Timer? _periodicSync;
 
+  /// Commence si une personne est déjà connectée.
   static Future<void> startForCachedSession() async {
     if (kIsWeb) return;
     const storage = FlutterSecureStorage();
@@ -30,47 +34,76 @@ abstract final class SyncBootstrap {
       storage: storage,
     ).migrate();
     await _service?.stop();
-    _service = SyncService(database: _database!, ownerUserId: ownerUserId);
+    _service = SyncService(
+      database: _database!,
+      ownerUserId: ownerUserId,
+      afterSync: () => prefetchReports(storage),
+    );
     await _service!.start();
-    await _primeProjectContext(user, storage);
+    await primeProjectContext(
+      user,
+      LocalFirstRepository(database: _database!, storage: storage),
+    );
     _periodicSync?.cancel();
     _periodicSync = Timer.periodic(const Duration(minutes: 2), (_) {
       unawaited(_service?.syncNow());
     });
   }
 
-  static Future<void> _primeProjectContext(
+  /// Enregistre à l'avance ce qui sert sans Internet : projet et Liste Standard.
+  @visibleForTesting
+  static Future<void> primeProjectContext(
     Map<String, dynamic> user,
-    FlutterSecureStorage storage,
+    LocalFirstRepository repository,
   ) async {
     final projectId = SessionScope.projectId(user);
     final organizationId = SessionScope.organizationId(user);
     if (projectId.isEmpty || organizationId.isEmpty) return;
-    final repository = LocalFirstRepository(
-      database: _database!,
-      storage: storage,
-    );
-    try {
-      await repository.document(
-        collection: 'project.current',
-        endpoint: '/projects/$projectId',
-        organizationId: organizationId,
-        query: {'project_id': projectId},
-      );
-      await repository.document(
-        collection: 'project.standard-list',
-        endpoint: '/projects/$projectId/standard-list',
-        organizationId: organizationId,
-        query: {'project_id': projectId},
-      );
-    } catch (_) {
-      // La synchronisation de fond ne doit jamais bloquer l'ouverture de l'app.
+    final permissions = ApplicationAccess.permissions(user);
+
+    // Va chercher une fiche et la garde dans le téléphone.
+    Future<void> save(String collection, String endpoint) async {
+      try {
+        await repository.document(
+          collection: collection,
+          endpoint: endpoint,
+          organizationId: organizationId,
+          query: {'project_id': projectId},
+        );
+      } catch (_) {
+        // Une fiche ratée n'arrête ni l'application, ni la fiche suivante.
+      }
+    }
+
+    // On demande seulement ce que l'utilisateur a le droit de voir.
+    if (permissions.contains('projects.view')) {
+      await save('project.current', '/projects/$projectId');
+    }
+    if (permissions.contains('standard_lists.view')) {
+      await save('project.standard-list', '/projects/$projectId/standard-list');
     }
   }
 
+  /// Après une synchronisation réussie : garde les rapports du jour, de la semaine,
+  /// du mois et de l'année en cours, pour les ouvrir sans Internet.
+  static Future<void> prefetchReports(FlutterSecureStorage storage) async {
+    final cached = await storage.read(key: 'cached_user');
+    if (cached == null || _database == null) return;
+    final user = (jsonDecode(cached) as Map).cast<String, dynamic>();
+    await PeriodicReportService.prefetchCurrent(
+      user,
+      LocalFirstRepository(database: _database!, storage: storage),
+    );
+  }
+
+  /// La personne dont la file d'attente tourne (vide si personne).
+  static String? get ownerUserId => _service?.ownerUserId;
+
+  /// Envoie tout de suite ce qui attend.
   static Future<SyncReport> syncNow() async =>
       await _service?.syncNow() ?? const SyncReport.empty();
 
+  /// Arrête.
   static Future<void> stop() async {
     await _service?.stop();
     _periodicSync?.cancel();

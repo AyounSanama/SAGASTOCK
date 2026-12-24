@@ -1,5 +1,7 @@
 <?php
+
 namespace App\Services;
+
 use App\Models\CatalogReference;
 use App\Models\Organization;
 use App\Models\Product;
@@ -7,92 +9,136 @@ use App\Models\ProductStandardMapping;
 use App\Models\Project;
 use App\Models\StandardListVersion;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
-class StandardListGenerationService {
- public function options(Organization $organization): array {
-  $types=['care_level','target_population','pathology','laboratory_exam','facility_category'];
-  $refs=CatalogReference::query()->where(fn($q)=>$q->whereNull('organization_id')->orWhere('organization_id',$organization->id))->where('is_active',true)->whereIn('reference_type',$types)->orderBy('depth')->orderBy('name')->get()->groupBy('reference_type');
-  return collect($types)->mapWithKeys(fn($type)=>[$type=>$refs->get($type,collect())->values()])->all();
- }
 
- /**
-  * AM-113 — Complète le contexte saisi avec la configuration médicale du
-  * projet (AM-112) : niveau de soins, populations et pathologies deviennent
-  * facultatifs dans le formulaire lorsque le projet est configuré.
-  */
- public function withProjectDefaults(Project $project, array $context): array {
-  $careLevels=$this->projectIds($project,'project_care_levels','care_level_id');
-  $context['care_level_id']??=$careLevels->first();
-  if(empty($context['target_population_ids'])) $context['target_population_ids']=$this->projectIds($project,'project_target_populations','target_population_id')->all();
-  if(empty($context['pathology_ids'])&&empty($context['laboratory_exam_ids'])) $context['pathology_ids']=$this->projectIds($project,'project_pathology_populations','pathology_id')->unique()->values()->all();
-  return $context;
- }
+/** Propose les produits d'une Liste Standard à partir des réglages du projet. */
+class StandardListGenerationService
+{
+    public function __construct(
+        private readonly ProjectMedicalConfigurationService $configuration,
+        private readonly CareLevelHierarchyService $careLevels,
+    ) {}
 
- public function generate(Project $project,array $context): Collection {
-  // Niveaux retenus : ceux du contexte et du projet, avec leurs parents (un
-  // produit rattaché à « Soins de santé primaire » vaut pour ses programmes)
-  // et leurs descendants (retenir un niveau couvre ses programmes).
-  $careLevelIds=$this->expandHierarchy($this->projectIds($project,'project_care_levels','care_level_id')->push($context['care_level_id']??null)->filter()->unique());
-  $query=ProductStandardMapping::query()->where('organization_id',$project->organization_id)->whereIn('care_level_id',$careLevelIds)
-   ->when($context['facility_category_id']??null,fn($q,$id)=>$q->where(fn($n)=>$n->whereNull('facility_category_id')->orWhere('facility_category_id',$id)))
-   ->where(fn($q)=>$q->whereNull('target_population_id')->orWhereIn('target_population_id',$context['target_population_ids']??[]));
-  $ids=($context['laboratory_exam_ids']??[])?:($context['pathology_ids']??[]); $field=!empty($context['laboratory_exam_ids'])?'laboratory_exam_id':'pathology_id';
-  $query->where(fn($q)=>$q->whereNull($field)->orWhereIn($field,$ids));
-  return Product::query()->where('organization_id',$project->organization_id)->where('is_active',true)->whereIn('id',$query->pluck('product_id')->unique())->with(['baseUnit:id,name','dosageForm:id,name','category:id,name'])->orderBy('name')->get();
- }
+    /** Les choix possibles pour fabriquer la liste. */
+    public function options(Organization $organization): array
+    {
+        $types = ['care_level', 'target_population', 'pathology', 'laboratory_exam', 'facility_category'];
+        $references = CatalogReference::query()
+            ->where(fn ($query) => $query->whereNull('organization_id')->orWhere('organization_id', $organization->id))
+            ->where('is_active', true)->whereIn('reference_type', $types)->orderBy('name')->get()->groupBy('reference_type');
 
- /** Vrai lorsque la configuration médicale a changé depuis la version publiée. */
- public function needsRegeneration(Project $project, ?StandardListVersion $published): bool {
-  if(!$published) return false;
-  $same=fn($a,$b)=>collect($a??[])->sort()->values()->all()===collect($b??[])->sort()->values()->all();
-  $populations=$this->projectIds($project,'project_target_populations','target_population_id')->all();
-  $pathologies=$this->projectIds($project,'project_pathology_populations','pathology_id')->unique()->values()->all();
-  if($populations===[]) return false;
-  return !$same($published->target_population_ids,$populations)||(empty($published->laboratory_exam_ids)&&!$same($published->pathology_ids,$pathologies));
- }
+        return collect($types)->mapWithKeys(function (string $type) use ($references): array {
+            $items = $references->get($type, collect())->values();
 
- /**
-  * Produits retenus par la Coordination dans la dernière version publiée de
-  * la Liste Standard du projet (null : aucune version publiée).
-  * @return array<int,string>|null
-  */
- public function publishedProductIds(Project $project): ?array {
-  $version=StandardListVersion::where('status','published')
-   ->whereHas('standardList',fn($q)=>$q->where('scope_type','project')->where('scope_id',$project->id))
-   ->orderByDesc('version_number')->first();
-  return $version?->products()->pluck('products.id')->all();
- }
+            return [$type => $type === 'care_level' ? $this->careLevels->sort($items) : $items];
+        })->all();
+    }
 
- /** Niveaux retenus et leurs descendants (catégories, programmes). @return Collection<int,string> */
- public function expandDescendants(Collection $ids): Collection {
-  $result=$ids->values();
-  $frontier=$ids;
-  for($i=0;$i<CareLevelHierarchyService::MAX_DEPTH&&$frontier->isNotEmpty();$i++){
-   $frontier=CatalogReference::whereIn('parent_id',$frontier)->where('is_active',true)->pluck('id')->diff($result);
-   $result=$result->merge($frontier);
-  }
-  return $result->unique()->values();
- }
+    /** Complète le formulaire avec les réglages du projet : rien n'est à ressaisir. */
+    public function withProjectDefaults(Project $project, array $context): array
+    {
+        $configuration = $this->configuration->get($project);
+        $context['care_level_id'] ??= $configuration['care_levels']->first()?->id;
+        if (empty($context['target_population_ids'])) {
+            $context['target_population_ids'] = $configuration['target_populations']->pluck('id')->all();
+        }
+        if (empty($context['pathology_ids'])) {
+            $context['pathology_ids'] = $configuration['pathologies']->pluck('id')->all();
+        }
 
- /** @return Collection<int,string> */
- public function expandHierarchy(Collection $ids): Collection {
-  $result=$ids->values();
-  // Ancêtres.
-  $frontier=$ids;
-  for($i=0;$i<CareLevelHierarchyService::MAX_DEPTH&&$frontier->isNotEmpty();$i++){
-   $frontier=CatalogReference::whereIn('id',$frontier)->whereNotNull('parent_id')->pluck('parent_id')->diff($result);
-   $result=$result->merge($frontier);
-  }
-  // Descendants.
-  $frontier=$ids;
-  for($i=0;$i<CareLevelHierarchyService::MAX_DEPTH&&$frontier->isNotEmpty();$i++){
-   $frontier=CatalogReference::whereIn('parent_id',$frontier)->where('is_active',true)->pluck('id')->diff($result);
-   $result=$result->merge($frontier);
-  }
-  return $result->unique()->values();
- }
+        return $context;
+    }
 
- private function projectIds(Project $project,string $table,string $column): Collection {
-  return DB::table($table)->where('project_id',$project->id)->pluck($column);
- }
+    /**
+     * Un produit est proposé si l'un de ses liens correspond à un trio choisi :
+     * ce niveau, ET cette population DANS ce niveau, ET cette pathologie POUR cette population.
+     * Une case vide dans le lien veut dire « pour tous ».
+     *
+     * Une FOSA envoie ses propres niveaux (`care_level_ids`) : ils limitent ceux du projet.
+     */
+    public function generate(Project $project, array $context): Collection
+    {
+        $choices = $this->choicesFor($project, $context);
+        $exams = $context['laboratory_exam_ids'] ?? [];
+        $links = ProductStandardMapping::query()->where('organization_id', $project->organization_id)
+            ->whereIn('care_level_id', array_keys($choices))
+            // La catégorie ne compte que pour une FOSA, qui donne la sienne.
+            ->when($context['facility_category_id'] ?? null, fn ($query, $id) => $query->where(fn ($either) => $either->whereNull('facility_category_id')->orWhere('facility_category_id', $id)))
+            ->when($exams, fn ($query) => $query->where(fn ($either) => $either->whereNull('laboratory_exam_id')->orWhereIn('laboratory_exam_id', $exams)))
+            ->get()
+            ->filter(function (ProductStandardMapping $link) use ($choices): bool {
+                $populations = $choices[$link->care_level_id];
+                if ($link->target_population_id !== null) {
+                    $populations = array_intersect_key($populations, [$link->target_population_id => true]);
+                }
+
+                return $populations !== [] && ($link->pathology_id === null
+                    || collect($populations)->contains(fn (array $pathologies) => in_array($link->pathology_id, $pathologies, true)));
+            });
+
+        return Product::query()->where('organization_id', $project->organization_id)->where('is_active', true)
+            ->whereIn('id', $links->pluck('product_id')->unique())
+            ->with(['baseUnit:id,name', 'dosageForm:id,name', 'category:id,name'])->orderBy('name')->get();
+    }
+
+    /** Vrai lorsque les réglages du projet ont changé depuis la version publiée. */
+    public function needsRegeneration(Project $project, ?StandardListVersion $published): bool
+    {
+        if (! $published) {
+            return false;
+        }
+        if ($published->configuration !== null) {
+            return $published->configuration !== $this->configuration->choices($project);
+        }
+        // Une ancienne version n'a pas de photo : on compare ce qu'elle a gardé.
+        $same = fn ($a, $b) => collect($a ?? [])->sort()->values()->all() === collect($b ?? [])->sort()->values()->all();
+        $current = $this->withProjectDefaults($project, []);
+        if ($current['target_population_ids'] === []) {
+            return false;
+        }
+
+        return ! $same($published->target_population_ids, $current['target_population_ids'])
+            || (empty($published->laboratory_exam_ids) && ! $same($published->pathology_ids, $current['pathology_ids']));
+    }
+
+    /** La photo des réglages, gardée avec chaque version (vide si le projet n'est pas réglé). */
+    public function snapshot(Project $project): ?array
+    {
+        return $this->configuration->choices($project) ?: null;
+    }
+
+    /**
+     * Produits retenus par la Coordination dans la dernière version publiée de
+     * la Liste Standard du projet (null : aucune version publiée).
+     *
+     * @return array<int, string>|null
+     */
+    public function publishedProductIds(Project $project): ?array
+    {
+        $version = StandardListVersion::where('status', 'published')
+            ->whereHas('standardList', fn ($query) => $query->where('scope_type', 'project')->where('scope_id', $project->id))
+            ->orderByDesc('version_number')->first();
+
+        return $version?->products()->pluck('products.id')->all();
+    }
+
+    /** @return array<string, array<string, list<string>>> */
+    private function choicesFor(Project $project, array $context): array
+    {
+        $populationIds = $context['target_population_ids'] ?? [];
+        $pathologyIds = $context['pathology_ids'] ?? [];
+        $choices = $this->configuration->choices($project);
+        if ($choices === []) {
+            // Projet pas encore réglé : seulement ce qui a été saisi.
+            return empty($context['care_level_id']) ? [] : [$context['care_level_id'] => array_fill_keys($populationIds, $pathologyIds)];
+        }
+        if (isset($context['care_level_ids'])) {
+            $choices = array_intersect_key($choices, array_flip($context['care_level_ids']));
+        }
+
+        return array_map(function (array $populations) use ($populationIds, $pathologyIds): array {
+            $kept = $populationIds === [] ? $populations : array_intersect_key($populations, array_flip($populationIds));
+
+            return $pathologyIds === [] ? $kept : array_map(fn (array $ids) => array_values(array_intersect($ids, $pathologyIds)), $kept);
+        }, $choices);
+    }
 }

@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\ChecksOrganizationAccess;
 use App\Http\Controllers\Controller;
-use App\Models\Mission;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Http\Requests\SaveProjectRequest;
@@ -13,13 +13,12 @@ use App\Services\ProjectProvisioningService;
 use App\Services\UserScopeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
-use App\Support\PasswordPolicy;
 use Illuminate\Support\Facades\Gate;
 
+/** Les projets d'une organisation. */
 class ProjectController extends Controller
 {
+    use ChecksOrganizationAccess;
     private const AUDITED = ['mission_id', 'code', 'name', 'implementing_partner', 'donor_reference_code', 'moh_program_code', 'responsible_name', 'responsible_contact', 'description', 'starts_on', 'ends_on', 'order_period_months', 'delivery_lead_time_months', 'safety_stock_months', 'status', 'is_active'];
 
     public function __construct(
@@ -28,6 +27,7 @@ class ProjectController extends Controller
         private ProjectProvisioningService $provisioning,
     ) {}
 
+    /** Montre les projets. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -37,12 +37,21 @@ class ProjectController extends Controller
             ->when($request->get('status') === 'active', fn ($query) => $query->where('is_active', true))
             ->when($request->get('status') === 'inactive', fn ($query) => $query->where('is_active', false))
             ->when($request->string('search')->toString(), fn ($query, $search) => $query
-                ->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
+                ->whereContains(['name', 'code'], $search))
             ->orderBy('name')->paginate(20);
 
         return response()->json($projects);
     }
 
+    /** Le tableau de bord du projet (Admin Projet). */
+    public function dashboard(Request $request, Project $project): JsonResponse
+    {
+        Gate::forUser($request->user())->authorize('view', $project);
+
+        return response()->json(app(\App\Services\ProjectDashboardService::class)->dashboard($project));
+    }
+
+    /** Montre un projet. */
     public function show(Request $request, Project $project): JsonResponse
     {
         Gate::authorize('view', $project);
@@ -57,6 +66,7 @@ class ProjectController extends Controller
         ]);
     }
 
+    /** Rend les choix utiles pour créer un projet. */
     public function setup(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -77,6 +87,7 @@ class ProjectController extends Controller
         ]);
     }
 
+    /** Montre ce qui est rangé aux archives. */
     public function archived(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -88,12 +99,13 @@ class ProjectController extends Controller
             ->with('mission.country:id,iso2,name')
             ->when($request->filled('mission_id'), fn ($query) => $query->where('mission_id', $request->string('mission_id')))
             ->when($request->string('search')->toString(), fn ($query, $search) => $query
-                ->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
+                ->whereContains(['name', 'code'], $search))
             ->latest('deleted_at')->paginate(20);
 
         return response()->json($projects);
     }
 
+    /** Crée un projet, après avoir vérifié les informations. */
     public function store(SaveProjectRequest $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -104,6 +116,7 @@ class ProjectController extends Controller
         return response()->json(['project' => $project, 'admin_project' => $result['admin']], 201);
     }
 
+    /** Enregistre les changements. */
     public function update(SaveProjectRequest $request, Organization $organization, Project $project): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -116,6 +129,7 @@ class ProjectController extends Controller
         return response()->json(['project' => $project]);
     }
 
+    /** Range un projet aux archives. Rien n’est effacé. */
     public function destroy(Request $request, Organization $organization, Project $project): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -127,6 +141,7 @@ class ProjectController extends Controller
         return response()->json(status: 204);
     }
 
+    /** Ressort l’élément des archives. */
     public function restore(Request $request, Organization $organization, string $project): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -138,7 +153,6 @@ class ProjectController extends Controller
 
         return response()->json(['project' => $model->load('mission.country')]);
     }
-
 
     /**
      * DEC-08 — « Appliquer à toutes les FOSA » : recopie la périodicité, le délai
@@ -153,10 +167,5 @@ class ProjectController extends Controller
         $this->audit->record($request, 'project.supply_applied_to_facilities', $project, [], ['facilities_updated' => $updated]);
 
         return response()->json(['facilities_updated' => $updated]);
-    }
-
-    private function accessible(Request $request, Organization $organization): void
-    {
-        abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
     }
 }

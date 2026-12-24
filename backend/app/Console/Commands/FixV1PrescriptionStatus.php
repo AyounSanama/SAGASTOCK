@@ -17,6 +17,7 @@ class FixV1PrescriptionStatus extends Command
 
     protected $description = 'Passe au statut « validation non requise (V1) » les ordonnances « validées » sans validateur.';
 
+    /** Corrige l’état des anciennes ordonnances. */
     public function handle(): int
     {
         $query = Prescription::query()

@@ -4,6 +4,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
+// Permet de fabriquer la Liste Standard d'un projet.
 return new class extends Migration {
  public function up(): void {
   Schema::table('standard_list_versions', function (Blueprint $table) {

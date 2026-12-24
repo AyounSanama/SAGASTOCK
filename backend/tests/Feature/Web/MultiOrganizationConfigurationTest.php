@@ -73,7 +73,7 @@ class MultiOrganizationConfigurationTest extends TestCase
 
         $this->actingAs($admin)->get(route('configuration.organization'))
             ->assertForbidden();
-        // V1 keeps coordination out of platform configuration; its organization scope remains isolated.
+        // En V1, la Coordination n'entre pas dans la configuration générale. Elle ne voit que son organisation.
         $this->assertSame([$organizationA->id], app(\App\Services\UserScopeService::class)->organizations($admin)->pluck('id')->all());
     }
 

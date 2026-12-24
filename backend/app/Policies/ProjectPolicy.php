@@ -19,9 +19,22 @@ class ProjectPolicy
         private readonly GovernanceService $governance,
     ) {}
 
+    /** Peut voir ce projet ? Sinon, on répond « introuvable ». */
     public function view(User $actor, Project $project): Response
     {
         return $this->scopes->projects($actor)->whereKey($project->id)->exists() ? Response::allow() : Response::denyAsNotFound();
+    }
+
+    /** Lire la Liste Standard : ceux qui voient le projet, et les FOSA de ce projet. */
+    public function viewStandardList(User $actor, Project $project): Response
+    {
+        // Est-ce que cette personne travaille dans une FOSA de ce projet ?
+        $worksHere = $this->governance->isSiteRole($actor)
+            && $this->scopes->sites($actor)
+                ->whereHas('healthFacility.projects', fn ($query) => $query->whereKey($project->id))
+                ->exists();
+
+        return $worksHere ? Response::allow() : $this->view($actor, $project);
     }
 
     /** Modifier, archiver, appliquer l'approvisionnement aux FOSA (permission vérifiée par la route). */
@@ -30,6 +43,7 @@ class ProjectPolicy
         return $this->view($actor, $project);
     }
 
+    /** Peut archiver ce projet ? */
     public function delete(User $actor, Project $project): Response
     {
         return $this->view($actor, $project);

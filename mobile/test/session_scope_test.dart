@@ -1,3 +1,4 @@
+// Vérifie l'endroit où travaille la personne.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/core/access/session_scope.dart';
 

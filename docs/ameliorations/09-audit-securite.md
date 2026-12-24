@@ -49,7 +49,7 @@ Audit réalisé **sans modifier le code** (lecture du code, des configurations, 
 ## Points vérifiés conformes
 
 - **Comptes :** seuls les rôles officiels gèrent des comptes, jamais un rôle supérieur ou égal (sauf la Coordination en lecture seule, validée), jamais un compte FOSA à la plateforme (corrigé ce jour, `AccountHierarchyTest`).
-- **Verrouillage :** après 5 échecs, le compte est verrouillé 15 minutes (Web et API). La révocation d'appareil supprime ses jetons ; la réinitialisation du mot de passe aussi.
+- **Verrouillage :** après 5 échecs, le compte est verrouillé 15 minutes (Web et API). La révocation d'appareil supprime ses jetons ; la réinitialisation du mot de passe aussi. L’Admin Sago débloque les comptes Coordination, l’Admin Coordination ceux de sa mission (`UserPolicy::setActive`, `AccountUnlockAndAlertsTest`).
 - **Cloisonnement :** les restrictions V1, la frontière Sago et la lecture seule s'appliquent aux vrais jetons (`RealTokenRoleMatrixTest`). Les périmètres Organisation / Coordination / Projet / FOSA sont filtrés côté serveur (`UserScopeService`).
 - **Entrées :** validation systématique (Form Requests ou `validate`) ; aucune requête SQL construite à partir d'une saisie ; aucun affichage non échappé (`{!!` absent des vues) ; protection CSRF active sur le Web (aucune exception).
 - **Mobile :** jeton dans le stockage sécurisé ; aucune trace (`print`, `debugPrint`) ; ordonnances jamais dans la galerie (à revérifier au lot g-bis).

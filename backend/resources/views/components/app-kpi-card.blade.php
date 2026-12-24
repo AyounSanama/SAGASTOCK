@@ -1,3 +1,4 @@
+{{-- Une carte avec un grand chiffre. --}}
 @props(['label', 'value', 'icon' => 'analytics', 'caption' => null, 'href' => null, 'tone' => 'orange'])
 @php($tag = $href ? 'a' : 'article')
 <{{ $tag }} @if($href) href="{{ $href }}" @endif {{ $attributes->class(['app-kpi-card', 'app-kpi-card--'.$tone]) }} aria-label="{{ $label }} : {{ $value }}">

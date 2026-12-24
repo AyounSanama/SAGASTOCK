@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
+import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
 
+/// La page des bailleurs d'un projet.
 class FundingPage extends StatefulWidget {
   const FundingPage({
     required this.organizationId,
@@ -21,6 +23,7 @@ class FundingPage extends StatefulWidget {
   State<FundingPage> createState() => _FundingPageState();
 }
 
+/// Ce que « FundingPage » retient pendant qu'on s'en sert.
 class _FundingPageState extends State<FundingPage> {
   final _service = OrganizationService();
   Map<String, dynamic> _data = {};
@@ -33,6 +36,7 @@ class _FundingPageState extends State<FundingPage> {
     _load();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -57,6 +61,7 @@ class _FundingPageState extends State<FundingPage> {
     }
   }
 
+  /// Ouvre la création.
   Future<void> _create({required bool donor}) async {
     final code = TextEditingController();
     final name = TextEditingController();
@@ -96,19 +101,26 @@ class _FundingPageState extends State<FundingPage> {
             onPressed: () async {
               if (!(key.currentState?.validate() ?? false)) return;
               try {
+                final bool online;
                 if (donor) {
-                  await _service.createAndAttachDonor(
+                  online = await _service.createAndAttachDonor(
                     organizationId: widget.organizationId,
                     projectId: widget.projectId,
                     code: code.text.trim(),
                     name: name.text.trim(),
                   );
                 } else {
-                  await _service.createAndAttachProgram(
+                  online = await _service.createAndAttachProgram(
                     organizationId: widget.organizationId,
                     projectId: widget.projectId,
                     code: code.text.trim(),
                     name: name.text.trim(),
+                  );
+                }
+                // Sans Internet : on le dit, la liaison partira plus tard.
+                if (!online && mounted) {
+                  ScaffoldMessenger.of(this.context).showSnackBar(
+                    const SnackBar(content: Text(pendingSyncMessage)),
                   );
                 }
                 if (context.mounted) Navigator.pop(context, true);

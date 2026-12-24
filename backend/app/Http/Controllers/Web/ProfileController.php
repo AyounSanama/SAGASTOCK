@@ -10,14 +10,17 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
+use App\Services\AccountCountryService;
+use App\Support\AccountFields;
 use App\Support\PasswordPolicy;
 use Illuminate\View\View;
 
+/** « Mon profil » : langue, nom, mot de passe, appareils. */
 class ProfileController extends Controller
 {
     public function __construct(private AuditService $audit) {}
 
+    /** Change la langue. */
     public function setLocale(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -29,6 +32,7 @@ class ProfileController extends Controller
         return back();
     }
 
+    /** Montre le profil. */
     public function show(Request $request): View
     {
         return view('profile.show', [
@@ -41,23 +45,29 @@ class ProfileController extends Controller
         ]);
     }
 
+    /** Enregistre le profil. */
     public function update(Request $request): RedirectResponse
     {
         $user = $request->user();
+        AccountFields::prepare($request, app(AccountCountryService::class)->forUser($user));
         $data = $request->validate([
-            'first_name' => ['required', 'string', 'max:80'],
-            'last_name' => ['required', 'string', 'max:80'],
-            'username' => ['required', 'alpha_dash', 'max:80', Rule::unique('users')->ignore($user->id)],
-            'email' => ['required', 'email', 'max:190', Rule::unique('users')->ignore($user->id)],
-            'phone' => ['nullable', 'string', 'max:40'],
+            'first_name' => AccountFields::name(),
+            'last_name' => AccountFields::name(),
+            'username' => AccountFields::username($user),
+            'email' => AccountFields::email($user),
+            'phone' => AccountFields::phone($user),
+            'address' => AccountFields::address(),
             'preferred_locale' => ['sometimes', 'required', Rule::in(config('pharmacare_languages.translated_locales', ['fr']))],
         ]);
+        $address = AccountFields::addressChange($data, $user);
         $old = $user->only(['first_name', 'last_name', 'username', 'email', 'phone', 'preferred_locale']);
-        $user->update([...$data, 'username' => strtolower($data['username']), 'name' => trim($data['first_name'].' '.$data['last_name'])]);
+        unset($data['address']);
+        $user->update([...$data, ...$address, 'name' => trim($data['first_name'].' '.$data['last_name'])]);
         $this->audit->record($request, 'profile.updated', $user, $old, $user->only(array_keys($old)));
         return back()->with('status', 'Profil mis à jour.');
     }
 
+    /** Change le mot de passe. */
     public function password(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -70,6 +80,7 @@ class ProfileController extends Controller
         return back()->with('status', 'Mot de passe modifié. Les sessions mobiles ont été révoquées.');
     }
 
+    /** Coupe un téléphone. */
     public function revoke(Request $request, Device $device): RedirectResponse
     {
         abort_unless($device->user_id === $request->user()->id, 404);
@@ -79,6 +90,7 @@ class ProfileController extends Controller
         return back()->with('status', 'Appareil révoqué.');
     }
 
+    /** Ferme une autre session ouverte. */
     public function revokeSession(Request $request, string $session): RedirectResponse
     {
         abort_if($session === $request->session()->getId(), 422, 'La session courante ne peut pas être révoquée ici.');

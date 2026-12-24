@@ -1,5 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../../core/security/form_fields.dart';
+import '../../../core/security/account_fields.dart';
+import '../../../core/widgets/app_date_field.dart';
 
 import '../../../core/theme/app_tokens.dart';
 
@@ -9,7 +12,10 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/stock_service.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_search_field.dart';
 
+/// La page des lots.
 class BatchesPage extends StatefulWidget {
   const BatchesPage({super.key});
 
@@ -17,6 +23,7 @@ class BatchesPage extends StatefulWidget {
   State<BatchesPage> createState() => _BatchesPageState();
 }
 
+/// Ce que « BatchesPage » retient pendant qu'on s'en sert.
 class _BatchesPageState extends State<BatchesPage> {
   final _service = StockService();
   final _search = TextEditingController();
@@ -28,6 +35,7 @@ class _BatchesPageState extends State<BatchesPage> {
   bool _loading = true;
   String? _error;
 
+  /// Dit si la personne peut modifier.
   bool get _canManage => ApplicationAccess.allows(_user, 'batches.manage');
 
   @override
@@ -42,6 +50,7 @@ class _BatchesPageState extends State<BatchesPage> {
     super.dispose();
   }
 
+  /// Prépare l'écran.
   Future<void> _initialize() async {
     try {
       _user = await AuthService().cachedUser();
@@ -51,10 +60,39 @@ class _BatchesPageState extends State<BatchesPage> {
           : '${_organizations.first['id']}';
       await _load();
     } catch (_) {
-      if (mounted) setState(() => _error = 'Impossible de charger les lots.');
+      // La roue s'arrête et le message s'affiche.
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'Impossible de charger les lots.';
+        });
+      }
     }
   }
 
+  /// Montre un petit message en bas de l'écran.
+  void _message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Une phrase simple pour une erreur du serveur ou du réseau.
+  String _errorText(Object error, String fallback) {
+    if (error is! DioException) return fallback;
+    final response = error.response;
+    if (response == null) return 'Pas d’Internet. Réessayez plus tard.';
+    if (response.statusCode == 403) {
+      return 'Votre rôle ne permet pas cette action.';
+    }
+    final data = response.data;
+    if (data is Map && data['message'] is String) {
+      final message = data['message'] as String;
+      if (message.isNotEmpty) return message;
+    }
+    return fallback;
+  }
+
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     if (_organizationId == null) {
       if (mounted) setState(() => _loading = false);
@@ -74,14 +112,31 @@ class _BatchesPageState extends State<BatchesPage> {
       _error = error.response?.statusCode == 403
           ? 'Vous n’avez pas la permission de consulter les lots.'
           : 'Chargement des lots impossible.';
+    } catch (_) {
+      _error = 'Chargement des lots impossible.';
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  /// Ouvre le formulaire.
   Future<void> _openForm([Map<String, dynamic>? batch]) async {
-    final options = await _service.batchOptions(_organizationId!);
+    final organizationId = _organizationId;
+    if (organizationId == null) {
+      _message('Choisissez d’abord une organisation.');
+      return;
+    }
+    final Map<String, List<Map<String, dynamic>>> options;
+    try {
+      options = await _service.batchOptions(organizationId);
+    } catch (error) {
+      _message(
+        _errorText(error, 'Impossible de préparer le formulaire du lot.'),
+      );
+      return;
+    }
     if (!mounted) return;
+    // vrai : reçu par le serveur ; faux : gardé, en attente du réseau.
     final saved = await showAppFormSheet<bool>(
       context: context,
       title: batch == null ? 'Ajouter un lot' : 'Modifier le lot',
@@ -89,8 +144,8 @@ class _BatchesPageState extends State<BatchesPage> {
           'Renseignez les informations de traçabilité et la date d’expiration.',
       builder: (context) => _BatchForm(
         batch: batch,
-        products: options['products']!,
-        suppliers: options['suppliers']!,
+        products: options['products'] ?? const [],
+        suppliers: options['suppliers'] ?? const [],
         onSubmit:
             ({
               required productId,
@@ -103,7 +158,7 @@ class _BatchesPageState extends State<BatchesPage> {
               origin,
               required status,
             }) => _service.saveBatch(
-              _organizationId!,
+              organizationId,
               id: batch?['id']?.toString(),
               productId: productId,
               supplierId: supplierId,
@@ -114,16 +169,24 @@ class _BatchesPageState extends State<BatchesPage> {
               currency: currency,
               origin: origin,
               status: status,
+              current: batch,
+              product: (options['products'] ?? const [])
+                  .where((item) => '${item['id']}' == productId)
+                  .firstOrNull,
             ),
       ),
     );
-    if (saved == true) {
+    if (saved != null) {
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              batch == null ? 'Lot ajouté avec succès.' : 'Lot mis à jour.',
+              !saved
+                  ? 'Lot enregistré, en attente de synchronisation.'
+                  : batch == null
+                  ? 'Lot ajouté avec succès.'
+                  : 'Lot mis à jour.',
             ),
           ),
         );
@@ -131,6 +194,7 @@ class _BatchesPageState extends State<BatchesPage> {
     }
   }
 
+  /// Archive ou ressort, après confirmation.
   Future<void> _archiveOrRestore(Map<String, dynamic> batch) async {
     final archived = _status == 'archived';
     final confirmed = await showAppDialogAsFormSheet<bool>(
@@ -153,10 +217,27 @@ class _BatchesPageState extends State<BatchesPage> {
         ],
       ),
     );
-    if (confirmed != true) return;
-    archived
-        ? await _service.restoreBatch(_organizationId!, '${batch['id']}')
-        : await _service.archiveBatch(_organizationId!, '${batch['id']}');
+    final organizationId = _organizationId;
+    if (confirmed != true || organizationId == null) return;
+    try {
+      final online = archived
+          ? await _service.restoreBatch(organizationId, '${batch['id']}')
+          : await _service.archiveBatch(organizationId, '${batch['id']}');
+      _message(
+        !online
+            ? 'Action enregistrée, en attente de synchronisation.'
+            : archived
+            ? 'Lot restauré.'
+            : 'Lot archivé.',
+      );
+    } catch (error) {
+      _message(
+        _errorText(
+          error,
+          archived ? 'Restauration impossible.' : 'Archivage impossible.',
+        ),
+      );
+    }
     await _load();
   }
 
@@ -172,40 +253,42 @@ class _BatchesPageState extends State<BatchesPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 100),
         children: [
-          DropdownButtonFormField<String>(
-            initialValue: _organizationId,
-            decoration: const InputDecoration(
-              labelText: 'Organisation',
-              prefixIcon: Icon(Icons.business_outlined),
-            ),
-            items: _organizations
-                .map(
-                  (item) => DropdownMenuItem(
-                    value: '${item['id']}',
-                    child: Text('${item['name']}'),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              setState(() => _organizationId = value);
-              _load();
-            },
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _search,
-            decoration: InputDecoration(
-              labelText: 'Rechercher un lot ou un produit',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                onPressed: _load,
-                icon: const Icon(Icons.arrow_forward),
+          // Une seule organisation : on ne la répète pas (règle du porteur).
+          if (_organizations.length > 1)
+            AppSelectField<String>(
+              initialValue: _organizationId,
+              decoration: const InputDecoration(
+                labelText: 'Organisation',
+                prefixIcon: Icon(Icons.business_outlined),
               ),
+              items: _organizations
+                  .map(
+                    (item) => DropdownMenuItem(
+                      value: '${item['id']}',
+                      child: Text('${item['name']}'),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                setState(() => _organizationId = value);
+                _load();
+              },
             ),
+          const SizedBox(height: 14),
+          AppSearchField(
+            controller: _search,
+            hint: 'Rechercher un lot ou un produit',
+            options: () => _batches.expand(
+              (batch) => [
+                '${batch['product']?['name']}',
+                '${batch['batch_number']}',
+              ],
+            ),
+            source: 'stock',
             onSubmitted: (_) => _load(),
           ),
           const SizedBox(height: 14),
-          DropdownButtonFormField<String>(
+          AppSelectField<String>(
             initialValue: _status,
             decoration: const InputDecoration(labelText: 'Statut'),
             items: const [
@@ -246,6 +329,7 @@ class _BatchesPageState extends State<BatchesPage> {
     ),
   );
 
+  /// La carte d'un lot.
   Widget _batchCard(Map<String, dynamic> batch) {
     final expiry = DateTime.tryParse('${batch['expires_on']}');
     final days = expiry?.difference(DateTime.now()).inDays;
@@ -282,12 +366,12 @@ class _BatchesPageState extends State<BatchesPage> {
                     ],
                   ),
                 ),
-                Chip(label: Text('${batch['status']}')),
+                Chip(label: Text(batchStatusLabel('${batch['status']}'))),
               ],
             ),
             const SizedBox(height: 10),
             Text(
-              'Expiration : ${batch['expires_on']} • Fournisseur : ${batch['supplier']?['name'] ?? 'Non renseigné'}',
+              'Expiration : ${frenchDateText(batch['expires_on'])} • Fournisseur : ${batch['supplier']?['name'] ?? 'Non renseigné'}',
               style: TextStyle(
                 color: urgent ? Theme.of(context).colorScheme.error : null,
                 fontWeight: urgent ? FontWeight.w700 : null,
@@ -319,8 +403,10 @@ class _BatchesPageState extends State<BatchesPage> {
   }
 }
 
+/// Envoie le lot. Rend vrai si le serveur l'a reçu, faux s'il attend le
+/// réseau (gardé sur le téléphone).
 typedef _BatchSubmit =
-    Future<void> Function({
+    Future<bool> Function({
       required String productId,
       String? supplierId,
       required String batchNumber,
@@ -332,6 +418,7 @@ typedef _BatchSubmit =
       required String status,
     });
 
+/// Le formulaire d'un lot.
 class _BatchForm extends StatefulWidget {
   const _BatchForm({
     required this.batch,
@@ -347,6 +434,7 @@ class _BatchForm extends StatefulWidget {
   State<_BatchForm> createState() => _BatchFormState();
 }
 
+/// Ce que « _BatchForm » retient pendant qu'on s'en sert.
 class _BatchFormState extends State<_BatchForm> {
   final _key = GlobalKey<FormState>();
   late final TextEditingController _number;
@@ -361,6 +449,28 @@ class _BatchFormState extends State<_BatchForm> {
   bool _saving = false;
   String? _error;
 
+  /// Les produits proposés, avec celui du lot s'il n'est plus actif.
+  late final List<Map<String, dynamic>> _products;
+
+  /// Les fournisseurs proposés, avec celui du lot s'il n'est plus actif.
+  late final List<Map<String, dynamic>> _suppliers;
+
+  /// Ajoute à la liste l'élément déjà choisi s'il y manque,
+  /// sinon la liste déroulante plante (écran rouge).
+  static List<Map<String, dynamic>> _withCurrent(
+    List<Map<String, dynamic>> items,
+    String? id,
+    Object? current,
+    String fallbackName,
+  ) {
+    if (id == null || items.any((item) => '${item['id']}' == id)) return items;
+    final name = current is Map ? current['name'] : null;
+    return [
+      ...items,
+      {'id': id, 'name': '${name ?? fallbackName} (inactif)'},
+    ];
+  }
+
   @override
   void initState() {
     super.initState();
@@ -374,6 +484,18 @@ class _BatchFormState extends State<_BatchForm> {
     _manufacturedOn = DateTime.tryParse('${batch?['manufactured_on'] ?? ''}');
     _expiresOn = DateTime.tryParse('${batch?['expires_on'] ?? ''}');
     _status = batch?['status']?.toString() ?? 'available';
+    _products = _withCurrent(
+      widget.products,
+      _productId,
+      batch?['product'],
+      'Produit',
+    );
+    _suppliers = _withCurrent(
+      widget.suppliers,
+      _supplierId,
+      batch?['supplier'],
+      'Fournisseur',
+    );
   }
 
   @override
@@ -385,6 +507,7 @@ class _BatchFormState extends State<_BatchForm> {
     super.dispose();
   }
 
+  /// Ouvre le calendrier.
   Future<void> _pickDate(bool expiry) async {
     final value = await showDatePicker(
       context: context,
@@ -399,6 +522,7 @@ class _BatchFormState extends State<_BatchForm> {
     }
   }
 
+  /// Vérifie, puis enregistre.
   Future<void> _save() async {
     if (!(_key.currentState?.validate() ?? false)) return;
     if (_expiresOn == null) {
@@ -410,28 +534,39 @@ class _BatchFormState extends State<_BatchForm> {
       _error = null;
     });
     try {
-      await widget.onSubmit(
+      final online = await widget.onSubmit(
         productId: _productId!,
         supplierId: _supplierId,
-        batchNumber: _number.text.trim(),
+        batchNumber: AccountFields.tidy(_number.text),
         manufacturedOn: _manufacturedOn,
         expiresOn: _expiresOn!,
-        unitCost: double.tryParse(_cost.text.replaceAll(',', '.')),
+        unitCost: FormFields.parse(_cost.text),
         currency: _currency.text,
         origin: _origin.text,
         status: _status,
       );
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, online);
     } on DioException catch (error) {
+      if (!mounted) return;
       setState(() {
         _saving = false;
         _error = error.response?.statusCode == 422
             ? 'Vérifiez l’unicité du lot et la cohérence des dates.'
+            : error.response == null
+            ? 'Pas d’Internet. Le lot n’a pas été enregistré.'
             : 'Enregistrement impossible.';
       });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Enregistrement impossible.';
+        });
+      }
     }
   }
 
+  /// Écrit une date.
   String _date(DateTime? value) => value == null
       ? 'Sélectionner une date'
       : value.toIso8601String().split('T').first;
@@ -443,10 +578,10 @@ class _BatchFormState extends State<_BatchForm> {
       key: _key,
       child: Column(
         children: [
-          DropdownButtonFormField<String>(
+          AppSelectField<String>(
             initialValue: _productId,
             decoration: const InputDecoration(labelText: 'Produit médical *'),
-            items: widget.products
+            items: _products
                 .map(
                   (item) => DropdownMenuItem(
                     value: '${item['id']}',
@@ -462,12 +597,10 @@ class _BatchFormState extends State<_BatchForm> {
           TextFormField(
             controller: _number,
             decoration: const InputDecoration(labelText: 'Numéro de lot *'),
-            validator: (value) => value == null || value.trim().isEmpty
-                ? 'Champ obligatoire.'
-                : null,
+            validator: FormFields.label,
           ),
           const SizedBox(height: 14),
-          DropdownButtonFormField<String>(
+          AppSelectField<String>(
             initialValue: _supplierId,
             decoration: const InputDecoration(labelText: 'Fournisseur'),
             items: [
@@ -475,7 +608,7 @@ class _BatchFormState extends State<_BatchForm> {
                 value: null,
                 child: Text('Non renseigné'),
               ),
-              ...widget.suppliers.map(
+              ..._suppliers.map(
                 (item) => DropdownMenuItem(
                   value: '${item['id']}',
                   child: Text('${item['name']}'),
@@ -505,7 +638,7 @@ class _BatchFormState extends State<_BatchForm> {
             ],
           ),
           if (_expiresOn == null)
-            const Align(
+            Align(
               alignment: Alignment.centerLeft,
               child: Text(
                 'La date d’expiration est obligatoire.',
@@ -522,6 +655,8 @@ class _BatchFormState extends State<_BatchForm> {
                     decimal: true,
                   ),
                   decoration: const InputDecoration(labelText: 'Coût unitaire'),
+                  validator: (value) =>
+                      FormFields.number(value, zero: true, optional: true),
                 ),
               ),
               const SizedBox(width: 10),
@@ -541,7 +676,7 @@ class _BatchFormState extends State<_BatchForm> {
             decoration: const InputDecoration(labelText: 'Origine'),
           ),
           const SizedBox(height: 14),
-          DropdownButtonFormField<String>(
+          AppSelectField<String>(
             initialValue: _status,
             decoration: const InputDecoration(labelText: 'Statut'),
             items: const [
@@ -579,6 +714,7 @@ class _BatchFormState extends State<_BatchForm> {
   );
 }
 
+/// Ce qu'on montre quand il n'y a rien.
 class _EmptyState extends StatelessWidget {
   const _EmptyState({required this.icon, required this.message});
   final IconData icon;
@@ -597,3 +733,13 @@ class _EmptyState extends StatelessWidget {
     ),
   );
 }
+
+/// Le nom français de l'état d'un lot (le serveur envoie « available »…).
+String batchStatusLabel(String status) => switch (status) {
+  'available' => 'Disponible',
+  'quarantine' => 'Quarantaine',
+  'expired' => 'Périmé',
+  'destroyed' => 'Détruit',
+  'archived' => 'Archivé',
+  _ => status,
+};

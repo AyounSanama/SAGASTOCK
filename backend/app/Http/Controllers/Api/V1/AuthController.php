@@ -19,8 +19,16 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 
+/** La porte d'entrée : connexion et déconnexion. */
 class AuthController extends Controller
 {
+    public function __construct(
+        private \App\Services\LoginGuardService $guard,
+        private \App\Services\AuditService $audit,
+        private \App\Services\AppSettingsService $settings,
+    ) {}
+
+    /** Vérifie l’identifiant et le mot de passe, puis donne une clé au téléphone. */
     public function login(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -30,12 +38,14 @@ class AuthController extends Controller
             'device_name' => ['required', 'string', 'max:120'],
             'device_id' => ['required', 'uuid'],
             'platform' => ['required', 'in:android,ios'],
+            // Le code de la double authentification, demandé seulement si elle est allumée.
+            'two_factor_code' => ['nullable', 'string', 'max:20'],
         ]);
         $login = $data['login'] ?? $data['email'] ?? null;
         if (! $login) {
             throw ValidationException::withMessages(['login' => ['Adresse e-mail ou identifiant requis.']]);
         }
-        $user = User::where('email', $login)->orWhere('username', strtolower($login))->first();
+        $user = User::where('email', mb_strtolower(trim($login)))->orWhere('username', mb_strtolower(trim($login)))->first();
         if ($user?->locked_until?->isFuture()) {
             throw ValidationException::withMessages(['login' => ['Compte temporairement verrouillé. Réessayez plus tard.']]);
         }
@@ -45,8 +55,11 @@ class AuthController extends Controller
         }
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             if ($user) {
-                $attempts = $user->failed_login_attempts + 1;
-                $user->update(['failed_login_attempts' => $attempts, 'locked_until' => $attempts >= 5 ? now()->addMinutes(15) : null]);
+                $this->guard->recordFailure($user);
+                $this->audit->record($request, 'auth.login_failed', $user);
+            } else {
+                // Personne ne porte ce nom. On ne recopie pas ce qui a été tapé : c'est parfois un mot de passe.
+                $this->audit->record($request, 'auth.unknown_login', null);
             }
             throw ValidationException::withMessages(['login' => ['Identifiants incorrects.']]);
         }
@@ -63,6 +76,16 @@ class AuthController extends Controller
         if ($knownDevice?->revoked_at) {
             throw ValidationException::withMessages(['device_id' => ['Cet appareil a été révoqué. Contactez un administrateur.']]);
         }
+        // Deuxième porte : le mot de passe est bon, il faut aussi le code du téléphone.
+        if ($user->hasTwoFactor()) {
+            if (blank($data['two_factor_code'] ?? null)) {
+                return response()->json(['message' => 'Saisissez le code de votre application d’authentification.', 'code' => 'two_factor_required'], 403);
+            }
+            if (! $this->guard->codeIsValid($user, $data['two_factor_code'])) {
+                $this->audit->record($request, 'auth.two_factor_failed', $user);
+                throw ValidationException::withMessages(['two_factor_code' => ['Code incorrect ou déjà utilisé.']]);
+            }
+        }
         // Un appareil ne doit jamais conserver simultanément les jetons de
         // deux identités. Le nom du jeton est l'empreinte stable du terminal.
         PersonalAccessToken::where('name', $data['device_id'])->delete();
@@ -73,7 +96,8 @@ class AuthController extends Controller
             ['fingerprint' => $data['device_id']],
             ['id' => $data['device_id'], 'user_id' => $user->id, 'name' => $data['device_name'], 'platform' => $data['platform'], 'last_seen_at' => now(), 'revoked_at' => null],
         );
-        $user->update(['last_login_at' => now(), 'failed_login_attempts' => 0, 'locked_until' => null]);
+        $this->guard->recordSuccess($user);
+        $this->audit->record($request, 'auth.login', $user);
         $payload = $this->userPayload($user);
 
         return response()->json([
@@ -89,11 +113,13 @@ class AuthController extends Controller
         ]);
     }
 
+    /** Rend les informations de la personne connectée. */
     public function me(Request $request): JsonResponse
     {
         return response()->json(['user' => $this->userPayload($request->user())]);
     }
 
+    /** Change la langue de la personne. */
     public function updateLocale(Request $request): JsonResponse
     {
         $supported = config('pharmacare_languages.translated_locales', ['fr']);
@@ -105,23 +131,21 @@ class AuthController extends Controller
         return response()->json(['user' => $this->userPayload($request->user()->refresh())]);
     }
 
+    /** Déconnecte ce téléphone : sa clé ne marche plus. */
     public function logout(Request $request): JsonResponse
     {
+        $this->audit->record($request, 'auth.logout', $request->user());
         $request->user()->currentAccessToken()?->delete();
 
         return response()->json(['message' => 'Déconnexion réussie.']);
     }
 
+    /** Prépare la fiche envoyée au téléphone : rôle, droits et menu. */
     private function userPayload(User $user): array
     {
         $governance = app(GovernanceService::class);
         $navigation = app(ApplicationNavigationService::class);
         $scopes = app(UserScopeService::class);
-        $organization = $user->organization()
-            ->with(['countries' => fn ($query) => $query
-                ->where('countries.is_active', true)
-                ->orderBy('countries.name')])
-            ->first();
         $site = Site::with(['healthFacility.projects', 'healthFacility.mission.country'])
             ->whereIn('id', $scopes->directSiteIds($user))
             ->first();
@@ -142,6 +166,12 @@ class AuthController extends Controller
         ])->first();
         $mission ??= $project?->mission()->with('country')->withCount('projects')->first()
             ?? $facility?->mission()->with('country')->withCount('projects')->first();
+        // Sans organisation sur le compte, on prend celle de sa coordination.
+        $organization = ($user->organization_id ? $user->organization() : $mission?->organization())
+            ?->with(['countries' => fn ($query) => $query
+                ->where('countries.is_active', true)
+                ->orderBy('countries.name')])
+            ->first();
 
         return [
             'id' => $user->uuid, 'name' => $user->name,
@@ -150,6 +180,7 @@ class AuthController extends Controller
             'username' => $user->username,
             'email' => $user->email,
             'phone' => $user->phone,
+            'address' => $user->address,
             'preferred_locale' => $user->preferred_locale ?: 'fr',
             'organization_id' => $organization?->id,
             'organization' => $organization ? [
@@ -199,6 +230,10 @@ class AuthController extends Controller
             'access_scope' => $navigation->scope($user),
             'navigation' => $navigation->mobileItems($user),
             'must_change_password' => $user->must_change_password,
+            // L'apparence à montrer, et l'état de la double authentification.
+            'theme_preference' => $this->settings->themeFor($user),
+            'two_factor_enabled' => $user->hasTwoFactor(),
+            'two_factor_setup_required' => ! $user->hasTwoFactor() && $this->settings->twoFactorRequired(),
             'read_only' => (bool) $user->read_only,
         ];
     }

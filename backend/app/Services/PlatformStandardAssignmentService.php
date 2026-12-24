@@ -11,10 +11,12 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
+/** Donne des réglages à une organisation, après un aperçu. */
 class PlatformStandardAssignmentService
 {
     public const MANUAL_CATEGORIES = ['general', 'access', 'security', 'synchronization', 'platform'];
 
+    /** Montre ce que les réglages écrits à la main vont changer. */
     public function previewManual(Organization $organization, string $category, array $settings): array
     {
         $this->ensureManualCategory($category);
@@ -37,6 +39,7 @@ class PlatformStandardAssignmentService
         ];
     }
 
+    /** Applique les réglages écrits à la main. */
     public function publishManual(Organization $organization, string $category, array $settings, User $actor, bool $force = false, string $action = 'applied'): OrganizationEffectiveConfiguration
     {
         $preview = $this->previewManual($organization, $category, $settings);
@@ -92,10 +95,12 @@ class PlatformStandardAssignmentService
         });
     }
 
+    /** Écrit le numéro de version : « v1.0 », « v1.1 »… */
     public function configurationVersionLabel(?int $number): string
     {
         return $number ? 'v1.'.($number - 1) : 'Aucune';
     }
+    /** Montre ce que le modèle va changer. */
     public function preview(Organization $organization, PlatformStandardVersion $version): array
     {
         $standard = $version->standard;
@@ -119,6 +124,7 @@ class PlatformStandardAssignmentService
         ];
     }
 
+    /** Donne le modèle à l’organisation. */
     public function publish(Organization $organization, PlatformStandardVersion $version, User $actor): OrganizationEffectiveConfiguration
     {
         $standard = $version->standard;
@@ -153,6 +159,7 @@ class PlatformStandardAssignmentService
         });
     }
 
+    /** Refuse un modèle éteint ou pas encore publié. */
     private function ensurePublishable(PlatformStandard $standard, PlatformStandardVersion $version): void
     {
         if ($version->platform_standard_id !== $standard->id || $version->status !== 'published' || ! $standard->is_active) {
@@ -160,6 +167,7 @@ class PlatformStandardAssignmentService
         }
     }
 
+    /** La liste des différences entre avant et après. */
     private function changes(array $before, array $after): array
     {
         $keys = array_unique([...array_keys($before), ...array_keys($after)]);
@@ -175,6 +183,7 @@ class PlatformStandardAssignmentService
         })->filter(fn (array $change) => $change['old'] !== $change['new'])->values()->all();
     }
 
+    /** Range les réglages toujours de la même façon. */
     private function normalizedDefinition(array $snapshot): array
     {
         $definition = is_array($snapshot['definition'] ?? null)
@@ -188,6 +197,7 @@ class PlatformStandardAssignmentService
         return $definition;
     }
 
+    /** Change « activé » en vrai oui, et « 12 » en vrai nombre. */
     private function typedValue(mixed $value): mixed
     {
         if (! is_string($value)) return $value;
@@ -198,11 +208,13 @@ class PlatformStandardAssignmentService
         };
     }
 
+    /** Sort les réglages d’une configuration. */
     private function definitionFromConfiguration(array $configuration): array
     {
         return is_array($configuration['definition'] ?? null) ? $configuration['definition'] : [];
     }
 
+    /** Retire tout ce qui ressemble à un secret ou à un patient. */
     private function sanitizeSettings(array $settings): array
     {
         $sensitive = ['password', 'token', 'secret', 'refresh_token', 'access_token', 'patient', 'prescription'];
@@ -215,6 +227,7 @@ class PlatformStandardAssignmentService
         return $settings;
     }
 
+    /** Refuse une famille de réglages inconnue. */
     private function ensureManualCategory(string $category): void
     {
         if (! in_array($category, self::MANUAL_CATEGORIES, true)) {
@@ -222,6 +235,7 @@ class PlatformStandardAssignmentService
         }
     }
 
+    /** Le nom français d’une famille de réglages. */
     private function categoryLabel(string $category): string
     {
         return match ($category) {
@@ -230,6 +244,7 @@ class PlatformStandardAssignmentService
         };
     }
 
+    /** La famille de modèle qui correspond. */
     private function platformCategory(string $category): string
     {
         return match ($category) {
@@ -237,6 +252,7 @@ class PlatformStandardAssignmentService
         };
     }
 
+    /** Le nom français d’un réglage. */
     private function label(string $key): string
     {
         return match ($key) {

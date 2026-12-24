@@ -1,3 +1,4 @@
+{{-- La page « vous n'avez pas le droit ». --}}
 <!doctype html>
 <html lang="fr">
 
@@ -20,7 +21,7 @@
 
         .card {
             max-width: 520px;
-            background: #fff;
+            background: var(--pc-color-surface);
             border: 1px solid var(--pc-color-border);
             border-radius: 20px;
             padding: 32px;

@@ -3,10 +3,6 @@
 namespace Tests\Feature\Web;
 
 use App\Models\Country;
-use App\Models\Mission;
-use App\Models\Organization;
-use App\Models\Permission;
-use App\Models\Role;
 use App\Models\SetupProgress;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -23,7 +19,7 @@ class MissionConfigurationTest extends TestCase
         $this->actingAs($owner)->get(route('configuration.mission'))->assertForbidden();
         $organization = $this->createOfficialOrganization();
         $this->assertSame(1, $organization->missions()->count());
-        // Provisioning is automatic; validating an organization never reopens the legacy wizard.
+        // Tout se prépare tout seul : valider une organisation ne rouvre jamais l'ancien parcours.
         $this->get(route('configuration.mission'))->assertForbidden();
     }
 
@@ -36,6 +32,8 @@ class MissionConfigurationTest extends TestCase
         $this->assertTrue($mission->is_active);
         $admin = User::where('email', 'coordination@stabilisation.example')->firstOrFail();
         // S-04 : compte créé avec un mot de passe temporaire, bloqué jusqu'à son remplacement.
+        // Une autre personne arrive : on ferme d'abord la session d'avant, comme dans la vraie vie.
+        $this->flushSession();
         $this->actingAs($admin)->get('/projects')->assertRedirect(route('profile.show'));
         $admin->update(['must_change_password' => false]);
         $this->assertDatabaseHas('role_user', ['user_id' => $admin->id, 'scope_type' => 'mission', 'scope_id' => $mission->id]);
@@ -45,7 +43,7 @@ class MissionConfigurationTest extends TestCase
     public function test_invalid_organization_country_rolls_back_coordination_provisioning(): void
     {
         $this->actingAs($this->sago());
-        // Countries are now selected on the organization form; no manual mission dates are submitted.
+        // Les pays se choisissent sur la fiche de l'organisation, sans dates de mission à saisir.
         $this->post(route('configuration.organization.save'), $this->organizationPayload([
             'name' => '', 'code' => '', 'country_ids' => ['11111111-2222-4333-8444-555555555555'],
         ]))->assertSessionHasErrors(['name', 'code', 'country_ids.0']);
@@ -88,6 +86,8 @@ class MissionConfigurationTest extends TestCase
         $this->assertDatabaseHas('missions', ['id' => $mission->id, 'deleted_at' => null, 'is_active' => true]);
         $admin = User::where('email', 'coordination@stabilisation.example')->firstOrFail();
         // S-04 : compte créé avec un mot de passe temporaire, bloqué jusqu'à son remplacement.
+        // Une autre personne arrive : on ferme d'abord la session d'avant, comme dans la vraie vie.
+        $this->flushSession();
         $this->actingAs($admin)->get('/projects')->assertRedirect(route('profile.show'));
         $admin->update(['must_change_password' => false]);
         $this->actingAs($admin)->delete(route('organizations.missions.destroy', [$organization, $mission]))->assertForbidden();

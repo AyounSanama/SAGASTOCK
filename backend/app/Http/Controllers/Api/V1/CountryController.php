@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Country;
 use Illuminate\Http\JsonResponse;
 
+/** La liste des pays. */
 class CountryController extends Controller
 {
+    /** Montre les pays. */
     public function index(): JsonResponse
     {
         return response()->json([

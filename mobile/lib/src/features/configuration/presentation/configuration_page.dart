@@ -8,6 +8,7 @@ import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/widgets/app_page_header.dart';
 import '../data/configuration_service.dart';
 
+/// La page des parcours de configuration.
 class ConfigurationPage extends StatefulWidget {
   const ConfigurationPage({super.key});
 
@@ -15,6 +16,7 @@ class ConfigurationPage extends StatefulWidget {
   State<ConfigurationPage> createState() => _ConfigurationPageState();
 }
 
+/// Ce que « ConfigurationPage » retient pendant qu'on s'en sert.
 class _ConfigurationPageState extends State<ConfigurationPage> {
   final _service = ConfigurationService();
   Map<String, dynamic>? _data;
@@ -28,6 +30,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     _load();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -48,20 +51,27 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
     }
   }
 
+  /// Commence.
   Future<void> _start(String type) async {
     setState(() => _starting = type);
     try {
-      await _service.start(type);
+      final online = await _service.start(type);
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Nouveau parcours créé avec succès.')),
+          SnackBar(
+            content: Text(
+              online
+                  ? 'Nouveau parcours créé avec succès.'
+                  : 'Parcours enregistré, en attente de synchronisation.',
+            ),
+          ),
         );
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text('Le parcours n’a pas pu être créé.'),
             backgroundColor: AppTheme.danger,
           ),
@@ -84,7 +94,8 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           children: [
             const AppPageHeader(
               title: 'Configuration PharmaCare',
-              description: 'Configurez votre organisation et démarrez un parcours indépendant pour chaque nouvel élément.',
+              description:
+                  'Configurez votre organisation et démarrez un parcours indépendant pour chaque nouvel élément.',
             ),
             const SizedBox(height: 20),
             if (_loading)
@@ -142,6 +153,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   }
 }
 
+/// Le parcours en cours.
 class _ActiveWorkflow extends StatelessWidget {
   const _ActiveWorkflow({required this.data});
   final dynamic data;
@@ -159,7 +171,7 @@ class _ActiveWorkflow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
               Icon(Icons.tune_rounded, color: AppTheme.orange),
               SizedBox(width: 10),
@@ -183,7 +195,7 @@ class _ActiveWorkflow extends StatelessWidget {
           const SizedBox(height: 7),
           Text(
             '${percent.round()} % · étape ${workflow['current_step'] ?? 1} sur 12',
-            style: const TextStyle(color: AppTheme.gray),
+            style: TextStyle(color: AppTheme.gray),
           ),
         ],
       ),
@@ -191,6 +203,7 @@ class _ActiveWorkflow extends StatelessWidget {
   }
 }
 
+/// La carte d'un parcours à commencer.
 class _FlowCard extends StatelessWidget {
   const _FlowCard({
     required this.flow,
@@ -213,7 +226,7 @@ class _FlowCard extends StatelessWidget {
               color: AppTheme.orange.withValues(alpha: .10),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Icon(Icons.add_task_rounded, color: AppTheme.orange),
+            child: Icon(Icons.add_task_rounded, color: AppTheme.orange),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -226,7 +239,7 @@ class _FlowCard extends StatelessWidget {
                 ),
                 Text(
                   'Démarre à l’étape ${flow['start_step']}',
-                  style: const TextStyle(color: AppTheme.gray, fontSize: 12),
+                  style: TextStyle(color: AppTheme.gray, fontSize: 12),
                 ),
               ],
             ),
@@ -243,6 +256,7 @@ class _FlowCard extends StatelessWidget {
   }
 }
 
+/// La carte d'un parcours déjà commencé.
 class _WorkflowCard extends StatelessWidget {
   const _WorkflowCard({required this.workflow});
   final Map<String, dynamic> workflow;
@@ -262,13 +276,18 @@ class _WorkflowCard extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
-              AppBadge(label: complete ? 'Terminé' : 'En cours', variant: complete ? AppBadgeVariant.success : AppBadgeVariant.info),
+              AppBadge(
+                label: complete ? 'Terminé' : 'En cours',
+                variant: complete
+                    ? AppBadgeVariant.success
+                    : AppBadgeVariant.info,
+              ),
             ],
           ),
           const SizedBox(height: 7),
           Text(
             '${workflow['progress_percent'] ?? 0} % · étape ${workflow['current_step'] ?? 1}',
-            style: const TextStyle(color: AppTheme.gray),
+            style: TextStyle(color: AppTheme.gray),
           ),
         ],
       ),
@@ -276,6 +295,7 @@ class _WorkflowCard extends StatelessWidget {
   }
 }
 
+/// La carte montrée quand quelque chose ne marche pas.
 class _ErrorCard extends StatelessWidget {
   const _ErrorCard({required this.message, required this.onRetry});
   final String message;
@@ -285,7 +305,7 @@ class _ErrorCard extends StatelessWidget {
   Widget build(BuildContext context) => _Panel(
     child: Column(
       children: [
-        const Icon(Icons.cloud_off_rounded, color: AppTheme.danger, size: 34),
+        Icon(Icons.cloud_off_rounded, color: AppTheme.danger, size: 34),
         const SizedBox(height: 10),
         Text(message, textAlign: TextAlign.center),
         const SizedBox(height: 12),
@@ -299,6 +319,7 @@ class _ErrorCard extends StatelessWidget {
   );
 }
 
+/// Un cadre avec un titre.
 class _Panel extends StatelessWidget {
   const _Panel({required this.child});
   final Widget child;

@@ -1,8 +1,9 @@
+{{-- Le référentiel médical : niveaux, populations, pathologies. --}}
 @extends('layouts.portal')
 @section('title', 'Référentiel médical · PharmaCare')
 @section('page-title', 'Configuration des projets')
 @section('content')
-<x-app-page-header title="Référentiel médical" description="Niveaux de soins hiérarchiques utilisés pour générer les listes standards : Niveau → Catégorie → Programme." />
+<x-app-page-header title="Référentiel médical" description="Niveaux de soins, populations et pathologies utilisés pour proposer les Listes Standard." />
 @include('projects.partials.configuration-tabs', ['activeTab' => 'medical'])
 @if(session('status'))<div class="med-alert success">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="med-alert error"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
@@ -10,7 +11,7 @@
 <div class="med-layout">
  <x-app-card>
   <h3 class="med-title">Niveaux de soins</h3>
-  <p class="med-muted">Les éléments marqués « Référentiel global » sont fournis par la plateforme ; vous pouvez y rattacher vos propres catégories et programmes.</p>
+  <p class="med-muted">Les éléments marqués « Référentiel global » sont fournis par la plateforme ; vous pouvez y ajouter les services de votre organisation.</p>
   @if(empty($tree) || count($tree) === 0)
    <x-app-empty-state icon="account_tree" title="Aucun niveau de soins" description="Ajoutez un premier niveau de service." />
   @else
@@ -20,16 +21,9 @@
 
  @if($canManage)
  <x-app-card>
-  <h3 class="med-title" id="ajouter-un-service">Ajouter un service (niveau, catégorie ou programme)</h3>
-  <p class="mc-muted">Le service ajouté est propre à votre organisation ; le référentiel commun reste inchangé.</p>
+  <h3 class="med-title" id="ajouter-un-service">Ajouter un service</h3>
+  <p class="med-muted">Le service ajouté est propre à votre organisation ; le référentiel commun reste inchangé.</p>
   <form method="post" action="{{ route('projects.medical-references.care-levels.store') }}" class="med-form">@csrf
-   <label>Rattacher à
-    <select name="parent_id">
-     <option value="">— Nouveau niveau de soins (racine) —</option>
-     @foreach($parents as $parent)<option value="{{ $parent->id }}" @selected(old('parent_id') === $parent->id)>{{ str_repeat('— ', $parent->depth - 1) }}{{ $parent->name }} ({{ $levels[$parent->depth] ?? '' }})</option>@endforeach
-    </select>
-    <small>Racine = niveau de service ; sous un niveau = catégorie ; sous une catégorie = programme.</small>
-   </label>
    <label>Code *<input name="code" value="{{ old('code') }}" required maxlength="60"></label>
    <label>Nom *<input name="name" value="{{ old('name') }}" required maxlength="180"></label>
    <label>Description<input name="description" value="{{ old('description') }}" maxlength="2000"></label>
@@ -64,12 +58,12 @@
 .med-title{margin:0 0 6px;font-size:15px}.med-muted{margin:0 0 12px;color:var(--pc-color-text-muted);font-size:12px}
 .med-tree,.med-tree ul{list-style:none;margin:0;padding:0}.med-tree ul{margin-left:18px;border-left:1px dashed var(--pc-color-border);padding-left:12px}
 .med-node{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:7px 8px;border-radius:9px;font-size:13px}.med-node:hover{background:var(--pc-color-background)}
-.med-node strong{font-weight:700}.med-node small{color:var(--pc-color-text-muted);font-size:11px;margin-left:6px}.med-node .tags{display:flex;gap:6px;align-items:center}.med-node form{margin:0}
+.med-node strong{font-weight:700}.med-node small{color:var(--pc-color-text-muted);font-size:12px;margin-left:6px}.med-node .tags{display:flex;gap:6px;align-items:center}.med-node form{margin:0}
 .med-node .inactive{opacity:.55}
 .med-form{display:grid;gap:10px}.med-form label{display:grid;gap:5px;font-size:12px;font-weight:700}.med-form small{font-weight:400;color:var(--pc-color-text-muted)}
-.med-form input,.med-form select{min-height:38px;border:1px solid var(--pc-color-border);border-radius:10px;padding:7px 10px;font:inherit;font-size:13px;background:#fff}
+.med-form input,.med-form select{min-height:38px;border:1px solid var(--pc-color-border);border-radius:10px;padding:7px 10px;font:inherit;font-size:13px;background:var(--pc-color-surface)}
 .med-flat{margin-top:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.med-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.med-chip{padding:4px 10px;border:1px solid var(--pc-color-border);border-radius:999px;font-size:12px;background:#fff}.med-chip small{color:var(--pc-color-text-muted);font-size:10px}.med-chip.inactive{opacity:.5}
+.med-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.med-chip{padding:4px 10px;border:1px solid var(--pc-color-border);border-radius:999px;font-size:12px;background:var(--pc-color-surface)}.med-chip small{color:var(--pc-color-text-muted);font-size:12px}.med-chip.inactive{opacity:.5}
 .med-inline{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:8px}.med-inline input{min-height:36px;border:1px solid var(--pc-color-border);border-radius:10px;padding:6px 10px;font:inherit;font-size:13px}
 @media(max-width:900px){.med-layout,.med-flat{grid-template-columns:1fr}.med-inline{grid-template-columns:1fr}}
 </style>@endpush

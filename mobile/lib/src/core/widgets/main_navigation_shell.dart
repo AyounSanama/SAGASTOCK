@@ -3,11 +3,13 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/data/auth_service.dart';
 import '../access/application_access.dart';
+import '../localization/app_texts.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import 'app_navigation_drawer.dart';
+import 'pending_changes_bar.dart';
 
-/// Primary destinations are selected from the already authorized manifest.
+/// Les entrées du bas sont choisies parmi les pages déjà autorisées.
 List<ApplicationNavigationItem> mobilePrimaryNavigation(
   String role,
   List<ApplicationNavigationItem> items,
@@ -21,10 +23,12 @@ List<ApplicationNavigationItem> mobilePrimaryNavigation(
       'standard-lists',
       'profile',
     ],
-    // AM-161 — maquette 05 : Accueil, FOSA, Liste, Profil.
+    // AM-161 — maquette 05 : Accueil, FOSA, Liste, Profil ; plus
+    // Inventaires (validation par l'Admin Projet, porteur, 22/12/2026).
     'project_admin' => const [
       'dashboard',
       'facilities',
+      'inventories',
       'standard-lists',
       'profile',
     ],
@@ -48,6 +52,7 @@ class MainLayout extends StatefulWidget {
   State<MainLayout> createState() => _MainLayoutState();
 }
 
+/// Ce que « MainLayout » retient pendant qu'on s'en sert.
 class _MainLayoutState extends State<MainLayout> {
   bool _collapsed = false;
 
@@ -91,20 +96,31 @@ class _MainLayoutState extends State<MainLayout> {
               Expanded(child: widget.child),
             ],
           ),
-          bottomNavigationBar: wide || compactItems.isEmpty
-              ? null
-              : operational
-              ? _OperationalNavigation(items: items, location: widget.location)
-              : _BottomNavigation(
-                  items: compactItems,
-                  location: widget.location,
-                ),
+          // Le bandeau des changements en attente (H-6), juste au-dessus du
+          // menu du bas ; seul en bas de l'écran sur tablette.
+          bottomNavigationBar: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const PendingChangesBar(),
+              if (!wide && compactItems.isNotEmpty)
+                operational
+                    ? _OperationalNavigation(
+                        items: items,
+                        location: widget.location,
+                      )
+                    : _BottomNavigation(
+                        items: compactItems,
+                        location: widget.location,
+                      ),
+            ],
+          ),
         );
       },
     );
   }
 }
 
+/// Le menu de côté, sur tablette et grand écran.
 class _OperationalNavigation extends StatelessWidget {
   const _OperationalNavigation({required this.items, required this.location});
   final List<ApplicationNavigationItem> items;
@@ -155,7 +171,7 @@ class _OperationalNavigation extends StatelessWidget {
                           for (final item in actions)
                             ListTile(
                               leading: Icon(item.icon),
-                              title: Text(item.label),
+                              title: Text(tr(item.label)),
                               onTap: () {
                                 Navigator.pop(sheetContext);
                                 context.go(item.path);
@@ -177,12 +193,16 @@ class _OperationalNavigation extends StatelessWidget {
                 child: Builder(
                   builder: (context) => InkWell(
                     onTap: () => Scaffold.of(context).openDrawer(),
-                    child: const Column(
+                    // Même gris que les autres onglets du bas.
+                    child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.menu),
-                        SizedBox(height: 4),
-                        Text('Menu', style: TextStyle(fontSize: 11)),
+                        Icon(Icons.menu, color: AppTheme.gray),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Menu',
+                          style: TextStyle(fontSize: 12, color: AppTheme.gray),
+                        ),
                       ],
                     ),
                   ),
@@ -196,6 +216,7 @@ class _OperationalNavigation extends StatelessWidget {
   }
 }
 
+/// Le menu du bas, sur téléphone.
 class _BottomNavigation extends StatelessWidget {
   const _BottomNavigation({required this.items, required this.location});
 
@@ -213,7 +234,7 @@ class _BottomNavigation extends StatelessWidget {
           vertical: AppSpacing.sm,
         ),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(color: AppTheme.border),
           boxShadow: const [
@@ -242,6 +263,7 @@ class _BottomNavigation extends StatelessWidget {
   }
 }
 
+/// Une ligne ou une image du menu.
 class _NavigationItem extends StatelessWidget {
   const _NavigationItem({required this.item, required this.selected});
 
@@ -250,9 +272,10 @@ class _NavigationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppTheme.orange : AppTheme.gray;
+    // L'onglet choisi est bleu, comme le menu du site (Bleu Soin, charte).
+    final color = selected ? AppColors.infoText : AppTheme.gray;
     return Material(
-      color: selected ? AppTheme.orangeSoft : Colors.transparent,
+      color: selected ? AppColors.infoSurface : Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadius.md),
       child: InkWell(
         onTap: () => context.go(item.path),
@@ -263,12 +286,12 @@ class _NavigationItem extends StatelessWidget {
             Icon(item.icon, size: 22, color: color),
             const SizedBox(height: 4),
             Text(
-              _compactLabel(item),
+              tr(_compactLabel(item)),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: color,
-                fontSize: 10,
+                fontSize: 12, // 12 au moins (charte).
                 fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
               ),
             ),
@@ -278,6 +301,7 @@ class _NavigationItem extends StatelessWidget {
     );
   }
 
+  /// Un nom plus court pour les petits écrans.
   String _compactLabel(ApplicationNavigationItem item) => switch (item.key) {
     'dashboard' => 'Accueil',
     'projects' => item.label == 'Mon projet' ? 'Mon projet' : 'Projets',
@@ -288,13 +312,4 @@ class _NavigationItem extends StatelessWidget {
     'profile' => 'Profil',
     _ => item.label,
   };
-}
-
-@Deprecated('Utiliser MainLayout.')
-class MainNavigationShell extends MainLayout {
-  const MainNavigationShell({
-    required super.location,
-    required super.child,
-    super.key,
-  });
 }

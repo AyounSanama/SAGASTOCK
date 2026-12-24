@@ -1,3 +1,4 @@
+// Vérifie la création d'une organisation.
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/features/organizations/data/organization_service.dart';

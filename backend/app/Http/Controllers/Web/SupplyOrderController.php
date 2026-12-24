@@ -13,10 +13,12 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
+/** Les commandes de produits. */
 class SupplyOrderController extends Controller
 {
     public function __construct(private UserScopeService $scopes, private ApiController $api) {}
 
+    /** Montre les commandes. */
     public function index(Request $request): View
     {
         abort_unless($request->user()->hasPermission('orders.view'),403);
@@ -29,8 +31,12 @@ class SupplyOrderController extends Controller
         $orders=SupplyOrder::with(['requestingSite.healthFacility','supplyingSite','lines.product','approvals.decisionMaker'])->where('organization_id',$organization->id)->whereIn('requesting_site_id',$siteIds)->latest()->get();
         return view('orders.index',compact('organizations','organization','sites','products','orders'));
     }
+    /** Crée une commande, après avoir vérifié les informations. */
     public function store(Request $r,Organization $organization):RedirectResponse{$this->api->store($r,$organization);return back()->with('status','Commande créée avec succès.');}
+    /** Envoie la commande pour accord. */
     public function submit(Request $r,Organization $organization,SupplyOrder $order):RedirectResponse{$this->api->submit($r,$organization,$order);return back()->with('status','Commande transmise au circuit d’approbation.');}
+    /** Dit oui ou non à la commande. */
     public function decide(Request $r,Organization $organization,SupplyOrder $order):RedirectResponse{$this->api->decide($r,$organization,$order);return back()->with('status',$r->input('decision')==='approve'?'Décision d’approbation enregistrée.':'Commande rejetée avec justification.');}
+    /** Prépare les produits de la commande. */
     public function prepare(Request $r,Organization $organization,SupplyOrder $order):RedirectResponse{$this->api->prepare($r,$organization,$order);return back()->with('status',$r->boolean('complete')?'Commande préparée et clôturée.':'Préparation enregistrée.');}
 }

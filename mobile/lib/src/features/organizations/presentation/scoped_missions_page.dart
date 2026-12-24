@@ -5,8 +5,12 @@ import '../../../core/access/application_access.dart';
 import '../../coordination/presentation/coordination_page.dart';
 import 'missions_page.dart';
 
+/// Les coordinations de la personne.
 class ScopedMissionsPage extends StatelessWidget {
-  const ScopedMissionsPage({super.key});
+  const ScopedMissionsPage({this.openPending = false, super.key});
+
+  /// Vrai quand un message de la cloche demande l'onglet « À valider ».
+  final bool openPending;
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
@@ -33,6 +37,7 @@ class ScopedMissionsPage extends StatelessWidget {
       if (role == 'coordination_admin') {
         return CoordinationPage(
           organizationId: organizationId.isEmpty ? null : organizationId,
+          initialTab: openPending ? 1 : 0,
         );
       }
       if (organizationId.isEmpty) {

@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Models\ModuleActivation;
 
+/** Dit si un module est allumé à un endroit. */
 class ModuleActivationService
 {
+    /** Cherche du plus proche (la FOSA) au plus loin (l’organisation). */
     public function isEnabled(
         string $moduleCode,
         string $organizationId,

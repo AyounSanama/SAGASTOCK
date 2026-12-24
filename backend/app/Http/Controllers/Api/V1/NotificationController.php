@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+/** Les petits messages de la cloche. */
 class NotificationController extends Controller
 {
+    /** Montre les messages de la cloche. */
     public function index(Request $request): JsonResponse
     {
         $notifications = $request->user()->notifications()->latest()->limit(100)->get()
@@ -25,6 +27,7 @@ class NotificationController extends Controller
         ]);
     }
 
+    /** Marque un message comme lu. */
     public function read(Request $request, string $notification): JsonResponse
     {
         $item = $request->user()->notifications()->whereKey($notification)->firstOrFail();
@@ -33,6 +36,7 @@ class NotificationController extends Controller
         return response()->json(['message' => 'Notification marquée comme lue.']);
     }
 
+    /** Marque tous les messages comme lus. */
     public function readAll(Request $request): JsonResponse
     {
         $request->user()->unreadNotifications->markAsRead();

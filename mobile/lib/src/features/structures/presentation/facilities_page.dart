@@ -1,15 +1,23 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/sync/refresh_after_sync.dart';
+import '../../../core/security/form_fields.dart';
+import '../../../core/security/account_fields.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../organizations/data/organization_service.dart';
 import '../data/structure_service.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_search_field.dart';
+import '../../../core/widgets/app_step_chip.dart';
 
+/// La première étape mal remplie.
 @visibleForTesting
 int? facilityFormFirstInvalidStep({
   required String code,
@@ -17,7 +25,10 @@ int? facilityFormFirstInvalidStep({
   required String? careLevel,
   required String facilityType,
 }) {
-  if (code.trim().isEmpty || name.trim().isEmpty) return 0;
+  if (FormFields.code(code) != null ||
+      AccountFields.name(name, max: 180) != null) {
+    return 0;
+  }
   if (careLevel == null ||
       !_FacilityFormState._types.containsKey(facilityType)) {
     return 1;
@@ -25,6 +36,30 @@ int? facilityFormFirstInvalidStep({
   return null;
 }
 
+/// Ouvre le formulaire d'une FOSA avec des choix donnés à l'avance.
+/// Sert aux tests d'écran : sans passer par le serveur.
+@visibleForTesting
+Future<String?> showFacilityFormSheetForTesting({
+  required BuildContext context,
+  required String organizationId,
+  required StructureService service,
+  List<Map<String, dynamic>> projects = const [],
+  Map<String, dynamic>? v1Options,
+  String? scopedProjectId,
+}) => showAppFormSheet<String>(
+  context: context,
+  title: 'Nouvelle formation sanitaire',
+  builder: (_) => _FacilityForm(
+    organizationId: organizationId,
+    service: service,
+    missions: const [],
+    projects: projects,
+    v1Options: v1Options,
+    scopedProjectId: scopedProjectId,
+  ),
+);
+
+/// Ouvre le formulaire d'un site.
 Future<String?> showDispensingSiteFormSheet({
   required BuildContext context,
   required String organizationId,
@@ -42,14 +77,56 @@ Future<String?> showDispensingSiteFormSheet({
   ),
 );
 
+/// Les populations et pathologies permises pour les niveaux cochés.
+/// Le serveur applique exactement la même règle.
+class FacilityChoices {
+  const FacilityChoices(this.populations, this.pathologies);
+
+  factory FacilityChoices.from(
+    List<Map<String, dynamic>> configuration, {
+    required Set<String> levels,
+    required Set<String> selectedPopulations,
+  }) {
+    final chosen = configuration.where((l) => levels.contains('${l['id']}'));
+    return FacilityChoices(
+      {
+        for (final level in chosen)
+          for (final id in level['target_population_ids'] as List? ?? const [])
+            '$id',
+      },
+      {
+        for (final level in chosen)
+          for (final row
+              in (level['pathologies'] as List? ?? const []).whereType<Map>())
+            if ((row['target_population_ids'] as List? ?? const []).any(
+              (id) => selectedPopulations.contains('$id'),
+            ))
+              '${row['pathology_id']}',
+      },
+    );
+  }
+
+  final Set<String> populations;
+  final Set<String> pathologies;
+}
+
+/// La page des FOSA.
 class FacilitiesPage extends StatefulWidget {
   const FacilitiesPage({
     required this.organizationId,
     required this.organizationName,
     this.scopedProject,
+    this.embedded = false,
+    this.projectAdmin = false,
     super.key,
   });
 
+  /// Vrai quand la page est un onglet de « Projet & FOSA » : pas de barre en haut.
+  final bool embedded;
+
+  /// Vrai pour l'Admin Projet : le formulaire propose les choix validés
+  /// par la Coordination (règles « V1 »).
+  final bool projectAdmin;
   final String organizationId;
   final String organizationName;
   final Map<String, dynamic>? scopedProject;
@@ -58,8 +135,9 @@ class FacilitiesPage extends StatefulWidget {
   State<FacilitiesPage> createState() => _FacilitiesPageState();
 }
 
+/// Ce que « FacilitiesPage » retient pendant qu'on s'en sert.
 class _FacilitiesPageState extends State<FacilitiesPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, RefreshAfterSync {
   final _service = StructureService();
   final _organizationService = OrganizationService();
   final _search = TextEditingController();
@@ -77,6 +155,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
     _load();
+    refreshAfterSync(_service.pendingCount(), _load);
   }
 
   @override
@@ -86,6 +165,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     super.dispose();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -94,7 +174,11 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     try {
       final values = await Future.wait([
         _service.list(widget.organizationId, search: _search.text.trim()),
-        _organizationService.missions(widget.organizationId),
+        // L'Admin Projet n'a pas accès aux coordinations : sa FOSA prend
+        // celle du projet. Un refus ici ne doit pas bloquer la page.
+        _organizationService
+            .missions(widget.organizationId)
+            .catchError((Object _) => <Map<String, dynamic>>[]),
         _organizationService.projects(organizationId: widget.organizationId),
       ]);
       final result = values[0] as Map<String, dynamic>;
@@ -129,18 +213,37 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     }
   }
 
+  /// Ouvre le formulaire d'une FOSA.
   Future<void> _openFacilityForm([Map<String, dynamic>? facility]) async {
     Map<String, dynamic>? v1Options;
-    if (widget.scopedProject != null) {
+    final scopedProjectId = widget.scopedProject?['id']?.toString();
+    if (widget.projectAdmin) {
+      String? refusal;
       try {
-        v1Options = await _service.facilityOptions(widget.organizationId);
+        v1Options = await _service.facilityOptions(
+          widget.organizationId,
+          projectId: scopedProjectId,
+        );
+      } on DioException catch (error) {
+        // Le serveur a répondu « non » : ce n'est pas un problème de réseau.
+        v1Options = null;
+        if (error.response != null) {
+          refusal =
+              'Les choix de la FOSA sont introuvables pour votre projet. Vérifiez que votre compte est rattaché à un seul projet.';
+        }
       } catch (_) {
         v1Options = null;
       }
       if (!mounted) return;
+      // Une réponse vide (hors ligne, jamais synchronisé) compte comme « rien ».
+      if (v1Options != null && v1Options['care_levels'] == null) {
+        v1Options = null;
+      }
       if (v1Options == null) {
         _success(
-          'Les choix de la FOSA ne sont pas encore disponibles hors ligne : connectez-vous une première fois.',
+          refusal ??
+              'Les choix de la FOSA ne sont pas encore disponibles hors ligne : connectez-vous une première fois.',
+          error: refusal != null,
         );
         return;
       }
@@ -159,6 +262,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
         missions: _missions,
         projects: _projects,
         v1Options: v1Options,
+        scopedProjectId: scopedProjectId,
       ),
     );
     if (saved != null) {
@@ -173,6 +277,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     }
   }
 
+  /// Range aux archives, après confirmation.
   Future<void> _archive(Map<String, dynamic> facility) async {
     final confirmed = await _confirm(
       title: 'Archiver cette formation ?',
@@ -190,6 +295,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     );
   }
 
+  /// Ressort des archives, après confirmation.
   Future<void> _restore(Map<String, dynamic> facility) async {
     final confirmed = await _confirm(
       title: 'Restaurer cette formation ?',
@@ -206,6 +312,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     );
   }
 
+  /// Fait l'action, montre le résultat, puis recharge.
   Future<void> _run(Future<Object?> Function() action, String message) async {
     try {
       await action();
@@ -222,6 +329,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     }
   }
 
+  /// Demande si on est sûr.
   Future<bool> _confirm({
     required String title,
     required String message,
@@ -230,11 +338,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     return await showAppDialogAsFormSheet<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            icon: const Icon(
-              Icons.archive_outlined,
-              color: AppTheme.red,
-              size: 34,
-            ),
+            icon: Icon(Icons.archive_outlined, color: AppTheme.red, size: 34),
             title: Text(title),
             content: Text(message),
             actions: [
@@ -253,11 +357,12 @@ class _FacilitiesPageState extends State<FacilitiesPage>
         false;
   }
 
+  /// Montre un message de réussite.
   void _success(String message, {bool error = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: error ? AppTheme.red : AppTheme.green,
+        backgroundColor: AppColors.fill(error ? AppTheme.red : AppTheme.green),
         content: Text(message),
       ),
     );
@@ -265,42 +370,48 @@ class _FacilitiesPageState extends State<FacilitiesPage>
 
   @override
   Widget build(BuildContext context) {
+    // Les onglets Actives / Archivées : dans la barre du haut, ou en tête de page en mode onglet.
+    final stateTabs = TabBar(
+      controller: _tabs,
+      tabs: [
+        Tab(text: 'Actives (${_active.length})'),
+        Tab(text: 'Archivées (${_archived.length})'),
+      ],
+    );
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Formations sanitaires'),
-            Text(
-              widget.organizationName,
-              style: const TextStyle(
-                color: AppTheme.muted,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Formations sanitaires'),
+                  Text(
+                    widget.organizationName,
+                    style: TextStyle(
+                      color: AppTheme.muted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
               ),
+              bottom: stateTabs,
             ),
-          ],
-        ),
-        bottom: TabBar(
-          controller: _tabs,
-          tabs: [
-            Tab(text: 'Actives (${_active.length})'),
-            Tab(text: 'Archivées (${_archived.length})'),
-          ],
-        ),
-      ),
       floatingActionButton: AppFab(
         tooltip: 'Ajouter une formation sanitaire',
         onPressed: _openFacilityForm,
       ),
       body: Column(
         children: [
+          if (widget.embedded)
+            Material(color: AppColors.surface, child: stateTabs),
           if (_offline)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
               color: AppTheme.blue.withValues(alpha: .09),
-              child: const Row(
+              child: Row(
                 children: [
                   Icon(Icons.cloud_off_rounded, color: AppTheme.blue, size: 18),
                   SizedBox(width: 8),
@@ -319,18 +430,11 @@ class _FacilitiesPageState extends State<FacilitiesPage>
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-            child: SearchBar(
+            child: AppSearchField(
               controller: _search,
-              hintText: 'Rechercher par nom ou code',
-              leading: const Icon(Icons.search_rounded),
-              trailing: [
-                AppIconAction(
-                  icon: Icons.arrow_forward_rounded,
-                  tooltip: 'Rechercher',
-                  color: AppActionColor.blue,
-                  onPressed: _load,
-                ),
-              ],
+              hint: 'Rechercher par nom ou code',
+              options: () => _active.map((item) => '${item['name']}'),
+              source: 'facilities',
               onSubmitted: (_) => _load(),
             ),
           ),
@@ -353,8 +457,10 @@ class _FacilitiesPageState extends State<FacilitiesPage>
                     children: [
                       _FacilityList(
                         facilities: _active,
+                        onRefresh: _load,
                         emptyMessage:
                             'Aucune formation sanitaire active pour cette organisation.',
+                        showProjects: widget.scopedProject == null,
                         onTap: (facility) async {
                           await Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -372,6 +478,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
                       ),
                       _FacilityList(
                         facilities: _archived,
+                        onRefresh: _load,
                         emptyMessage: 'Aucune formation sanitaire archivée.',
                         archived: true,
                         onRestore: _restore,
@@ -385,6 +492,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
   }
 }
 
+/// Le formulaire d'une FOSA, étape par étape.
 class _FacilityForm extends StatefulWidget {
   const _FacilityForm({
     required this.organizationId,
@@ -393,6 +501,7 @@ class _FacilityForm extends StatefulWidget {
     required this.projects,
     this.facility,
     this.v1Options,
+    this.scopedProjectId,
   });
 
   final String organizationId;
@@ -404,16 +513,26 @@ class _FacilityForm extends StatefulWidget {
   /// Admin Projet (V1) : choix issus de la configuration validée du projet.
   final Map<String, dynamic>? v1Options;
 
+  /// Le projet de l'Admin Projet : la FOSA y est rattachée d'office.
+  final String? scopedProjectId;
+
   @override
   State<_FacilityForm> createState() => _FacilityFormState();
 }
 
+/// Ce que « _FacilityForm » retient pendant qu'on s'en sert.
 class _FacilityFormState extends State<_FacilityForm> {
   final _informationKey = GlobalKey<FormState>();
   final _classificationKey = GlobalKey<FormState>();
   final _locationKey = GlobalKey<FormState>();
   final _pages = PageController();
   int _step = 0;
+
+  /// Le message qui explique pourquoi « Suivant » ne passe pas (nul = rien à dire).
+  String? _blockedMessage;
+
+  /// L'étape qui a bloqué « Suivant » (nul = aucune).
+  int? _blockedStep;
   late final TextEditingController _code;
   late final TextEditingController _name;
   String? _careLevel;
@@ -432,7 +551,8 @@ class _FacilityFormState extends State<_FacilityForm> {
   bool _saving = false;
   late final String _initialDraft;
   // AM-162 — Champs V1 de l'Admin Projet.
-  String? _careLevelId;
+  /// Les niveaux de soins suivis par la FOSA (un ou plusieurs).
+  final Set<String> _careLevelIds = {};
   String? _categoryId;
   final Set<String> _populationIds = {};
   final Set<String> _pathologyIds = {};
@@ -443,16 +563,19 @@ class _FacilityFormState extends State<_FacilityForm> {
   DateTime? _submissionDate;
   DateTime? _receiptDate;
 
+  /// Dit si l'on suit les règles de la version 1.
   bool get _v1 => widget.v1Options != null;
 
   static const _safetyStockOptions = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0];
 
+  /// Les choix d'une liste.
   List<Map<String, dynamic>> _option(String key) =>
       ((widget.v1Options?[key] as List?) ?? const [])
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .toList(growable: false);
 
+  /// Une photo du formulaire, pour savoir s'il a changé.
   String get _draft => jsonEncode([
     _code.text,
     _name.text,
@@ -469,6 +592,17 @@ class _FacilityFormState extends State<_FacilityForm> {
     _missionId,
     _projectIds.toList()..sort(),
     _isActive,
+    // Les choix « V1 » comptent aussi : sinon « Annuler » fermait sans demander.
+    _careLevelIds.toList()..sort(),
+    _categoryId,
+    _populationIds.toList()..sort(),
+    _pathologyIds.toList()..sort(),
+    _orderPeriod,
+    _leadTime,
+    _safetyStock,
+    _inventoryDate?.toIso8601String(),
+    _submissionDate?.toIso8601String(),
+    _receiptDate?.toIso8601String(),
   ]);
 
   static const _types = {
@@ -528,7 +662,11 @@ class _FacilityFormState extends State<_FacilityForm> {
       final defaults = Map<String, dynamic>.from(
         (widget.v1Options!['supply_defaults'] as Map?) ?? const {},
       );
-      _careLevelId = value['care_level_id']?.toString();
+      _careLevelIds.addAll(
+        ((value['care_levels'] as List?) ?? const []).map(
+          (item) => '${(item as Map)['id']}',
+        ),
+      );
       _categoryId = value['facility_category_id']?.toString();
       _populationIds.addAll(
         ((value['target_populations'] as List?) ?? const []).map(
@@ -555,10 +693,43 @@ class _FacilityFormState extends State<_FacilityForm> {
         '${value['order_submission_date'] ?? ''}',
       );
       _receiptDate = DateTime.tryParse('${value['order_receipt_date'] ?? ''}');
+      // L'Admin Projet n'a qu'un projet : la FOSA y est rattachée d'office.
+      final scoped = widget.scopedProjectId;
+      if (_projectIds.isEmpty && scoped != null && scoped.isNotEmpty) {
+        _projectIds = {scoped};
+      }
     }
     _initialDraft = _draft;
+    // Dès qu'on tape le code ou le nom, le message d'erreur se met à jour.
+    _code.addListener(_onTextChanged);
+    _name.addListener(_onTextChanged);
   }
 
+  /// Un texte a changé : on revoit le message qui bloque « Suivant ».
+  void _onTextChanged() {
+    if (_blockedStep != null && mounted) setState(_refreshBlocked);
+  }
+
+  /// Change un choix, puis revoit le message qui bloque « Suivant ».
+  void _update(VoidCallback change) => setState(() {
+    change();
+    _refreshBlocked();
+  });
+
+  /// Efface le message si l'étape est maintenant bien remplie, sinon le
+  /// remet à jour (sans faire clignoter les cases en rouge).
+  void _refreshBlocked() {
+    final step = _blockedStep;
+    if (step == null) return;
+    if (_stepIsFilled(step)) {
+      _blockedStep = null;
+      _blockedMessage = null;
+    } else {
+      _blockedMessage = _blockedText(step);
+    }
+  }
+
+  /// Les noms des projets choisis.
   String get _selectedProjectNames => widget.projects
       .where((project) => _projectIds.contains('${project['id']}'))
       .map((project) => '${project['name']}')
@@ -581,6 +752,7 @@ class _FacilityFormState extends State<_FacilityForm> {
     super.dispose();
   }
 
+  /// Vérifie, puis enregistre.
   Future<void> _save() async {
     if (_saving) return;
 
@@ -597,21 +769,23 @@ class _FacilityFormState extends State<_FacilityForm> {
         organizationId: widget.organizationId,
         facilityId: widget.facility?['id'] as String?,
         data: {
-          'code': _code.text.trim(),
-          'name': _name.text.trim(),
+          'code': AccountFields.tidy(_code.text),
+          'name': AccountFields.tidy(_name.text),
           if (!_v1) 'facility_type': _type,
           if (!_v1) 'care_level': _careLevel,
           if (_v1) ..._v1Payload(),
-          'email': _email.text.trim(),
-          'phone': _phone.text.trim(),
-          'address': _address.text.trim(),
-          'region': _region.text.trim(),
-          'district': _district.text.trim(),
-          'locality': _locality.text.trim(),
+          'email': AccountFields.tidy(_email.text),
+          'phone': AccountFields.tidy(_phone.text),
+          'address': AccountFields.tidy(_address.text),
+          'region': AccountFields.tidy(_region.text),
+          'district': AccountFields.tidy(_district.text),
+          'locality': AccountFields.tidy(_locality.text),
           'latitude': double.tryParse(_latitude.text.replaceAll(',', '.')),
           'longitude': double.tryParse(_longitude.text.replaceAll(',', '.')),
           if (!_v1) 'mission_id': _missionId,
-          if (!_v1) 'project_ids': _projectIds.toList(growable: false),
+          // Envoyé aussi en V1 : le serveur s'en sert pour retrouver le projet
+          // (pour l'Admin Projet, il impose de toute façon son projet).
+          'project_ids': _projectIds.toList(growable: false),
           'is_active': _isActive,
         },
       );
@@ -621,14 +795,32 @@ class _FacilityFormState extends State<_FacilityForm> {
     } on DioException catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
+      final body = error.response?.data;
+      final errors = body is Map ? body['errors'] : null;
+      final serverMessage = errors is Map && errors.isNotEmpty
+          ? (errors.values.first is List
+                ? '${(errors.values.first as List).first}'
+                : '${errors.values.first}')
+          : (body is Map ? body['message']?.toString() : null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppTheme.red,
           content: Text(
             error.response?.statusCode == 422
-                ? 'Vérifiez les informations et l’unicité du code.'
+                ? (serverMessage ??
+                      'Vérifiez les informations et l’unicité du code.')
                 : 'Enregistrement impossible.',
           ),
+        ),
+      );
+    } catch (_) {
+      // Toute autre panne : on débloque le bouton et on le dit.
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.red,
+          content: const Text('Enregistrement impossible. Réessayez.'),
         ),
       );
     }
@@ -652,10 +844,11 @@ class _FacilityFormState extends State<_FacilityForm> {
                   labels.length,
                   (index) => Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text('${index + 1}. ${labels[index]}'),
-                      selected: _step == index,
-                      onSelected: (_) => _goTo(index),
+                    child: AppStepChip(
+                      index: index,
+                      label: labels[index],
+                      current: _step,
+                      onTap: () => _goTo(index),
                     ),
                   ),
                 ),
@@ -667,6 +860,7 @@ class _FacilityFormState extends State<_FacilityForm> {
                 controller: _pages,
                 onPageChanged: (index) async {
                   if (index > _step && !_validStep(_step)) {
+                    _explainBlocked(_step);
                     await _pages.animateToPage(
                       _step,
                       duration: const Duration(milliseconds: 220),
@@ -674,7 +868,11 @@ class _FacilityFormState extends State<_FacilityForm> {
                     );
                     return;
                   }
-                  setState(() => _step = index);
+                  setState(() {
+                    _step = index;
+                    _blockedMessage = null;
+                    _blockedStep = null;
+                  });
                 },
                 children: [
                   _stepBody(
@@ -682,7 +880,7 @@ class _FacilityFormState extends State<_FacilityForm> {
                       key: _informationKey,
                       child: Column(
                         children: [
-                          Row(
+                          _ResponsiveRow(
                             children: [
                               Expanded(
                                 child: TextFormField(
@@ -691,7 +889,7 @@ class _FacilityFormState extends State<_FacilityForm> {
                                     labelText: 'Code établissement *',
                                     prefixIcon: Icon(Icons.tag_rounded),
                                   ),
-                                  validator: _required,
+                                  validator: FormFields.code,
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -702,7 +900,8 @@ class _FacilityFormState extends State<_FacilityForm> {
                                     labelText: 'Nom officiel *',
                                     prefixIcon: Icon(Icons.business_outlined),
                                   ),
-                                  validator: _required,
+                                  validator: (value) =>
+                                      AccountFields.name(value, max: 180),
                                 ),
                               ),
                             ],
@@ -716,7 +915,7 @@ class _FacilityFormState extends State<_FacilityForm> {
                           ],
                           if (widget.missions.isNotEmpty) ...[
                             const SizedBox(height: 12),
-                            DropdownButtonFormField<String?>(
+                            AppSelectField<String?>(
                               initialValue: _missionId,
                               decoration: const InputDecoration(
                                 labelText: 'Coordination / Mission',
@@ -754,7 +953,7 @@ class _FacilityFormState extends State<_FacilityForm> {
                             key: _classificationKey,
                             child: Column(
                               children: [
-                                DropdownButtonFormField<String>(
+                                AppSelectField<String>(
                                   initialValue: _careLevel,
                                   decoration: const InputDecoration(
                                     labelText: 'Niveau de soins *',
@@ -771,13 +970,13 @@ class _FacilityFormState extends State<_FacilityForm> {
                                       )
                                       .toList(),
                                   onChanged: (value) =>
-                                      setState(() => _careLevel = value),
+                                      _update(() => _careLevel = value),
                                   validator: (value) => value == null
                                       ? 'Sélection obligatoire'
                                       : null,
                                 ),
                                 const SizedBox(height: 14),
-                                DropdownButtonFormField<String>(
+                                AppSelectField<String>(
                                   initialValue: _type,
                                   decoration: const InputDecoration(
                                     labelText:
@@ -794,7 +993,8 @@ class _FacilityFormState extends State<_FacilityForm> {
                                         ),
                                       )
                                       .toList(),
-                                  onChanged: (value) => _type = value ?? _type,
+                                  onChanged: (value) =>
+                                      _update(() => _type = value ?? _type),
                                 ),
                               ],
                             ),
@@ -805,7 +1005,7 @@ class _FacilityFormState extends State<_FacilityForm> {
                       key: _locationKey,
                       child: Column(
                         children: [
-                          Row(
+                          _ResponsiveRow(
                             children: [
                               Expanded(
                                 child: TextFormField(
@@ -845,7 +1045,7 @@ class _FacilityFormState extends State<_FacilityForm> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          Row(
+                          _ResponsiveRow(
                             children: [
                               Expanded(
                                 child: TextFormField(
@@ -858,6 +1058,8 @@ class _FacilityFormState extends State<_FacilityForm> {
                                   decoration: const InputDecoration(
                                     labelText: 'Latitude (facultatif)',
                                   ),
+                                  validator: (value) =>
+                                      FormFields.coordinate(value, 90),
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -872,6 +1074,8 @@ class _FacilityFormState extends State<_FacilityForm> {
                                   decoration: const InputDecoration(
                                     labelText: 'Longitude (facultatif)',
                                   ),
+                                  validator: (value) =>
+                                      FormFields.coordinate(value, 180),
                                 ),
                               ),
                             ],
@@ -884,6 +1088,8 @@ class _FacilityFormState extends State<_FacilityForm> {
                               labelText: 'Adresse e-mail',
                               prefixIcon: Icon(Icons.email_outlined),
                             ),
+                            validator: (value) =>
+                                FormFields.email(value, initial: _oldEmail),
                           ),
                           const SizedBox(height: 14),
                           TextFormField(
@@ -891,8 +1097,11 @@ class _FacilityFormState extends State<_FacilityForm> {
                             keyboardType: TextInputType.phone,
                             decoration: const InputDecoration(
                               labelText: 'Téléphone',
+                              helperText: AccountFields.phoneHelper,
                               prefixIcon: Icon(Icons.phone_outlined),
                             ),
+                            validator: (value) =>
+                                AccountFields.phone(value, initial: _oldPhone),
                           ),
                         ],
                       ),
@@ -903,11 +1112,31 @@ class _FacilityFormState extends State<_FacilityForm> {
                       children: [
                         _SummaryLine('Nom', _name.text),
                         _SummaryLine('Code', _code.text),
-                        _SummaryLine(
-                          'Niveau de soins',
-                          _careLevels[_careLevel] ?? '—',
-                        ),
-                        _SummaryLine('Catégorie', _types[_type] ?? '—'),
+                        // En V1, on montre les vrais choix faits à l'étape 2.
+                        if (_v1) ...[
+                          _SummaryLine(
+                            'Niveaux de soins',
+                            _names('care_levels', _careLevelIds),
+                          ),
+                          _SummaryLine(
+                            'Catégorie',
+                            _names('facility_categories', {?_categoryId}),
+                          ),
+                          _SummaryLine(
+                            'Populations cibles',
+                            _names('target_populations', _populationIds),
+                          ),
+                          _SummaryLine(
+                            'Pathologies',
+                            _names('pathologies', _pathologyIds),
+                          ),
+                        ] else ...[
+                          _SummaryLine(
+                            'Niveau de soins',
+                            _careLevels[_careLevel] ?? '—',
+                          ),
+                          _SummaryLine('Catégorie', _types[_type] ?? '—'),
+                        ],
                         _SummaryLine('Région', _region.text),
                         _SummaryLine('District', _district.text),
                         _SummaryLine('Localité', _locality.text),
@@ -926,6 +1155,20 @@ class _FacilityFormState extends State<_FacilityForm> {
                 ],
               ),
             ),
+            // Pourquoi « Suivant » ne passe pas : écrit dans la fenêtre,
+            // juste au-dessus des boutons (sinon le message restait caché derrière).
+            if (_blockedMessage != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                child: Text(
+                  _blockedMessage!,
+                  key: const ValueKey('facility-blocked-message'),
+                  style: TextStyle(
+                    color: AppTheme.red,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
               child: Row(
@@ -933,6 +1176,10 @@ class _FacilityFormState extends State<_FacilityForm> {
                   Expanded(
                     child: AppButton.cancel(
                       label: _step == 0 ? 'Annuler' : 'Précédent',
+                      // La croix pour Annuler, une flèche retour pour Précédent.
+                      icon: _step == 0
+                          ? Icons.cancel_outlined
+                          : Icons.arrow_back_rounded,
                       onPressed: _saving
                           ? null
                           : () => _step == 0
@@ -965,35 +1212,68 @@ class _FacilityFormState extends State<_FacilityForm> {
     );
   }
 
+  /// Le contenu de l'étape.
   Widget _stepBody(Widget child) => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
     child: child,
   );
 
+  /// Dit si l'étape est bien remplie.
   bool _validStep(int step) => switch (step) {
     0 => _informationKey.currentState?.validate() ?? _informationIsValid,
     1 when _v1 => _v1ClassificationIsValid,
     1 => _classificationKey.currentState?.validate() ?? _classificationIsValid,
-    2 => _locationKey.currentState?.validate() ?? true,
+    2 => _locationKey.currentState?.validate() ?? _locationIsValid,
     _ => true,
   };
 
-  bool get _informationIsValid =>
-      _code.text.trim().isNotEmpty && _name.text.trim().isNotEmpty;
+  /// Dit si l'étape est bien remplie, sans allumer les cases en rouge.
+  bool _stepIsFilled(int step) => switch (step) {
+    0 => _informationIsValid,
+    1 when _v1 => _v1ClassificationIsValid,
+    1 => _classificationIsValid,
+    2 => _locationIsValid,
+    _ => true,
+  };
 
+  /// Les noms des choix cochés dans une liste, séparés par des virgules.
+  String _names(String key, Set<String> ids) => _option(key)
+      .where((item) => ids.contains('${item['id']}'))
+      .map((item) => '${item['name']}')
+      .join(', ');
+
+  /// Dit si les informations sont bien remplies.
+  bool get _informationIsValid =>
+      FormFields.code(_code.text) == null &&
+      AccountFields.name(_name.text, max: 180) == null;
+
+  /// L'ancien numéro et l'ancienne adresse : inchangés, ils ne bloquent rien.
+  String? get _oldPhone => widget.facility?['phone']?.toString();
+  String? get _oldEmail => widget.facility?['email']?.toString();
+
+  /// Dit si l'adresse, le téléphone et la position sont corrects.
+  bool get _locationIsValid =>
+      FormFields.coordinate(_latitude.text, 90) == null &&
+      FormFields.coordinate(_longitude.text, 180) == null &&
+      FormFields.email(_email.text, initial: _oldEmail) == null &&
+      AccountFields.phone(_phone.text, initial: _oldPhone) == null;
+
+  /// Dit si le classement est bien rempli.
   bool get _classificationIsValid =>
       _careLevel != null && _types.containsKey(_type);
 
+  /// Dit si le classement est bien rempli.
   bool get _v1ClassificationIsValid =>
-      _careLevelId != null &&
+      _careLevelIds.isNotEmpty &&
       _categoryId != null &&
       _populationIds.isNotEmpty &&
       _pathologyIds.isNotEmpty;
 
+  /// Prépare le classement pour le serveur.
   Map<String, dynamic> _v1Payload() {
     String? day(DateTime? value) => value?.toIso8601String().substring(0, 10);
     return {
-      'care_level_id': _careLevelId,
+      'care_level_ids': _careLevelIds.toList(growable: false),
       'facility_category_id': _categoryId,
       'target_population_ids': _populationIds.toList(growable: false),
       'pathology_ids': _pathologyIds.toList(growable: false),
@@ -1006,20 +1286,40 @@ class _FacilityFormState extends State<_FacilityForm> {
     };
   }
 
+  /// Ce que la Coordination permet pour les niveaux et populations cochés.
+  FacilityChoices get _choices => FacilityChoices.from(
+    _option('levels'),
+    levels: _careLevelIds,
+    selectedPopulations: _populationIds,
+  );
+
+  /// Seulement les choix permis par le projet.
+  List<Map<String, dynamic>> _allowed(String key, Set<String> ids) =>
+      _option(key).where((item) => ids.contains('${item['id']}')).toList();
+
+  /// Un choix devenu impossible est décoché, sinon il resterait caché.
+  void _dropImpossibleChoices() {
+    _populationIds.retainAll(_choices.populations);
+    _pathologyIds.retainAll(_choices.pathologies);
+  }
+
+  /// L'étape des niveaux, populations et pathologies.
   Widget _v1Classification() {
+    final allowed = _choices;
     String months(num value) =>
         '${value.toString().replaceAll('.0', '').replaceAll('.', ',')} mois';
     Widget chips(
       String title,
       List<Map<String, dynamic>> items,
-      Set<String> selected,
-    ) => Column(
+      Set<String> selected, {
+      required String empty,
+    }) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         if (items.isEmpty)
-          const Text('Non configuré par la Coordination pour ce projet.')
+          Text(empty)
         else
           Wrap(
             spacing: 8,
@@ -1031,11 +1331,12 @@ class _FacilityFormState extends State<_FacilityForm> {
                   selected: selected.contains('${item['id']}'),
                   onSelected: _saving
                       ? null
-                      : (value) => setState(
-                          () => value
+                      : (value) => _update(() {
+                          value
                               ? selected.add('${item['id']}')
-                              : selected.remove('${item['id']}'),
-                        ),
+                              : selected.remove('${item['id']}');
+                          _dropImpossibleChoices();
+                        }),
                 ),
             ],
           ),
@@ -1066,26 +1367,37 @@ class _FacilityFormState extends State<_FacilityForm> {
               if (picked != null) setState(() => set(picked));
             },
     );
+    // Rien à cocher alors qu'on a déjà choisi ce qu'il faut au-dessus : la
+    // Coordination n'a pas fini. Les pathologies dépendent des populations : on ne
+    // juge leur absence qu'une fois une population cochée (sinon l'encadré rouge
+    // s'affichait à tort entre deux cases, vu au téléphone le 22/12/2026).
+    final notConfigured =
+        _option('care_levels').isEmpty ||
+        (_careLevelIds.isNotEmpty && allowed.populations.isEmpty) ||
+        (_populationIds.isNotEmpty && allowed.pathologies.isEmpty);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownButtonFormField<String>(
-          initialValue: _careLevelId,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Niveau de soins *'),
-          items: [
-            for (final level in _option('care_levels'))
-              DropdownMenuItem(
-                value: '${level['id']}',
-                child: Text(
-                  '${'— ' * ((int.tryParse('${level['depth']}') ?? 1) - 1)}${level['name']}',
-                ),
-              ),
-          ],
-          onChanged: (value) => setState(() => _careLevelId = value),
+        // En haut, bien visible : ce qu'il reste à choisir.
+        if (notConfigured)
+          _StepNotice(
+            color: AppTheme.red,
+            text:
+                'La Coordination n’a pas fini la configuration médicale de ce projet (niveaux, populations ou pathologies). Demandez-lui de la compléter.',
+          )
+        else if (!_v1ClassificationIsValid)
+          _StepNotice(
+            color: AppTheme.orange,
+            text: 'À choisir : ${_v1Missing.join(', ')}.',
+          ),
+        chips(
+          'Niveaux de soins *',
+          _option('care_levels'),
+          _careLevelIds,
+          empty: 'Non configuré par la Coordination pour ce projet.',
         ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
+        const SizedBox(height: 16),
+        AppSelectField<String>(
           initialValue: _categoryId,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Catégorie de FOSA *'),
@@ -1096,19 +1408,21 @@ class _FacilityFormState extends State<_FacilityForm> {
                 child: Text('${category['name']}'),
               ),
           ],
-          onChanged: (value) => setState(() => _categoryId = value),
+          onChanged: (value) => _update(() => _categoryId = value),
         ),
         const SizedBox(height: 16),
         chips(
           'Population cible *',
-          _option('target_populations'),
+          _allowed('target_populations', allowed.populations),
           _populationIds,
+          empty: 'Cochez d’abord un niveau de soins.',
         ),
         const SizedBox(height: 16),
         chips(
           'Pathologies / activités *',
-          _option('pathologies'),
+          _allowed('pathologies', allowed.pathologies),
           _pathologyIds,
+          empty: 'Aucune pathologie pour ces choix.',
         ),
         const SizedBox(height: 20),
         const Text(
@@ -1116,7 +1430,7 @@ class _FacilityFormState extends State<_FacilityForm> {
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
-        DropdownButtonFormField<int>(
+        AppSelectField<int>(
           initialValue: _orderPeriod,
           decoration: const InputDecoration(
             labelText: 'Périodicité de commande',
@@ -1128,7 +1442,7 @@ class _FacilityFormState extends State<_FacilityForm> {
           onChanged: (value) => setState(() => _orderPeriod = value),
         ),
         const SizedBox(height: 12),
-        DropdownButtonFormField<int>(
+        AppSelectField<int>(
           initialValue: _leadTime,
           decoration: const InputDecoration(
             labelText: 'Délai de livraison (DL)',
@@ -1140,7 +1454,7 @@ class _FacilityFormState extends State<_FacilityForm> {
           onChanged: (value) => setState(() => _leadTime = value),
         ),
         const SizedBox(height: 12),
-        DropdownButtonFormField<double>(
+        AppSelectField<double>(
           initialValue: _safetyStock,
           decoration: const InputDecoration(labelText: 'Stock de sécurité'),
           items: [
@@ -1164,31 +1478,27 @@ class _FacilityFormState extends State<_FacilityForm> {
           _receiptDate,
           (value) => _receiptDate = value,
         ),
-        if (!_v1ClassificationIsValid)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text(
-              'Choisissez le niveau de soins, la catégorie, au moins une population et une pathologie.',
-            ),
-          ),
       ],
     );
   }
 
+  /// La première étape mal remplie.
   int? _firstInvalidStep() {
     if (_v1) {
       if (!_informationIsValid) return 0;
       if (!_v1ClassificationIsValid) return 1;
-      return null;
+      return _locationIsValid ? null : 2;
     }
     return facilityFormFirstInvalidStep(
-      code: _code.text,
-      name: _name.text,
-      careLevel: _careLevel,
-      facilityType: _type,
-    );
+          code: _code.text,
+          name: _name.text,
+          careLevel: _careLevel,
+          facilityType: _type,
+        ) ??
+        (_locationIsValid ? null : 2);
   }
 
+  /// Le formulaire de cette étape.
   GlobalKey<FormState>? _formKeyFor(int step) => switch (step) {
     0 => _informationKey,
     1 => _classificationKey,
@@ -1196,9 +1506,13 @@ class _FacilityFormState extends State<_FacilityForm> {
     _ => null,
   };
 
+  /// Change d'étape.
   Future<void> _goTo(int target, {bool validateCurrentStep = true}) async {
     if (_saving) return;
-    if (validateCurrentStep && target > _step && !_validStep(_step)) return;
+    if (validateCurrentStep && target > _step && !_validStep(_step)) {
+      _explainBlocked(_step);
+      return;
+    }
     if (validateCurrentStep && target > _step) {
       final invalid = _firstInvalidStep();
       if (invalid != null && invalid < target) target = invalid;
@@ -1210,10 +1524,34 @@ class _FacilityFormState extends State<_FacilityForm> {
     );
   }
 
-  String? _required(String? value) =>
-      value == null || value.trim().isEmpty ? 'Champ obligatoire' : null;
+  /// Ce qui manque dans le classement (V1), en mots simples.
+  List<String> get _v1Missing => [
+    if (_careLevelIds.isEmpty) 'un niveau de soins',
+    if (_categoryId == null) 'une catégorie',
+    if (_populationIds.isEmpty) 'une population cible',
+    if (_pathologyIds.isEmpty) 'une pathologie',
+  ];
+
+  /// Explique pourquoi « Suivant » ne passe pas (défaut signalé le 22/12/2026 :
+  /// le bouton semblait ne rien faire).
+  void _explainBlocked(int step) {
+    setState(() {
+      _blockedStep = step;
+      _blockedMessage = _blockedText(step);
+    });
+  }
+
+  /// La phrase qui dit ce qui manque à cette étape.
+  String _blockedText(int step) => switch (step) {
+    0 when _code.text.trim().isEmpty || _name.text.trim().isEmpty =>
+      'Remplissez le code et le nom de la FOSA.',
+    1 when _v1 => 'Il manque : ${_v1Missing.join(', ')}.',
+    1 => 'Choisissez le niveau de soins et la catégorie.',
+    _ => 'Vérifiez les champs en rouge.',
+  };
 }
 
+/// Une valeur qui vient du projet : on la voit, on ne la change pas.
 class _InheritedValue extends StatelessWidget {
   const _InheritedValue({required this.label, required this.value});
   final String label, value;
@@ -1227,6 +1565,7 @@ class _InheritedValue extends StatelessWidget {
   );
 }
 
+/// Une ligne du résumé.
 class _SummaryLine extends StatelessWidget {
   const _SummaryLine(this.label, this.value);
   final String label, value;
@@ -1238,7 +1577,7 @@ class _SummaryLine extends StatelessWidget {
       children: [
         SizedBox(
           width: 125,
-          child: Text(label, style: const TextStyle(color: AppTheme.muted)),
+          child: Text(label, style: TextStyle(color: AppTheme.muted)),
         ),
         Expanded(
           child: Text(
@@ -1251,6 +1590,7 @@ class _SummaryLine extends StatelessWidget {
   );
 }
 
+/// La fiche d'une FOSA.
 class FacilityDetailsPage extends StatefulWidget {
   const FacilityDetailsPage({
     required this.organizationId,
@@ -1267,15 +1607,19 @@ class FacilityDetailsPage extends StatefulWidget {
   State<FacilityDetailsPage> createState() => _FacilityDetailsPageState();
 }
 
-class _FacilityDetailsPageState extends State<FacilityDetailsPage> {
+/// Ce que « FacilityDetailsPage » retient pendant qu'on s'en sert.
+class _FacilityDetailsPageState extends State<FacilityDetailsPage>
+    with RefreshAfterSync {
   late Map<String, dynamic> _facility;
 
   @override
   void initState() {
     super.initState();
     _facility = widget.facility;
+    refreshAfterSync(widget.service.pendingCount(), _refresh);
   }
 
+  /// Recharge la fiche.
   Future<void> _refresh() async {
     final data = await widget.service.list(widget.organizationId);
     final values =
@@ -1283,12 +1627,19 @@ class _FacilityDetailsPageState extends State<FacilityDetailsPage> {
                     as List<dynamic>? ??
                 [])
             .cast<Map<String, dynamic>>();
-    final current = values.where((item) => item['id'] == _facility['id']);
+    // Une FOSA créée sans Internet change de numéro après l'envoi : son code reste.
+    final sent = '${_facility['id']}'.startsWith('local-');
+    final current = values.where(
+      (item) =>
+          item['id'] == _facility['id'] ||
+          (sent && item['code'] == _facility['code']),
+    );
     if (mounted && current.isNotEmpty) {
       setState(() => _facility = current.first);
     }
   }
 
+  /// Ouvre un service, une pharmacie ou un site.
   Future<void> _openChild(String kind, [Map<String, dynamic>? existing]) async {
     final saved = await showAppFormSheet<String>(
       context: context,
@@ -1322,6 +1673,7 @@ class _FacilityDetailsPageState extends State<FacilityDetailsPage> {
     }
   }
 
+  /// Range aux archives un service, une pharmacie ou un site.
   Future<void> _archiveChild(String kind, Map<String, dynamic> child) async {
     final confirmed =
         await showAppDialogAsFormSheet<bool>(
@@ -1344,24 +1696,61 @@ class _FacilityDetailsPageState extends State<FacilityDetailsPage> {
           ),
         ) ??
         false;
-    if (!confirmed) return;
-    await widget.service.archiveChild(
-      organizationId: widget.organizationId,
-      facilityId: _facility['id'] as String,
-      kind: kind,
-      childId: child['id'] as String,
+    if (!confirmed || !mounted) return;
+    await _run(
+      () => widget.service.archiveChild(
+        organizationId: widget.organizationId,
+        facilityId: _facility['id'] as String,
+        kind: kind,
+        childId: child['id'] as String,
+      ),
+      'Archivage effectué : ${child['name']}.',
     );
-    await _refresh();
   }
 
-  Future<void> _restoreChild(String kind, Map<String, dynamic> child) async {
-    await widget.service.restoreChild(
+  /// Ressort des archives un service, une pharmacie ou un site.
+  Future<void> _restoreChild(String kind, Map<String, dynamic> child) => _run(
+    () => widget.service.restoreChild(
       organizationId: widget.organizationId,
       facilityId: _facility['id'] as String,
       kind: kind,
       childId: child['id'] as String,
-    );
-    await _refresh();
+    ),
+    'Restauration effectuée : ${child['name']}.',
+  );
+
+  /// Fait l'action, montre le résultat, puis recharge la fiche
+  /// (même façon de faire que pour les FOSA).
+  Future<void> _run(Future<bool> Function() action, String message) async {
+    try {
+      final synchronized = await action();
+      if (!mounted) return;
+      _message(
+        synchronized ? message : '$message Synchronisation en attente.',
+        color: synchronized ? AppColors.successText : AppColors.infoText,
+      );
+      await _refresh();
+    } on DioException catch (error) {
+      if (!mounted) return;
+      _message(
+        error.response?.statusCode == 403
+            ? 'Action non autorisée pour votre rôle.'
+            : 'L’action n’a pas pu être effectuée.',
+        color: AppTheme.red,
+      );
+    } catch (_) {
+      // Toute autre panne : on le dit au lieu de ne rien montrer.
+      if (!mounted) return;
+      _message('L’action n’a pas pu être effectuée.', color: AppTheme.red);
+    }
+  }
+
+  /// Montre un message en bas de l'écran.
+  void _message(String text, {required Color color}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(backgroundColor: color, content: Text(text)));
   }
 
   @override
@@ -1416,10 +1805,12 @@ class _FacilityDetailsPageState extends State<FacilityDetailsPage> {
     );
   }
 
+  /// Les services, pharmacies ou sites de la fiche.
   List<Map<String, dynamic>> _list(String key) =>
       (_facility[key] as List<dynamic>? ?? []).cast<Map<String, dynamic>>();
 }
 
+/// Le formulaire d'un service, d'une pharmacie ou d'un site.
 class _ChildForm extends StatefulWidget {
   const _ChildForm({
     required this.organizationId,
@@ -1439,6 +1830,7 @@ class _ChildForm extends StatefulWidget {
   State<_ChildForm> createState() => _ChildFormState();
 }
 
+/// Ce que « _ChildForm » retient pendant qu'on s'en sert.
 class _ChildFormState extends State<_ChildForm> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _code;
@@ -1447,9 +1839,12 @@ class _ChildFormState extends State<_ChildForm> {
   late String _type;
   bool _saving = false;
   late final String _initialDraft;
+
+  /// Une photo du formulaire, pour savoir s'il a changé.
   String get _draft =>
       jsonEncode([_code.text, _name.text, _location.text, _type]);
 
+  /// Les types possibles.
   Map<String, String> get _types => switch (widget.kind) {
     'department' => {
       'clinical': 'Clinique',
@@ -1475,6 +1870,7 @@ class _ChildFormState extends State<_ChildForm> {
     },
   };
 
+  /// La case du type.
   String get _typeField => switch (widget.kind) {
     'department' => 'department_type',
     'pharmacy' => 'pharmacy_type',
@@ -1500,6 +1896,7 @@ class _ChildFormState extends State<_ChildForm> {
     super.dispose();
   }
 
+  /// Vérifie, puis enregistre.
   Future<void> _save() async {
     if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _saving = true);
@@ -1509,9 +1906,10 @@ class _ChildFormState extends State<_ChildForm> {
         facilityId: widget.facilityId,
         kind: widget.kind,
         childId: widget.existing?['id'] as String?,
+        current: widget.existing,
         data: {
-          'code': _code.text.trim(),
-          'name': _name.text.trim(),
+          'code': AccountFields.tidy(_code.text),
+          'name': AccountFields.tidy(_name.text),
           _typeField: _type,
           if (widget.kind == 'site') 'location': _location.text.trim(),
           'is_active': true,
@@ -1522,7 +1920,7 @@ class _ChildFormState extends State<_ChildForm> {
       if (!mounted) return;
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: AppTheme.red,
           content: Text('Enregistrement impossible. Vérifiez le code.'),
         ),
@@ -1551,7 +1949,7 @@ class _ChildFormState extends State<_ChildForm> {
                         labelText: 'Code *',
                         prefixIcon: Icon(Icons.tag_outlined),
                       ),
-                      validator: _required,
+                      validator: FormFields.code,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -1560,10 +1958,10 @@ class _ChildFormState extends State<_ChildForm> {
                         labelText: 'Nom *',
                         prefixIcon: Icon(Icons.badge_outlined),
                       ),
-                      validator: _required,
+                      validator: (value) => AccountFields.name(value, max: 160),
                     ),
                     const SizedBox(height: 16),
-                    DropdownButtonFormField<String>(
+                    AppSelectField<String>(
                       initialValue: _type,
                       isExpanded: true,
                       decoration: const InputDecoration(
@@ -1616,16 +2014,16 @@ class _ChildFormState extends State<_ChildForm> {
       ),
     );
   }
-
-  String? _required(String? value) =>
-      value == null || value.trim().isEmpty ? 'Champ obligatoire' : null;
 }
 
+/// La liste des FOSA.
 class _FacilityList extends StatelessWidget {
   const _FacilityList({
     required this.facilities,
     required this.emptyMessage,
+    required this.onRefresh,
     this.archived = false,
+    this.showProjects = true,
     this.onTap,
     this.onEdit,
     this.onArchive,
@@ -1634,7 +2032,13 @@ class _FacilityList extends StatelessWidget {
 
   final List<Map<String, dynamic>> facilities;
   final String emptyMessage;
+
+  /// Recharge la liste quand on la tire vers le bas.
+  final Future<void> Function() onRefresh;
   final bool archived;
+
+  /// Faux quand la page ne montre qu'un projet : son nom est déjà en haut.
+  final bool showProjects;
   final ValueChanged<Map<String, dynamic>>? onTap;
   final ValueChanged<Map<String, dynamic>>? onEdit;
   final ValueChanged<Map<String, dynamic>>? onArchive;
@@ -1652,7 +2056,7 @@ class _FacilityList extends StatelessWidget {
       );
     }
     return RefreshIndicator(
-      onRefresh: () async {},
+      onRefresh: onRefresh,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         itemCount: facilities.length,
@@ -1660,6 +2064,7 @@ class _FacilityList extends StatelessWidget {
         itemBuilder: (context, index) {
           final facility = facilities[index];
           return _FacilityCard(
+            showProjects: showProjects,
             facility: facility,
             archived: archived,
             onTap: onTap == null ? null : () => onTap!(facility),
@@ -1673,10 +2078,12 @@ class _FacilityList extends StatelessWidget {
   }
 }
 
+/// La carte d'une FOSA.
 class _FacilityCard extends StatelessWidget {
   const _FacilityCard({
     required this.facility,
     required this.archived,
+    this.showProjects = true,
     this.onTap,
     this.onEdit,
     this.onArchive,
@@ -1685,6 +2092,7 @@ class _FacilityCard extends StatelessWidget {
 
   final Map<String, dynamic> facility;
   final bool archived;
+  final bool showProjects;
   final VoidCallback? onTap;
   final VoidCallback? onEdit;
   final VoidCallback? onArchive;
@@ -1710,7 +2118,7 @@ class _FacilityCard extends StatelessWidget {
                       color: AppTheme.blue.withValues(alpha: .10),
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.local_hospital_outlined,
                       color: AppTheme.blue,
                     ),
@@ -1722,7 +2130,7 @@ class _FacilityCard extends StatelessWidget {
                       children: [
                         Text(
                           '${facility['name']}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: AppTheme.ink,
                             fontWeight: FontWeight.w800,
                             fontSize: 15,
@@ -1731,19 +2139,13 @@ class _FacilityCard extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           '${facility['code']} • ${_facilityType('${facility['facility_type']}')}',
-                          style: const TextStyle(
-                            color: AppTheme.muted,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: AppTheme.muted, fontSize: 12),
                         ),
                       ],
                     ),
                   ),
                   if (onTap != null)
-                    const Icon(
-                      Icons.chevron_right_rounded,
-                      color: AppTheme.gray,
-                    ),
+                    Icon(Icons.chevron_right_rounded, color: AppTheme.gray),
                 ],
               ),
               const SizedBox(height: 12),
@@ -1768,7 +2170,7 @@ class _FacilityCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (projects.isNotEmpty) ...[
+              if (showProjects && projects.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.centerLeft,
@@ -1776,7 +2178,7 @@ class _FacilityCard extends StatelessWidget {
                     'Projet : ${projects.map((item) => item['name']).join(', ')}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+                    style: TextStyle(color: AppTheme.muted, fontSize: 12),
                   ),
                 ),
               ],
@@ -1806,6 +2208,7 @@ class _FacilityCard extends StatelessWidget {
   }
 }
 
+/// Le nom et l'état de la FOSA.
 class _FacilityHeader extends StatelessWidget {
   const _FacilityHeader({required this.facility});
   final Map<String, dynamic> facility;
@@ -1815,9 +2218,7 @@ class _FacilityHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.sidebar, AppColors.text],
-        ),
+        color: AppColors.sidebar,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -1849,6 +2250,7 @@ class _FacilityHeader extends StatelessWidget {
   }
 }
 
+/// La liste des services, pharmacies ou sites.
 class _ChildSection extends StatelessWidget {
   const _ChildSection({
     required this.title,
@@ -1894,7 +2296,7 @@ class _ChildSection extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '$title (${values.length})',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: AppTheme.ink,
                       fontWeight: FontWeight.w800,
                     ),
@@ -1909,7 +2311,7 @@ class _ChildSection extends StatelessWidget {
               ],
             ),
             if (values.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
                 child: Text(
                   'Aucun élément enregistré.',
@@ -1925,12 +2327,16 @@ class _ChildSection extends StatelessWidget {
                     '${value['name']}',
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  subtitle: Text('${value['code']}'),
+                  subtitle: Text(
+                    value['_sync_status'] == 'pending'
+                        ? '${value['code']} · En attente de synchronisation'
+                        : '${value['code']}',
+                  ),
                   trailing: PopupMenuButton<String>(
                     tooltip: 'Actions',
                     onSelected: (action) =>
                         action == 'edit' ? onEdit(value) : onArchive(value),
-                    itemBuilder: (_) => const [
+                    itemBuilder: (_) => [
                       PopupMenuItem(
                         value: 'edit',
                         child: ListTile(
@@ -1958,13 +2364,10 @@ class _ChildSection extends StatelessWidget {
               const Divider(),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
-                leading: const Icon(
-                  Icons.inventory_2_outlined,
-                  color: AppTheme.gray,
-                ),
+                leading: Icon(Icons.inventory_2_outlined, color: AppTheme.gray),
                 title: Text(
                   'Archivés (${archivedValues.length})',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: AppTheme.muted,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1992,6 +2395,7 @@ class _ChildSection extends StatelessWidget {
   }
 }
 
+/// Une étiquette avec un nombre.
 class _CountChip extends StatelessWidget {
   const _CountChip({
     required this.icon,
@@ -2023,7 +2427,7 @@ class _CountChip extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: color,
-                  fontSize: 10,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2035,6 +2439,7 @@ class _CountChip extends StatelessWidget {
   }
 }
 
+/// Ce qu'on montre quand il n'y a rien.
 class _EmptyState extends StatelessWidget {
   const _EmptyState({
     required this.icon,
@@ -2058,7 +2463,7 @@ class _EmptyState extends StatelessWidget {
         Text(
           title,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             color: AppTheme.ink,
             fontWeight: FontWeight.w800,
             fontSize: 17,
@@ -2068,7 +2473,7 @@ class _EmptyState extends StatelessWidget {
         Text(
           message,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: AppTheme.muted),
+          style: TextStyle(color: AppTheme.muted),
         ),
         if (action != null) ...[
           const SizedBox(height: 18),
@@ -2079,9 +2484,11 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
+/// Combien il y en a.
 int _count(Map<String, dynamic> value, String key) =>
     (value[key] as List<dynamic>? ?? []).length;
 
+/// Le type de la FOSA, en français.
 String _facilityType(String type) =>
     const {
       'hospital': 'Hôpital',
@@ -2093,6 +2500,7 @@ String _facilityType(String type) =>
     }[type] ??
     type;
 
+/// Le nom français : service, pharmacie ou site.
 String _kindLabel(String kind) =>
     const {
       'department': 'Département',
@@ -2100,3 +2508,50 @@ String _kindLabel(String kind) =>
       'site': 'Site',
     }[kind] ??
     kind;
+
+/// Un petit encadré en haut d'une étape : ce qu'il reste à faire.
+class _StepNotice extends StatelessWidget {
+  const _StepNotice({required this.text, required this.color});
+  final String text;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 14),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .08),
+      border: Border.all(color: color.withValues(alpha: .4)),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.info_outline_rounded, color: color, size: 20),
+        const SizedBox(width: 10),
+        Expanded(child: Text(text)),
+      ],
+    ),
+  );
+}
+
+/// Deux champs côte à côte sur un grand écran, l'un sous l'autre sur un
+/// téléphone : leur titre n'est plus coupé (« Code ét… », vu le 22/12/2026).
+class _ResponsiveRow extends StatelessWidget {
+  const _ResponsiveRow({required this.children});
+
+  /// Les champs, chacun dans un Expanded, séparés par un SizedBox.
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth >= 560) return Row(children: children);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final child in children)
+            if (child is Expanded) child.child else const SizedBox(height: 16),
+        ],
+      );
+    },
+  );
+}

@@ -4,6 +4,7 @@ use App\Models\Permission;
 use App\Models\Role;
 use Illuminate\Database\Migrations\Migration;
 
+// Ajoute le droit de voir la configuration.
 return new class extends Migration
 {
     public function up(): void

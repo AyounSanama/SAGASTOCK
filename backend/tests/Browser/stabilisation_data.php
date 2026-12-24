@@ -1,5 +1,5 @@
 <?php
-// Loaded only by ui_server.php against its hard-coded isolated SQLite fixture.
+// Utilisé seulement par ui_server.php, sur sa base d'essai séparée.
 $organization = App\Models\Organization::where('code', 'UI-DEMO')->firstOrFail();
 $site = App\Models\Site::where('code', 'UI-SITE')->firstOrFail();
 $actor = App\Models\User::where('email', 'site_admin@ui.example')->firstOrFail();

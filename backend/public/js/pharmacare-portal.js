@@ -51,6 +51,18 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const submitter = event.submitter;
+      // Un bouton désactivé n'est pas envoyé au serveur.
+      // On recopie donc son nom et sa valeur (ex. action=continue) dans un champ caché
+      // avant de désactiver les boutons.
+      form.querySelectorAll('input[data-submitter-copy]').forEach((input) => input.remove());
+      if (submitter?.name) {
+        const copy = document.createElement('input');
+        copy.type = 'hidden';
+        copy.name = submitter.name;
+        copy.value = submitter.value ?? '';
+        copy.dataset.submitterCopy = '1';
+        form.appendChild(copy);
+      }
       form.querySelectorAll('button[type="submit"]').forEach((button) => {
         button.disabled = true;
       });
@@ -65,14 +77,6 @@ document.addEventListener('DOMContentLoaded', () => {
   if (validationSummary) {
     validationSummary.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
-
-  document.querySelectorAll('form[data-confirm]').forEach((form) => {
-    form.addEventListener('submit', (event) => {
-      if (!window.confirm(form.dataset.confirm)) {
-        event.preventDefault();
-      }
-    });
-  });
 
   const workflow = document.querySelector('[data-workflow-draft-url]');
   const workflowForm = workflow?.querySelector('form.organization-form');

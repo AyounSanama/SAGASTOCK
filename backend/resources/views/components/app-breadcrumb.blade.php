@@ -1,3 +1,4 @@
+{{-- Le chemin « Accueil > Produits », pour savoir où l'on est. --}}
 @props(['items' => []])
 <nav {{ $attributes->class('app-breadcrumb') }} aria-label="Fil d’Ariane">
     @foreach($items as $item)

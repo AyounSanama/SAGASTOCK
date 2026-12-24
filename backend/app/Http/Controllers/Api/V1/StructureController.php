@@ -19,10 +19,11 @@ use App\Services\UserScopeService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Gate;
+use App\Support\FormFields;
 
+/** Les FOSA et ce qu'il y a dedans : services, pharmacies, sites. */
 class StructureController extends Controller
 {
     public function __construct(
@@ -32,6 +33,7 @@ class StructureController extends Controller
         private HealthFacilityConfigurationService $configuration,
     ) {}
 
+    /** Montre les FOSA. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->organization($request, $organization);
@@ -40,9 +42,11 @@ class StructureController extends Controller
             'facilities' => $organization->healthFacilities()->whereIn('id', $facilityIds)->with([
                 'mission.country', 'projects:id,name', 'departments', 'archivedDepartments',
                 'pharmacies', 'archivedPharmacies', 'sites.department', 'sites.pharmacy', 'archivedSites',
+                // Les choix déjà faits : sans eux, « Modifier » repartirait de cases vides.
+                'careLevels:id,name', 'targetPopulations:id,name', 'pathologies:id,name',
             ])->when($request->string('search')->toString(), fn ($query, $search) => $query
-                ->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
-                ->orderBy('name')->paginate(20),
+                ->whereContains(['name', 'code'], $search))
+                ->orderBy('name')->orderBy('id')->paginate(20),
             'archived_facilities' => $organization->healthFacilities()->onlyTrashed()->whereIn('id', $facilityIds)->latest('deleted_at')->get(),
             'sites' => $organization->sites()->whereIn('health_facility_id', $facilityIds)
                 ->where('is_active', true)->with('healthFacility:id,name,code,locality')
@@ -55,6 +59,7 @@ class StructureController extends Controller
         ]);
     }
 
+    /** Crée une FOSA, après avoir vérifié les informations. */
     public function storeFacility(SaveHealthFacilityRequest $request, Organization $organization): JsonResponse
     {
         $facility = $this->facilities->declare($request, $organization);
@@ -63,6 +68,7 @@ class StructureController extends Controller
         return response()->json(['facility' => $this->facilities->present($facility)], 201);
     }
 
+    /** Montre la FOSA. */
     public function showFacility(Request $request, Organization $organization, HealthFacility $facility): JsonResponse
     {
         $this->facility($request, $organization, $facility);
@@ -73,6 +79,7 @@ class StructureController extends Controller
         ])]);
     }
 
+    /** Modifie la FOSA. */
     public function updateFacility(SaveHealthFacilityRequest $request, Organization $organization, HealthFacility $facility): JsonResponse
     {
         $old = $facility->toArray();
@@ -100,6 +107,7 @@ class StructureController extends Controller
         return response()->json(['count' => $products->count(), 'products' => $products]);
     }
 
+    /** Range la FOSA aux archives. Rien n’est effacé. */
     public function archiveFacility(Request $request, Organization $organization, HealthFacility $facility): JsonResponse
     {
         $this->facility($request, $organization, $facility);
@@ -109,6 +117,7 @@ class StructureController extends Controller
         return response()->json(status: 204);
     }
 
+    /** Ressort la FOSA des archives. */
     public function restoreFacility(Request $request, Organization $organization, string $facility): JsonResponse
     {
         $this->organization($request, $organization);
@@ -119,6 +128,7 @@ class StructureController extends Controller
         return response()->json(['facility' => $model]);
     }
 
+    /** Crée un service, après avoir vérifié les informations. */
     public function storeDepartment(Request $request, Organization $organization, HealthFacility $facility): JsonResponse
     {
         $this->facility($request, $organization, $facility);
@@ -126,6 +136,7 @@ class StructureController extends Controller
         return $this->created($request, 'department.created', $department, 'department');
     }
 
+    /** Modifie le service. */
     public function updateDepartment(Request $request, Organization $organization, HealthFacility $facility, Department $department): JsonResponse
     {
         $this->child($request, $organization, $facility, $department);
@@ -134,13 +145,16 @@ class StructureController extends Controller
         return response()->json(['department' => $department]);
     }
 
+    /** Range le service aux archives. Rien n’est effacé. */
     public function archiveDepartment(Request $request, Organization $organization, HealthFacility $facility, Department $department): JsonResponse
     {
         return $this->archiveChild($request, $organization, $facility, $department, 'department.archived');
     }
+    /** Ressort le service des archives. */
     public function restoreDepartment(Request $request, Organization $organization, HealthFacility $facility, string $department): JsonResponse
     { return $this->restoreChild($request, $organization, $facility, Department::onlyTrashed()->findOrFail($department), 'department.restored', 'department'); }
 
+    /** Crée une pharmacie, après avoir vérifié les informations. */
     public function storePharmacy(Request $request, Organization $organization, HealthFacility $facility): JsonResponse
     {
         $this->facility($request, $organization, $facility);
@@ -148,6 +162,7 @@ class StructureController extends Controller
         return $this->created($request, 'pharmacy.created', $pharmacy, 'pharmacy');
     }
 
+    /** Modifie la pharmacie. */
     public function updatePharmacy(Request $request, Organization $organization, HealthFacility $facility, Pharmacy $pharmacy): JsonResponse
     {
         $this->child($request, $organization, $facility, $pharmacy);
@@ -156,13 +171,16 @@ class StructureController extends Controller
         return response()->json(['pharmacy' => $pharmacy]);
     }
 
+    /** Range la pharmacie aux archives. Rien n’est effacé. */
     public function archivePharmacy(Request $request, Organization $organization, HealthFacility $facility, Pharmacy $pharmacy): JsonResponse
     {
         return $this->archiveChild($request, $organization, $facility, $pharmacy, 'pharmacy.archived');
     }
+    /** Ressort la pharmacie des archives. */
     public function restorePharmacy(Request $request, Organization $organization, HealthFacility $facility, string $pharmacy): JsonResponse
     { return $this->restoreChild($request, $organization, $facility, Pharmacy::onlyTrashed()->findOrFail($pharmacy), 'pharmacy.restored', 'pharmacy'); }
 
+    /** Crée un site, après avoir vérifié les informations. */
     public function storeSite(Request $request, Organization $organization, HealthFacility $facility): JsonResponse
     {
         $this->organization($request, $organization);
@@ -178,6 +196,7 @@ class StructureController extends Controller
         return $this->created($request, 'site.created', $site, 'site');
     }
 
+    /** Montre le site. */
     public function showSite(Request $request, Organization $organization, HealthFacility $facility, Site $site): JsonResponse
     {
         $this->child($request, $organization, $facility, $site);
@@ -185,6 +204,7 @@ class StructureController extends Controller
         return response()->json(['site' => $site->load('healthFacility.projects:id,name')]);
     }
 
+    /** Modifie le site. */
     public function updateSite(Request $request, Organization $organization, HealthFacility $facility, Site $site): JsonResponse
     {
         $this->child($request, $organization, $facility, $site);
@@ -193,13 +213,16 @@ class StructureController extends Controller
         return response()->json(['site' => $site]);
     }
 
+    /** Range le site aux archives. Rien n’est effacé. */
     public function archiveSite(Request $request, Organization $organization, HealthFacility $facility, Site $site): JsonResponse
     {
         return $this->archiveChild($request, $organization, $facility, $site, 'site.archived');
     }
+    /** Ressort le site des archives. */
     public function restoreSite(Request $request, Organization $organization, HealthFacility $facility, string $site): JsonResponse
     { return $this->restoreChild($request, $organization, $facility, Site::onlyTrashed()->findOrFail($site), 'site.restored', 'site'); }
 
+    /** Allume ou éteint un module à un endroit. */
     public function activation(Request $request, Organization $organization): JsonResponse
     {
         $this->organization($request, $organization);
@@ -218,11 +241,13 @@ class StructureController extends Controller
         return response()->json(['activation' => $activation]);
     }
 
+    /** Retrouve l’organisation de la personne. */
     private function organization(Request $request, Organization $organization): void
     {
         abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
     }
 
+    /** Vérifie que la FOSA est à cette organisation. */
     private function facility(Request $request, Organization $organization, HealthFacility $facility): void
     {
         $this->organization($request, $organization);
@@ -230,12 +255,14 @@ class StructureController extends Controller
         Gate::authorize('view', $facility);
     }
 
+    /** Vérifie que l’élément est bien dans cette FOSA. */
     private function child(Request $request, Organization $organization, HealthFacility $facility, Model $child): void
     {
         $this->facility($request, $organization, $facility);
         abort_unless($child->health_facility_id === $facility->id, 404);
     }
 
+    /** Vérifie les informations d’une FOSA. */
     private function facilityData(Request $request, Organization $organization, ?HealthFacility $facility = null): array
     {
         $data = $request->validate([
@@ -273,22 +300,24 @@ class StructureController extends Controller
         return $data;
     }
 
+    /** Vérifie les informations d’un service. */
     private function departmentData(Request $request, HealthFacility $facility, ?Department $department = null): array
     {
         return $request->validate([
             'code' => ['required', 'alpha_dash', 'max:50', Rule::unique('departments')->where('health_facility_id', $facility->id)->ignore($department?->id)],
-            'name' => ['required', 'string', 'max:160'],
+            'name' => FormFields::name(160),
             'department_type' => ['required', Rule::in(['clinical', 'pharmacy', 'laboratory', 'logistics', 'administration', 'other'])],
             'is_active' => ['sometimes', 'boolean'],
         ]);
     }
 
+    /** Vérifie les informations d’une pharmacie. */
     private function pharmacyData(Request $request, HealthFacility $facility, ?Pharmacy $pharmacy = null): array
     {
         $data = $request->validate([
             'department_id' => ['nullable', 'uuid', 'exists:departments,id'],
             'code' => ['required', 'alpha_dash', 'max:50', Rule::unique('pharmacies')->where('health_facility_id', $facility->id)->ignore($pharmacy?->id)],
-            'name' => ['required', 'string', 'max:160'],
+            'name' => FormFields::name(160),
             'pharmacy_type' => ['required', Rule::in(['central', 'hospital', 'dispensary', 'community', 'other'])],
             'is_active' => ['sometimes', 'boolean'],
         ]);
@@ -296,12 +325,13 @@ class StructureController extends Controller
         return $data;
     }
 
+    /** Vérifie les informations d’un site. */
     private function siteData(Request $request, HealthFacility $facility, ?Site $site = null): array
     {
         $data = $request->validate([
             'department_id' => ['nullable', 'uuid', 'exists:departments,id'], 'pharmacy_id' => ['nullable', 'uuid', 'exists:pharmacies,id'],
             'code' => ['required', 'alpha_dash', 'max:50', Rule::unique('sites')->where('health_facility_id', $facility->id)->ignore($site?->id)],
-            'name' => ['required', 'string', 'max:160'],
+            'name' => FormFields::name(160),
             'site_type' => ['required', Rule::in(['stock', 'dispensing', 'stock_and_dispensing', 'quarantine', 'other'])],
             'location' => ['nullable', 'string', 'max:190'], 'is_active' => ['sometimes', 'boolean'],
         ]);
@@ -310,6 +340,7 @@ class StructureController extends Controller
         return $data;
     }
 
+    /** Vérifie que l’endroit choisi est à cette organisation. */
     private function validateTarget(Organization $organization, string $type, string $id): void
     {
         $valid = match ($type) {
@@ -320,12 +351,14 @@ class StructureController extends Controller
         abort_unless($valid, 422, 'La cible ne dépend pas de cette organisation.');
     }
 
+    /** Note la création au journal, puis répond. */
     private function created(Request $request, string $event, Model $model, string $key): JsonResponse
     {
         $this->audit->record($request, $event, $model, [], $model->toArray());
         return response()->json([$key => $model], 201);
     }
 
+    /** Range aux archives un service, une pharmacie ou un site. */
     private function archiveChild(Request $request, Organization $organization, HealthFacility $facility, Model $model, string $event): JsonResponse
     {
         $this->child($request, $organization, $facility, $model);
@@ -335,6 +368,7 @@ class StructureController extends Controller
         return response()->json(status: 204);
     }
 
+    /** Ressort des archives un service, une pharmacie ou un site. */
     private function restoreChild(Request $request, Organization $organization, HealthFacility $facility, Model $model, string $event, string $key): JsonResponse
     {
         $this->child($request, $organization, $facility, $model);

@@ -14,10 +14,12 @@ use App\Models\Site;
 use App\Models\StockBalance;
 use App\Models\User;
 
+/** Prépare les chiffres du tableau de bord. */
 class DashboardService
 {
     public function __construct(private readonly UserScopeService $scopes) {}
 
+    /** Compte tout ce que la personne peut voir. */
     public function build(User $user): array
     {
         $organizationIds = $this->scopes->organizationIds($user);
@@ -41,7 +43,7 @@ class DashboardService
             'programs' => Program::whereIn('organization_id', $organizationIds)->where('is_active', true)->count(),
             'facilities' => HealthFacility::whereIn('id', $facilityIds)->count(),
             'sites' => Site::whereIn('id', $siteIds)->count(),
-            'products' => Product::whereIn('organization_id', $organizationIds)->where('is_active', true)->count(),
+            'products' => $this->productCount($user, $organizationIds, $siteIds),
             'users_total' => (clone $visibleUsers)->count(),
             'users_active' => (clone $visibleUsers)->where('is_active', true)->count(),
             'users_archived' => $user->hasPermission('users.view') ? $this->scopes->users($user, User::onlyTrashed())->count() : 0,
@@ -50,7 +52,7 @@ class DashboardService
             'stockouts' => StockBalance::whereIn('site_id', $siteIds)->where('theoretical_quantity', '<=', 0)->count(),
             'expiring_batches' => Batch::whereIn('id', StockBalance::whereIn('site_id', $siteIds)
                 ->where('theoretical_quantity', '>', 0)->select('batch_id'))
-                ->whereBetween('expires_on', [today(), today()->addDays(90)])->count(),
+                ->whereBetween('expires_on', [\App\Support\LocalTime::today(), \App\Support\LocalTime::today()->addDays(90)])->count(),
         ];
 
         $definitions = [
@@ -94,5 +96,21 @@ class DashboardService
             ->get();
 
         return compact('stats', 'widgets', 'recentProjects', 'organizationIds', 'projectIds', 'facilityIds', 'siteIds');
+    }
+
+    /**
+     * Les produits « autorisés ». Pour une FOSA (Admin Site, Utilisateur du Site) :
+     * ceux de sa Liste standard, comme dans un mouvement de stock. Pour les autres :
+     * les produits actifs de l'organisation.
+     */
+    private function productCount(User $user, $organizationIds, $siteIds): int
+    {
+        $roleCode = app(GovernanceService::class)->roleCode($user);
+        $organization = Organization::whereIn('id', $organizationIds)->first();
+        if (in_array($roleCode, ['site_admin', 'site_user'], true) && $organization && collect($siteIds)->isNotEmpty()) {
+            return app(SiteProductScope::class)->allowed($organization, $siteIds)->where('is_active', true)->count();
+        }
+
+        return Product::whereIn('organization_id', $organizationIds)->where('is_active', true)->count();
     }
 }

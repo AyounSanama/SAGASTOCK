@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use Illuminate\View\View;
 
+/** La page montrée quand un module n'est pas encore ouvert. */
 class ModulePlaceholderController extends Controller
 {
     private const MODULES = [
@@ -31,6 +32,7 @@ class ModulePlaceholderController extends Controller
         'activity-log-local' => ['Journal local', 'activity', 'activity_logs.view_local'],
     ];
 
+    /** Montre la page « module pas encore ouvert ». */
     public function show(string $module): View
     {
         abort_unless(isset(self::MODULES[$module]), 404);

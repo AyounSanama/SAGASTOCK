@@ -4,16 +4,100 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
+import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
+import '../../../core/network/form_error.dart';
 
-/// AM-112 — Configuration médicale du projet :
-/// Niveaux de soins → Populations cibles → Pathologies par population.
+/// Configuration médicale du projet :
+/// niveau de soins → populations de ce niveau → pathologies de chaque population.
 
+/// Range la réponse du serveur en fiches.
 List<Map<String, dynamic>> _maps(dynamic value) => value is List
     ? value.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
     : const [];
 
-const _levelLabels = {1: 'Niveau', 2: 'Catégorie', 3: 'Programme'};
+/// Les choix d'un niveau de soins : ses populations, et leurs pathologies.
+class MedicalLevelChoice {
+  final Set<String> populations = {};
+
+  /// Pathologie → populations concernées.
+  final Map<String, Set<String>> pathologies = {};
+
+  /// Décocher une population enlève aussi ses pathologies.
+  void setPopulation(String id, bool selected) {
+    if (selected) {
+      populations.add(id);
+      return;
+    }
+    populations.remove(id);
+    for (final linked in pathologies.values) {
+      linked.remove(id);
+    }
+  }
+
+  /// Coche ou décoche une pathologie.
+  void setPathology(String id, String population, bool selected) {
+    final linked = pathologies.putIfAbsent(id, () => {});
+    selected ? linked.add(population) : linked.remove(population);
+  }
+}
+
+/// Lit les choix enregistrés : niveau → choix du niveau.
+Map<String, MedicalLevelChoice> readMedicalLevels(
+  Map<String, dynamic> configuration,
+) => {
+  for (final level in _maps(configuration['levels']))
+    '${level['id']}': MedicalLevelChoice()
+      ..populations.addAll(
+        (level['target_population_ids'] as List? ?? const []).map(
+          (id) => '$id',
+        ),
+      )
+      ..pathologies.addAll({
+        for (final row in _maps(level['pathologies']))
+          '${row['pathology_id']}': {
+            for (final id in row['target_population_ids'] as List? ?? const [])
+              '$id',
+          },
+      }),
+};
+
+/// Prépare l'envoi au serveur, dans le même format que le site.
+List<Map<String, dynamic>> medicalLevelsPayload(
+  Map<String, MedicalLevelChoice> levels,
+) => [
+  for (final entry in levels.entries)
+    {
+      'care_level_id': entry.key,
+      'target_population_ids': entry.value.populations.toList(),
+      'pathologies': [
+        for (final row in entry.value.pathologies.entries)
+          if (row.value.isNotEmpty)
+            {
+              'pathology_id': row.key,
+              'target_population_ids': row.value.toList(),
+            },
+      ],
+    },
+];
+
+/// Résumé des cases cochées, toujours dans le même ordre,
+/// pour savoir si quelque chose a changé.
+String medicalLevelsDraft(Map<String, MedicalLevelChoice> levels) {
+  final keys = levels.keys.toList()..sort();
+  return [
+    for (final key in keys)
+      [
+        key,
+        (levels[key]!.populations.toList()..sort()).join(','),
+        for (final pathology
+            in levels[key]!.pathologies.entries.toList()
+              ..sort((a, b) => a.key.compareTo(b.key)))
+          if (pathology.value.isNotEmpty)
+            '${pathology.key}:${(pathology.value.toList()..sort()).join(',')}',
+      ].join(';'),
+  ].join('|');
+}
 
 /// Section en lecture seule (Admin Projet, Coordination).
 class MedicalConfigurationSection extends StatelessWidget {
@@ -29,13 +113,13 @@ class MedicalConfigurationSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final levels = _maps(configuration['care_levels']);
-    final populations = _maps(configuration['target_populations']);
-    final names = {
-      for (final population in populations)
-        '${population['id']}': '${population['name']}',
+    Map<String, String> names(String key) => {
+      for (final item in _maps(configuration[key]))
+        '${item['id']}': '${item['name']}',
     };
-    final pathologies = _maps(configuration['pathologies']);
+    final levels = _maps(configuration['levels']);
+    final populations = names('target_populations');
+    final pathologies = names('pathologies');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -59,53 +143,28 @@ class MedicalConfigurationSection extends StatelessWidget {
               ],
             ),
             if (configuration['is_configured'] != true)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: Text(
                   'Configuration incomplète : niveau de soins et population cible requis.',
                   style: TextStyle(color: AppTheme.orange),
                 ),
               ),
-            const SizedBox(height: 10),
-            const _Label('Niveaux de soins'),
-            _Chips(
-              values: levels
-                  .map(
-                    (level) =>
-                        '${level['name']} · ${_levelLabels[level['depth']] ?? ''}',
-                  )
-                  .toList(),
-            ),
-            const _Label('Populations cibles'),
-            _Chips(values: populations.map((p) => '${p['name']}').toList()),
-            const _Label('Pathologies'),
-            if (pathologies.isEmpty)
-              const Text('—', style: TextStyle(color: AppTheme.muted))
-            else
-              ...pathologies.map(
-                (pathology) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: '${pathology['name']} ',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        TextSpan(
-                          text:
-                              ((pathology['target_population_ids'] as List?) ??
-                                      const [])
-                                  .map((id) => names['$id'] ?? '')
-                                  .where((name) => name.isNotEmpty)
-                                  .join(', '),
-                          style: const TextStyle(color: AppTheme.muted),
-                        ),
-                      ],
-                    ),
+            for (final level in levels) ...[
+              const SizedBox(height: 14),
+              Text(
+                '${level['name']}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              for (final id in level['target_population_ids'] as List? ?? [])
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '${populations['$id'] ?? ''} : ${_pathologyNames(level, '$id', pathologies)}',
+                    style: TextStyle(color: AppTheme.muted),
                   ),
                 ),
-              ),
+            ],
           ],
         ),
       ),
@@ -113,37 +172,20 @@ class MedicalConfigurationSection extends StatelessWidget {
   }
 }
 
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-  final String text;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 10, bottom: 6),
-    child: Text(
-      text,
-      style: const TextStyle(color: AppTheme.muted, fontSize: 12),
-    ),
-  );
-}
-
-class _Chips extends StatelessWidget {
-  const _Chips({required this.values});
-  final List<String> values;
-  @override
-  Widget build(BuildContext context) => values.isEmpty
-      ? const Text('—', style: TextStyle(color: AppTheme.muted))
-      : Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: values
-              .map(
-                (value) => Chip(
-                  label: Text(value, style: const TextStyle(fontSize: 12)),
-                  visualDensity: VisualDensity.compact,
-                ),
-              )
-              .toList(),
-        );
+/// Les pathologies d'une population, dans un niveau.
+String _pathologyNames(
+  Map<String, dynamic> level,
+  String populationId,
+  Map<String, String> names,
+) {
+  final found = [
+    for (final row in _maps(level['pathologies']))
+      if ((row['target_population_ids'] as List? ?? const []).contains(
+        populationId,
+      ))
+        names['${row['pathology_id']}'] ?? '',
+  ].where((name) => name.isNotEmpty);
+  return found.isEmpty ? 'aucune pathologie' : found.join(', ');
 }
 
 /// Éditeur de la Coordination. Renvoie `true` après enregistrement.
@@ -178,26 +220,10 @@ Future<bool?> showMedicalConfigurationEditor(
     return null;
   }
   final configuration = Map<String, dynamic>.from(data['configuration'] as Map);
-  final levels = <String>{
-    for (final item in _maps(configuration['care_levels'])) '${item['id']}',
-  };
-  final populations = <String>{
-    for (final item in _maps(configuration['target_populations']))
-      '${item['id']}',
-  };
-  final links = <String, Set<String>>{
-    for (final item in _maps(configuration['pathologies']))
-      '${item['id']}': {
-        for (final id in (item['target_population_ids'] as List? ?? const []))
-          '$id',
-      },
-  };
+  final levels = readMedicalLevels(configuration);
   var options = Map<String, dynamic>.from(data['options'] as Map);
   var saving = false;
-
-  List<Map<String, dynamic>> flatten(dynamic nodes) => [
-    for (final node in _maps(nodes)) ...[node, ...flatten(node['children'])],
-  ];
+  final initialDraft = medicalLevelsDraft(levels);
 
   return showAppFormSheet<bool>(
     context: context,
@@ -211,11 +237,6 @@ Future<bool?> showMedicalConfigurationEditor(
             service: service,
             type: type,
             title: title,
-            parents: type == 'care_level'
-                ? flatten(
-                    options['care_level_tree'],
-                  ).where((node) => (node['depth'] as int? ?? 1) < 3).toList()
-                : const [],
           );
           if (added != true) return;
           final refreshed = await service.medicalConfiguration(
@@ -231,173 +252,131 @@ Future<bool?> showMedicalConfigurationEditor(
           }
         }
 
-        final treeNodes = flatten(options['care_level_tree']);
+        final levelOptions = _maps(options['care_level_tree']);
         final populationOptions = _maps(options['target_populations']);
         final pathologyOptions = _maps(options['pathologies']);
-        final selectedPopulations = populationOptions
-            .where((p) => populations.contains('${p['id']}'))
-            .toList();
+        final incomplete =
+            levels.isEmpty ||
+            levels.values.any((choice) => choice.populations.isEmpty);
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _EditorTitle(
-                '1. Niveaux de soins',
-                addLabel: 'Ajouter un service',
-                onAdd: saving
-                    ? null
-                    : () => addReference('care_level', 'Niveau de soins'),
-              ),
-              ...treeNodes.map(
-                (node) => CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.only(
-                    left: ((node['depth'] as int? ?? 1) - 1) * 20.0,
-                  ),
-                  title: Text('${node['name']}'),
-                  subtitle: Text('${node['level_label'] ?? ''}'),
-                  value: levels.contains('${node['id']}'),
-                  onChanged: saving
-                      ? null
-                      : (checked) => setSheetState(
-                          () => checked == true
-                              ? levels.add('${node['id']}')
-                              : levels.remove('${node['id']}'),
-                        ),
-                ),
-              ),
-              const Divider(height: 24),
-              _EditorTitle(
-                '2. Populations cibles',
-                onAdd: saving
-                    ? null
-                    : () =>
-                          addReference('target_population', 'Population cible'),
-              ),
-              ...populationOptions.map(
-                (population) => CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${population['name']}'),
-                  value: populations.contains('${population['id']}'),
-                  onChanged: saving
-                      ? null
-                      : (checked) => setSheetState(() {
-                          final id = '${population['id']}';
-                          if (checked == true) {
-                            populations.add(id);
-                          } else {
-                            populations.remove(id);
-                            for (final set in links.values) {
-                              set.remove(id);
-                            }
-                          }
-                        }),
-                ),
-              ),
-              const Divider(height: 24),
-              _EditorTitle(
-                '3. Pathologies par population',
-                onAdd: saving
-                    ? null
-                    : () => addReference('pathology', 'Pathologie'),
-              ),
-              if (selectedPopulations.isEmpty)
-                const Text(
-                  'Sélectionnez d’abord les populations cibles.',
+        // La garde demande avant de perdre les cases cochées.
+        return AppFormSheetGuard(
+          isDirty: () => medicalLevelsDraft(levels) != initialDraft,
+          isBusy: saving,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Cochez les niveaux couverts par le projet, puis les populations et les pathologies de chacun.',
                   style: TextStyle(color: AppTheme.muted),
-                )
-              else
-                ...pathologyOptions.map(
-                  (pathology) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${pathology['name']}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        Wrap(
-                          spacing: 6,
-                          children: selectedPopulations.map((population) {
-                            final pathologyId = '${pathology['id']}';
-                            final populationId = '${population['id']}';
-                            return FilterChip(
-                              label: Text('${population['name']}'),
-                              selected:
-                                  links[pathologyId]?.contains(populationId) ??
-                                  false,
-                              onSelected: saving
-                                  ? null
-                                  : (selected) => setSheetState(() {
-                                      final set = links.putIfAbsent(
-                                        pathologyId,
-                                        () => <String>{},
-                                      );
-                                      selected
-                                          ? set.add(populationId)
-                                          : set.remove(populationId);
-                                    }),
-                            );
-                          }).toList(),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton.cancel(
-                      onPressed: saving
-                          ? null
-                          : () => Navigator.pop(sheetContext),
+                Wrap(
+                  children: [
+                    for (final (type, label) in const [
+                      ('care_level', 'Ajouter un service'),
+                      ('target_population', 'Ajouter une population'),
+                      ('pathology', 'Ajouter une pathologie'),
+                    ])
+                      TextButton.icon(
+                        onPressed: saving
+                            ? null
+                            : () => addReference(type, label),
+                        icon: const Icon(Icons.add_circle_outline),
+                        label: Text(label),
+                      ),
+                  ],
+                ),
+                for (final level in levelOptions)
+                  MedicalLevelEditor(
+                    name: '${level['name']}',
+                    choice: levels['${level['id']}'],
+                    populations: populationOptions,
+                    pathologies: pathologyOptions,
+                    enabled: !saving,
+                    onToggle: (checked) => setSheetState(
+                      () => checked
+                          ? levels['${level['id']}'] = MedicalLevelChoice()
+                          : levels.remove('${level['id']}'),
+                    ),
+                    onChanged: () => setSheetState(() {}),
+                  ),
+                if (incomplete)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      'Cochez au moins un niveau, et une population pour chaque niveau coché.',
+                      style: TextStyle(color: AppTheme.muted),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: AppButton.save(
-                      label: 'Enregistrer',
-                      loading: saving,
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              setSheetState(() => saving = true);
-                              try {
-                                await service.saveMedicalConfiguration(
-                                  projectId: projectId,
-                                  careLevelIds: levels.toList(),
-                                  targetPopulationIds: populations.toList(),
-                                  pathologies: [
-                                    for (final entry in links.entries)
-                                      if (entry.value.isNotEmpty)
-                                        {
-                                          'pathology_id': entry.key,
-                                          'target_population_ids': entry.value
-                                              .toList(),
-                                        },
-                                  ],
-                                );
-                                if (sheetContext.mounted) {
-                                  Navigator.pop(sheetContext, true);
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton.cancel(
+                        onPressed: saving
+                            ? null
+                            : () => Navigator.pop(sheetContext),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: AppButton.save(
+                        label: 'Enregistrer',
+                        loading: saving,
+                        onPressed: saving || incomplete
+                            ? null
+                            : () async {
+                                setSheetState(() => saving = true);
+                                try {
+                                  final online = await service
+                                      .saveMedicalConfiguration(
+                                        projectId: projectId,
+                                        levels: medicalLevelsPayload(levels),
+                                      );
+                                  // Sans Internet : gardé, on le dit.
+                                  if (!online && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(pendingSyncMessage),
+                                      ),
+                                    );
+                                  }
+                                  if (sheetContext.mounted) {
+                                    Navigator.pop(sheetContext, true);
+                                  }
+                                } on DioException catch (error) {
+                                  setSheetState(() => saving = false);
+                                  if (!sheetContext.mounted) return;
+                                  ScaffoldMessenger.of(
+                                    sheetContext,
+                                  ).showSnackBar(
+                                    SnackBar(
+                                      content: Text(_errorMessage(error)),
+                                    ),
+                                  );
+                                } catch (_) {
+                                  // Toute autre panne : le bouton revient.
+                                  if (!sheetContext.mounted) return;
+                                  setSheetState(() => saving = false);
+                                  ScaffoldMessenger.of(
+                                    sheetContext,
+                                  ).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Enregistrement impossible. Réessayez.',
+                                      ),
+                                    ),
+                                  );
                                 }
-                              } on DioException catch (error) {
-                                setSheetState(() => saving = false);
-                                if (!sheetContext.mounted) return;
-                                ScaffoldMessenger.of(sheetContext).showSnackBar(
-                                  SnackBar(content: Text(_errorMessage(error))),
-                                );
-                              }
-                            },
+                              },
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -405,97 +384,143 @@ Future<bool?> showMedicalConfigurationEditor(
   );
 }
 
-String _errorMessage(DioException error) {
-  final data = error.response?.data;
-  if (data is Map && data['errors'] is Map) {
-    for (final value in (data['errors'] as Map).values) {
-      if (value is List && value.isNotEmpty) return '${value.first}';
-    }
-  }
-  if (error.response == null) {
-    return 'Connexion requise pour enregistrer la configuration médicale.';
-  }
-  return error.response?.statusCode == 403
-      ? 'Action réservée à la Coordination.'
-      : 'Enregistrement impossible. Vérifiez les informations.';
-}
+/// Une phrase simple pour cette erreur.
+String _errorMessage(DioException error) => formErrorMessage(
+  error,
+  offline: 'Connexion requise pour enregistrer la configuration médicale.',
+  fallback: 'Enregistrement impossible. Vérifiez les informations.',
+);
 
-class _EditorTitle extends StatelessWidget {
-  const _EditorTitle(this.title, {this.onAdd, this.addLabel});
-  final String title;
-  final VoidCallback? onAdd;
+/// Un niveau de soins : sa case, puis ses populations et leurs pathologies.
+class MedicalLevelEditor extends StatelessWidget {
+  const MedicalLevelEditor({
+    super.key,
+    required this.name,
+    required this.choice,
+    required this.populations,
+    required this.pathologies,
+    required this.onToggle,
+    required this.onChanged,
+    this.enabled = true,
+  });
 
-  /// Libellé visible du bouton d'ajout (sinon icône seule).
-  final String? addLabel;
+  final String name;
+
+  /// Vide quand le niveau n'est pas coché.
+  final MedicalLevelChoice? choice;
+  final List<Map<String, dynamic>> populations;
+  final List<Map<String, dynamic>> pathologies;
+  final ValueChanged<bool> onToggle;
+  final VoidCallback onChanged;
+  final bool enabled;
+
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          title,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-        ),
+  Widget build(BuildContext context) {
+    final choice = this.choice;
+    Widget chip(String label, bool selected, ValueChanged<bool> onSelected) =>
+        FilterChip(
+          label: Text(label),
+          selected: selected,
+          onSelected: enabled
+              ? (value) {
+                  onSelected(value);
+                  onChanged();
+                }
+              : null,
+        );
+    return Card(
+      margin: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CheckboxListTile(
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(
+              name,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            value: choice != null,
+            onChanged: enabled ? (value) => onToggle(value == true) : null,
+          ),
+          if (choice != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Populations cibles',
+                    style: TextStyle(color: AppTheme.muted),
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final population in populations)
+                        chip(
+                          '${population['name']}',
+                          choice.populations.contains('${population['id']}'),
+                          (value) => choice.setPopulation(
+                            '${population['id']}',
+                            value,
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (choice.populations.isNotEmpty)
+                    for (final pathology in pathologies) ...[
+                      const SizedBox(height: 10),
+                      Text('${pathology['name']}'),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final population in populations)
+                            if (choice.populations.contains(
+                              '${population['id']}',
+                            ))
+                              chip(
+                                '${population['name']}',
+                                choice.pathologies['${pathology['id']}']
+                                        ?.contains('${population['id']}') ??
+                                    false,
+                                (value) => choice.setPathology(
+                                  '${pathology['id']}',
+                                  '${population['id']}',
+                                  value,
+                                ),
+                              ),
+                        ],
+                      ),
+                    ],
+                ],
+              ),
+            ),
+        ],
       ),
-      if (addLabel != null)
-        TextButton.icon(
-          onPressed: onAdd,
-          icon: const Icon(Icons.add_circle_outline),
-          label: Text(addLabel!),
-        )
-      else
-        IconButton(
-          tooltip: 'Ajouter au référentiel',
-          onPressed: onAdd,
-          icon: const Icon(Icons.add_circle_outline),
-        ),
-    ],
-  );
+    );
+  }
 }
 
+/// Demande le nom de la nouvelle référence.
 Future<bool?> _promptReference(
   BuildContext context, {
   required OrganizationService service,
   required String type,
   required String title,
-  required List<Map<String, dynamic>> parents,
 }) {
   final code = TextEditingController();
   final name = TextEditingController();
-  String? parentId;
   final key = GlobalKey<FormState>();
   var saving = false;
   return showDialog<bool>(
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (_, setState) => AlertDialog(
-        title: Text('Ajouter : $title'),
+        title: Text(title),
         content: Form(
           key: key,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (type == 'care_level')
-                DropdownButtonFormField<String>(
-                  initialValue: parentId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Rattacher à'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Nouveau niveau (racine)'),
-                    ),
-                    ...parents.map(
-                      (node) => DropdownMenuItem(
-                        value: '${node['id']}',
-                        child: Text(
-                          '${'— ' * ((node['depth'] as int? ?? 1) - 1)}${node['name']}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                  onChanged: (value) => parentId = value,
-                ),
               TextFormField(
                 controller: code,
                 decoration: const InputDecoration(labelText: 'Code *'),
@@ -523,12 +548,16 @@ Future<bool?> _promptReference(
                     if (!(key.currentState?.validate() ?? false)) return;
                     setState(() => saving = true);
                     try {
-                      await service.addMedicalReference(
+                      final online = await service.addMedicalReference(
                         type: type,
                         code: code.text.trim(),
                         name: name.text.trim(),
-                        parentId: parentId,
                       );
+                      if (!online && dialogContext.mounted) {
+                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                          const SnackBar(content: Text(pendingSyncMessage)),
+                        );
+                      }
                       if (dialogContext.mounted) {
                         Navigator.pop(dialogContext, true);
                       }

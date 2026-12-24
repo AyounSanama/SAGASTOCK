@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+// Crée les rôles, les droits et leurs liens avec les comptes.
 return new class extends Migration
 {
     public function up(): void

@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+// Retient les demandes déjà faites, pour éviter les doublons.
 return new class extends Migration
 {
     public function up(): void

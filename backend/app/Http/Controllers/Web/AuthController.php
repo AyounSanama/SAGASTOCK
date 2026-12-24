@@ -2,13 +2,12 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Services\AccountCountryService;
+use App\Support\AccountFields;
+use App\Http\Controllers\Concerns\ParsesUserScope;
 use App\Http\Controllers\Controller;
-use App\Models\HealthFacility;
 use App\Models\Mission;
-use App\Models\Organization;
 use App\Models\Permission;
-use App\Models\Project;
-use App\Models\Site;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\GovernanceService;
@@ -20,18 +19,22 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 use App\Support\PasswordPolicy;
 use Illuminate\View\View;
 
+/** La porte d'entrée : connexion et déconnexion. */
 class AuthController extends Controller
 {
+    use ParsesUserScope;
     public function __construct(
         private AuditService $audit,
         private UserScopeService $scopes,
         private GovernanceService $governance,
+        private AccountCountryService $countries,
+        private \App\Services\LoginGuardService $guard,
     ) {}
 
+    /** Montre la page de connexion. */
     public function create(): View|RedirectResponse
     {
         if (Auth::check()) {
@@ -41,12 +44,13 @@ class AuthController extends Controller
         return view('auth.login');
     }
 
+    /** Vérifie l’identifiant et le mot de passe, puis ouvre la session. */
     public function store(Request $request): RedirectResponse
     {
         $this->clearAuthenticatedSession($request);
 
         $data = $request->validate(['login' => ['required', 'string', 'max:190'], 'password' => ['required']]);
-        $user = User::where('email', $data['login'])->orWhere('username', strtolower($data['login']))->first();
+        $user = User::where('email', mb_strtolower(trim($data['login'])))->orWhere('username', mb_strtolower(trim($data['login'])))->first();
         if ($user?->locked_until?->isFuture()) {
             return back()->withErrors(['login' => 'Compte temporairement verrouillé. Réessayez plus tard.'])->onlyInput('login');
         }
@@ -56,8 +60,11 @@ class AuthController extends Controller
         }
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             if ($user) {
-                $attempts = $user->failed_login_attempts + 1;
-                $user->update(['failed_login_attempts' => $attempts, 'locked_until' => $attempts >= 5 ? now()->addMinutes(15) : null]);
+                $this->guard->recordFailure($user);
+                $this->audit->record($request, 'auth.login_failed', $user);
+            } else {
+                // Personne ne porte ce nom. On ne recopie pas ce qui a été tapé : c'est parfois un mot de passe.
+                $this->audit->record($request, 'auth.unknown_login', null);
             }
 
             return back()->withErrors(['login' => 'Identifiants incorrects.'])->onlyInput('login');
@@ -71,9 +78,28 @@ class AuthController extends Controller
         if ($reason = \App\Http\Middleware\EnsureAccountIsActive::blockingReason($user)) {
             return back()->withErrors(['login' => $reason])->onlyInput('login');
         }
-        Auth::login($user, $request->boolean('remember'));
-        $user->update(['last_login_at' => now(), 'failed_login_attempts' => 0, 'locked_until' => null]);
+        // Cette personne a une deuxième porte : on lui demande le code de son téléphone.
+        if ($user->hasTwoFactor()) {
+            // On change le numéro de la visite, puis on garde un petit papier : « mot de passe déjà vérifié ».
+            $request->session()->regenerate();
+            $request->session()->put(TwoFactorChallengeController::SESSION_KEY, [
+                'user_id' => $user->id, 'remember' => $request->boolean('remember'),
+                'password' => hash('sha256', $user->password), 'at' => now()->getTimestamp(),
+            ]);
+
+            return redirect()->route('two-factor.challenge');
+        }
+
+        return $this->enter($request, $user, $request->boolean('remember'));
+    }
+
+    /** La personne a passé tous les contrôles : on ouvre sa visite et on l'emmène sur sa page. */
+    public function enter(Request $request, User $user, bool $remember): RedirectResponse
+    {
+        Auth::login($user, $remember);
+        $this->guard->recordSuccess($user);
         $request->session()->regenerate();
+        $this->audit->record($request, 'auth.login', $user);
 
         if (Auth::user()->must_change_password) {
             return redirect()->route('profile.show')
@@ -89,9 +115,13 @@ class AuthController extends Controller
         return redirect()->intended(route($this->governance->landingRoute(Auth::user())));
     }
 
+    /** Déconnecte la personne. */
     public function destroy(Request $request): RedirectResponse
     {
         $this->clearAuthenticatedSession($request);
+        if ($request->user()) {
+            $this->audit->record($request, 'auth.logout', $request->user());
+        }
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -99,6 +129,7 @@ class AuthController extends Controller
         return redirect('/login');
     }
 
+    /** Montre la liste des comptes que la personne peut voir. */
     public function dashboard(Request $request): View
     {
         $this->authorizeUsers('users.view');
@@ -106,7 +137,7 @@ class AuthController extends Controller
         return view('dashboard.index', [
             'users' => $this->scopes->users(Auth::user(), User::with('roles'))
                 ->when($request->string('search')->toString(), fn ($query, $search) => $query
-                    ->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%")))
+                    ->whereContains(['name', 'email', 'phone'], $search))
                 ->when($request->filled('role_id'), fn ($query) => $query->whereHas('roles', fn ($roles) => $roles->whereKey($request->integer('role_id'))))
                 ->when($request->get('status') === 'active', fn ($query) => $query->where('is_active', true))
                 ->when($request->get('status') === 'inactive', fn ($query) => $query->where('is_active', false))
@@ -117,6 +148,7 @@ class AuthController extends Controller
         ]);
     }
 
+    /** Ouvre la page pour créer un compte. */
     public function createUser(Request $request): RedirectResponse
     {
         abort_unless(
@@ -124,12 +156,18 @@ class AuthController extends Controller
                 || $request->user()->hasPermission('users.create_site_admin'),
             403,
         );
+        // On met la saisie au propre, puis on la vérifie (mêmes règles que le téléphone).
+        $scope = explode(':', (string) $request->string('scope'), 2);
+        AccountFields::prepare($request, $request->filled('mission_id')
+            ? $this->countries->forScope('mission', $request->input('mission_id'))
+            : $this->countries->forScope($scope[0], $scope[1] ?? null));
         $data = $request->validate([
-            'first_name' => ['required', 'string', 'max:80'],
-            'last_name' => ['required', 'string', 'max:80'],
-            'username' => ['required', 'alpha_dash', 'max:80', 'unique:users,username'],
-            'email' => ['required', 'email', 'max:190', 'unique:users,email'],
-            'phone' => ['nullable', 'string', 'max:40'],
+            'first_name' => AccountFields::name(),
+            'last_name' => AccountFields::name(),
+            'username' => AccountFields::username(),
+            'email' => AccountFields::email(),
+            'phone' => AccountFields::phone(),
+            'address' => AccountFields::address(),
             'role_id' => ['required', 'integer', 'exists:roles,id'],
             'scope' => ['nullable', 'string', 'max:100'],
             'organization_id' => ['nullable', 'uuid', 'exists:organizations,id'],
@@ -182,19 +220,20 @@ class AuthController extends Controller
             abort_unless($this->scopes->allowsScope($request->user(), $scopeType, $scopeId), 403);
         }
         abort_unless($this->governance->canAssign($request->user(), $role, $scopeType, $scopeId), 403);
-        $generated = empty($data['password']);
-        $password = $generated ? Str::password(16, symbols: true) : $data['password'];
+        $password = empty($data['password']) ? Str::password(16, symbols: true) : $data['password'];
         $user = User::create([
             'name' => trim($data['first_name'].' '.$data['last_name']),
             'first_name' => $data['first_name'],
             'last_name' => $data['last_name'],
-            'username' => strtolower($data['username']),
+            'username' => $data['username'],
             'email' => $data['email'],
             'phone' => $data['phone'] ?? null,
+            ...AccountFields::addressChange($data),
             'organization_id' => $organization?->id,
             'password' => $password,
             'is_active' => $request->boolean('is_active', true),
-            'must_change_password' => $generated || $request->boolean('must_change_password'),
+            // Quelqu'un d'autre connaît ce mot de passe : la personne le change toujours à sa première connexion.
+            'must_change_password' => true,
             'read_only' => $this->governance->createsReadOnlyAccount($request->user(), $role),
         ]);
         $user->roles()->sync([$data['role_id'] => ['scope_type' => $scopeType, 'scope_id' => $scopeId]]);
@@ -221,77 +260,43 @@ class AuthController extends Controller
         return $response;
     }
 
-    public function updateUser(Request $request, User $user): RedirectResponse
+    /** Donne un mot de passe provisoire à un compte. */
+    public function resetUserPassword(Request $request, User $user): RedirectResponse
     {
-        $this->authorizeUsers('users.manage');
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'email' => ['required', 'email', Rule::unique('users')->ignore($user->id)],
-            'phone' => ['nullable', 'string', 'max:40'],
-            'is_active' => ['nullable', 'boolean'],
-            'role_id' => ['required', 'integer', 'exists:roles,id'],
-            'scope' => ['required', 'string', 'max:100'],
-        ]);
-        [$scopeType, $scopeId] = $this->parseScope($data['scope']);
-        Gate::authorize('update', $user);
-        abort_unless($this->scopes->allowsScope($request->user(), $scopeType, $scopeId), 403);
-        $role = $this->scopes->assignableRoles($request->user())->findOrFail($data['role_id']);
-        abort_unless($this->governance->canAssign($request->user(), $role, $scopeType, $scopeId), 403);
-        $old = $user->only(['name', 'email', 'phone', 'is_active']);
-        $user->update([
-            'name' => $data['name'],
-            'email' => $data['email'],
-            'phone' => $data['phone'] ?? null,
-            'is_active' => $request->boolean('is_active'),
-        ]);
-        $user->roles()->sync([$data['role_id'] => ['scope_type' => $scopeType, 'scope_id' => $scopeId]]);
-        $this->audit->record($request, 'user.updated', $user, $old, [
-            ...$user->only(['name', 'email', 'phone', 'is_active']),
-            'role_id' => $data['role_id'],
-            'scope_type' => $scopeType,
-            'scope_id' => $scopeId,
-        ]);
+        // Même règle que l'API : « users.manage » ou le droit délégué de l'Admin Projet.
+        abort_unless($request->user()->hasPermission('users.manage') || $request->user()->hasPermission('users.update_site_admin'), 403);
+        Gate::authorize('resetPassword', $user);
+        // La personne choisit elle-même son nouveau mot de passe, par e-mail
+        // (décision du porteur, 22/12/2026).
+        $result = app(\App\Services\ManagedPasswordReset::class)->reset($user);
+        $this->audit->record($request, 'user.password_reset', $user);
 
-        return back()->with('success', 'Utilisateur mis à jour.');
+        return $result === \App\Services\ManagedPasswordReset::MAILED
+            ? back()->with('success', "Mot de passe réinitialisé. {$user->name} a reçu un e-mail pour choisir son nouveau mot de passe.")
+            : back()->with('error', "Mot de passe réinitialisé, mais l’e-mail n’a pas pu partir. {$user->name} devra utiliser « Mot de passe oublié » sur la page de connexion.");
     }
 
-    public function resetUserPassword(Request $request, User $user): RedirectResponse
+    /** La personne a perdu son téléphone : l'administrateur retire sa deuxième clé, elle pourra en refaire une. */
+    public function resetTwoFactor(Request $request, User $user, \App\Services\TwoFactorService $twoFactor): RedirectResponse
     {
         $this->authorizeUsers('users.manage');
         Gate::authorize('resetPassword', $user);
-        $temporary = Str::password(16, symbols: true);
-        $user->update(['password' => $temporary, 'must_change_password' => true]);
-        $user->tokens()->delete();
-        $this->audit->record($request, 'user.password_reset', $user);
+        // Pour soi-même, on passe par ses Paramètres, qui demandent le mot de passe et un code.
+        abort_if($request->user()->is($user), 422, 'Utilisez vos Paramètres pour votre propre compte.');
+        $twoFactor->disable($user);
+        $this->audit->record($request, 'two_factor.reset', $user);
 
-        return back()->with('success', 'Mot de passe réinitialisé. L’utilisateur devra le modifier lors de sa prochaine connexion.');
+        return back()->with('success', 'Double authentification retirée. L’utilisateur pourra la réactiver dans ses Paramètres.');
     }
 
-    private function parseScope(string $scope): array
-    {
-        if ($scope === 'platform') {
-            return ['platform', null];
-        }
-        [$type, $id] = array_pad(explode(':', $scope, 2), 2, null);
-        abort_unless($id && in_array($type, ['organization', 'mission', 'project', 'facility', 'site'], true), 422, 'Périmètre invalide.');
-        $exists = match ($type) {
-            'organization' => Organization::whereKey($id)->exists(),
-            'mission' => Mission::whereKey($id)->exists(),
-            'project' => Project::whereKey($id)->exists(),
-            'facility' => HealthFacility::whereKey($id)->exists(),
-            'site' => Site::whereKey($id)->exists(),
-        };
-        abort_unless($exists, 422, 'Périmètre introuvable.');
-
-        return [$type, $id];
-    }
-
+    /** Refuse si la personne n’a pas le droit demandé. */
     private function authorizeUsers(string $permission): void
     {
         $user = Auth::user();
         abort_unless($user instanceof User && $user->hasPermission($permission), 403);
     }
 
+    /** Efface tout ce que la session gardait de la personne. */
     private function clearAuthenticatedSession(Request $request): void
     {
         $keys = [

@@ -1,3 +1,4 @@
+{{-- Les étapes 3 à 12 de l'assistant. --}}
 @php
     $keys = array_flip(\App\Http\Controllers\Web\ConfigurationWizardController::STEPS);
     $stepKey = $keys[$activeStep];
@@ -24,7 +25,8 @@
         @else<span class="status-badge">En cours</span>@endif
     </header>
     @if(session('success'))<div class="alert success" role="status">{{ session('success') }}</div>@endif
-    @if($errors->any())<div class="alert error" role="alert">Le formulaire contient des erreurs. Vérifiez les champs signalés.</div>@endif
+    {{-- Liste toutes les erreurs envoyées par le serveur, pour qu'aucune ne reste cachée. --}}
+    @if($errors->any())<div class="alert error" role="alert">Le formulaire contient des erreurs :<ul>@foreach($errors->all() as $message)<li>{{ $message }}</li>@endforeach</ul></div>@endif
     @if($currentEntity)
         <div class="entity-actions">
             <div><strong>{{ $currentEntity->name }}</strong><small>Élément actuellement configuré</small></div>
@@ -128,7 +130,7 @@
                         @php($scopeType=$accountRole?->pivot?->scope_type)
                         @php($scopeId=$accountRole?->pivot?->scope_id)
                         @php($scopeLabel=match($scopeType){'organization'=>$organization->name,'project'=>$projects->firstWhere('id',$scopeId)?->name ?? 'Projet indisponible','site'=>$sites->firstWhere('id',$scopeId)?->name ?? 'Site indisponible',default=>'Non défini'})
-                        <tr><td><strong>{{ $account->name }}</strong><small>{{ $account->username ? '@'.$account->username : '' }}</small></td><td>{{ $account->email }}</td><td>{{ $accountRole?->name ?? 'Sans rôle' }}</td><td><span class="scope-label">{{ ucfirst($scopeType ?? 'inconnu') }} · {{ $scopeLabel }}</span></td><td><span class="status-badge {{ $account->is_active ? 'success' : 'error' }}">{{ $account->is_active ? 'Actif' : 'Suspendu' }}</span></td><td>{{ $account->created_at?->format('d/m/Y') }}</td><td><div class="users-access-actions"><a class="button outline compact" href="{{ route('users.show',$account) }}">Voir</a><a class="button outline compact" href="{{ route('users.edit',$account) }}">Modifier</a><form method="post" action="{{ route('configuration.users.load',['user'=>$account,'_flow'=>$workflow->workflow_id]) }}">@csrf<button class="button primary compact" type="submit" @disabled(!$account->is_active || !$accountRole)>Charger ce compte et continuer</button></form></div></td></tr>
+                        <tr><td><strong>{{ $account->name }}</strong><small>{{ $account->username ? '@'.$account->username : '' }}</small></td><td>{{ $account->email }}</td><td>{{ $accountRole?->name ?? 'Sans rôle' }}</td><td><span class="scope-label">{{ ucfirst($scopeType ?? 'inconnu') }} · {{ $scopeLabel }}</span></td><td><span class="status-badge {{ $account->is_active ? 'success' : 'error' }}">{{ $account->is_active ? 'Actif' : 'Suspendu' }}</span></td><td>{{ $account->created_at?->local()->format('d/m/Y') }}</td><td><x-app-action-menu><a class="button outline compact" href="{{ route('users.show',$account) }}">Voir</a><a class="button outline compact" href="{{ route('users.edit',$account) }}">Modifier</a><button class="button primary compact" type="submit" form="load-{{ $account->id }}" @disabled(!$account->is_active || !$accountRole)>Charger ce compte et continuer</button></x-app-action-menu></td></tr>
                     @endforeach
                     </tbody></table></div>
                 @endif
@@ -151,9 +153,14 @@
         </footer>
     </form>
     @if($activeStep===11)
+    {{-- Formulaires « Charger ce compte » : placés hors du grand formulaire,
+         car un formulaire ne peut pas être dans un autre. Le bouton du menu les vise avec form="load-…". --}}
+    @foreach($configuredUsers as $account)
+    <form id="load-{{ $account->id }}" method="post" action="{{ route('configuration.users.load',['user'=>$account,'_flow'=>$workflow->workflow_id]) }}">@csrf</form>
+    @endforeach
     <x-form-sheet id="configuration-user-create-sheet" title="Ajouter un utilisateur" description="Créez un compte et attribuez-lui un rôle adapté au workflow." width="820px">
       @if($errors->any())<div class="form-sheet-error">{{ $errors->first() }}</div>@endif
-      <form method="post" action="{{ route('configuration.users.store', ['_flow'=>$workflow->workflow_id]) }}" data-loading-form>@csrf
+      <form method="post" action="{{ route('configuration.users.store', ['_flow'=>$workflow->workflow_id]) }}" data-loading-form data-single-submit>@csrf
         <div class="form-grid two-columns">
           <label class="field">Prénom <b>*</b><input name="first_name" value="{{ old('first_name') }}" required></label><label class="field">Nom <b>*</b><input name="last_name" value="{{ old('last_name') }}" required></label>
           <label class="field">Adresse e-mail <b>*</b><input type="email" name="email" value="{{ old('email') }}" required></label><label class="field">Téléphone<input name="phone" value="{{ old('phone') }}"></label>
@@ -164,6 +171,6 @@
       </form>
     </x-form-sheet>
     <style>.users-access-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.users-access-head h3,.users-access-head p{margin:0}.users-access-head p{margin-top:6px;color:var(--pc-color-text-muted)}.users-access-count{margin:18px 0 10px;color:var(--pc-color-text-muted);font-weight:750}.users-access-table-wrap{overflow:auto;border:1px solid var(--pc-color-border);border-radius:14px}.users-access-table{width:100%;min-width:1080px;border-collapse:collapse}.users-access-table th{padding:12px;background:var(--pc-color-background);text-align:left;color:var(--pc-color-text-muted);font-size:12px}.users-access-table td{padding:13px;border-top:1px solid var(--pc-color-border);vertical-align:middle}.users-access-table td strong,.users-access-table td small{display:block}.users-access-table td small{color:var(--pc-color-text-muted);margin-top:3px}.users-access-actions{display:flex;gap:6px;align-items:center}.users-access-actions form{margin:0}.compact{min-height:36px!important;padding:7px 10px!important;font-size:12px!important}.scope-label{white-space:nowrap}@media(max-width:760px){.users-access-head{flex-direction:column}.users-access-head .button{width:100%}}</style>
-    @if($errors->any())<script>document.addEventListener('DOMContentLoaded',()=>document.getElementById('configuration-user-create-sheet')?.showModal())</script>@endif
+    @if($errors->any())<script nonce="{{ Vite::cspNonce() }}">document.addEventListener('DOMContentLoaded',()=>document.getElementById('configuration-user-create-sheet')?.showModal())</script>@endif
     @endif
 </section>

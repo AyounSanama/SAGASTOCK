@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/data/local_first_repository.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/security/offline_password.dart';
+import '../../../core/sync/offline_operation_service.dart';
 
 /// Encode les listes multipart selon la convention comprise par PHP/Laravel.
 FormData buildOrganizationCreationFormData(
@@ -29,6 +32,7 @@ FormData buildOrganizationCreationFormData(
   return data;
 }
 
+/// Les organisations, coordinations, projets, bailleurs et programmes.
 class OrganizationService {
   OrganizationService({
     ApiClient? client,
@@ -42,17 +46,54 @@ class OrganizationService {
       storage: _storage,
       database: database,
     );
+    _operations = OfflineOperationService(
+      client: _client,
+      database: database,
+      storage: _storage,
+    );
   }
 
   late final ApiClient _client;
   late final FlutterSecureStorage _storage;
   late final LocalFirstRepository _repository;
+  late final OfflineOperationService _operations;
 
+  /// Le message quand une organisation est créée avec un mot de passe tapé,
+  /// sans Internet : ce mot de passe ne doit jamais rester dans le téléphone.
+  /// Même règle pour l'Admin Projet créé avec le projet.
+  static const typedProjectPasswordNeedsNetwork =
+      'Sans Internet, laissez le mot de passe vide : l’application en fabrique un, à remettre en main propre.';
+
+  static const typedPasswordNeedsNetwork =
+      'Sans Internet, choisissez le mode « Invitation » : un mot de passe temporaire ne peut pas être gardé sur le téléphone.';
+
+  /// Joint la clé de la personne à la demande.
   Future<Options> _authorized() async {
     final token = await _storage.read(key: 'auth_token');
     return Options(headers: {'Authorization': 'Bearer $token'});
   }
 
+  /// Les organisations archivées (copie du téléphone sans réseau).
+  Future<List<Map<String, dynamic>>> archivedOrganizations() =>
+      _repository.list(
+        collection: 'organizations.archived',
+        endpoint: '/organizations/archived',
+        responseItems: (body) =>
+            (body['data'] ?? body['organizations']) as List<dynamic>? ??
+            const [],
+      );
+
+  /// Ressort une organisation des archives. Rend faux si cela attend le
+  /// réseau (elle quitte tout de suite la liste des archives du téléphone).
+  Future<bool> restoreOrganization(String id) => _repository.mutateEntityState(
+    collection: 'organizations.archived',
+    organizationId: null,
+    remoteId: id,
+    endpoint: '/organizations/archived/$id/restore',
+    deleted: true,
+  );
+
+  /// Lit une liste.
   Future<List<Map<String, dynamic>>> list({String search = ''}) async {
     return _repository.list(
       collection: 'organizations',
@@ -61,6 +102,7 @@ class OrganizationService {
     );
   }
 
+  /// Crée.
   Future<Map<String, dynamic>> create(
     Map<String, dynamic> payload, {
     XFile? logo,
@@ -74,14 +116,39 @@ class OrganizationService {
               filename: logo.name,
             ),
     );
-    final response = await _client.dio.post<Map<String, dynamic>>(
-      '/organizations',
-      data: data,
-      options: await _authorized(),
-    );
-    return response.data ?? const {};
+    try {
+      final response = await _client.dio.post<Map<String, dynamic>>(
+        '/organizations',
+        data: data,
+        options: await _authorized(),
+      );
+      return response.data ?? const {};
+    } on DioException catch (error) {
+      if (error.response != null) rethrow;
+      // Sans Internet : un mot de passe tapé ne part jamais dans la file.
+      if ('${payload['admin_password'] ?? ''}'.isNotEmpty) {
+        throw const OfflineActionException(typedPasswordNeedsNetwork);
+      }
+      final queued = <String, dynamic>{
+        for (final entry in payload.entries)
+          if (entry.value != null) entry.key: entry.value,
+        if (logo != null && logo.path.isNotEmpty) ...{
+          '_attachment_path': logo.path,
+          '_attachment_name': logo.name,
+          '_attachment_field': 'logo',
+        },
+      };
+      final online = await _operations.execute(
+        method: 'POST',
+        endpoint: '/organizations',
+        payload: queued,
+        entityType: 'organizations',
+      );
+      return online ? const {} : const {'offline': true};
+    }
   }
 
+  /// Les pays.
   Future<List<Map<String, dynamic>>> countries() async {
     return _repository.list(
       collection: 'countries',
@@ -90,12 +157,24 @@ class OrganizationService {
     );
   }
 
+  /// Un projet.
   Future<Map<String, dynamic>> project({
     required String projectId,
     required String organizationId,
   }) => _repository.document(
     collection: 'project.current',
     endpoint: '/projects/$projectId',
+    organizationId: organizationId,
+    query: {'project_id': projectId},
+  );
+
+  /// Tableau de bord du projet (Admin Projet), gardé pour le hors ligne.
+  Future<Map<String, dynamic>> projectDashboard({
+    required String projectId,
+    required String organizationId,
+  }) => _repository.document(
+    collection: 'project.dashboard',
+    endpoint: '/projects/$projectId/dashboard',
     organizationId: organizationId,
     query: {'project_id': projectId},
   );
@@ -111,55 +190,37 @@ class OrganizationService {
     query: {'project_id': projectId},
   );
 
-  /// Écriture réservée à la Coordination, envoyée en ligne (même endpoint
-  /// et mêmes règles que le portail Web).
-  Future<Map<String, dynamic>> saveMedicalConfiguration({
+  /// Écriture réservée à la Coordination (même adresse et mêmes règles que
+  /// le portail Web). Sans Internet, elle attend dans la file et part au
+  /// retour du réseau. Rend faux dans ce cas.
+  Future<bool> saveMedicalConfiguration({
     required String projectId,
-    required List<String> careLevelIds,
-    required List<String> targetPopulationIds,
-    required List<Map<String, dynamic>> pathologies,
-  }) async {
-    final response = await _client.dio.put<Map<String, dynamic>>(
-      '/projects/$projectId/medical-configuration',
-      options: await _authorized(),
-      data: {
-        'care_level_ids': careLevelIds,
-        'target_population_ids': targetPopulationIds,
-        'pathologies': pathologies,
-      },
-    );
-    return response.data ?? const {};
-  }
-
-  /// AM-111 / AM-112 — Référentiel médical de la Coordination.
-  Future<Map<String, dynamic>> medicalReferences() async {
-    final response = await _client.dio.get<Map<String, dynamic>>(
-      '/projects/medical-references',
-      options: await _authorized(),
-    );
-    return response.data ?? const {};
-  }
+    required List<Map<String, dynamic>> levels,
+    String? organizationId,
+  }) => _operations.execute(
+    method: 'PUT',
+    endpoint: '/projects/$projectId/medical-configuration',
+    payload: {'levels': levels},
+    entityType: 'medical_configuration',
+    organizationId: organizationId,
+  );
 
   /// [type] : `care_level`, `target_population` ou `pathology`.
-  Future<void> addMedicalReference({
+  /// Rend faux si l'ajout attend le réseau.
+  Future<bool> addMedicalReference({
     required String type,
     required String code,
     required String name,
-    String? parentId,
-  }) async {
-    await _client.dio.post<void>(
-      type == 'care_level'
-          ? '/projects/medical-references/care-levels'
-          : '/projects/medical-references/$type',
-      options: await _authorized(),
-      data: {
-        'code': code,
-        'name': name,
-        if (parentId != null && parentId.isNotEmpty) 'parent_id': parentId,
-      },
-    );
-  }
+  }) => _operations.execute(
+    method: 'POST',
+    endpoint: type == 'care_level'
+        ? '/projects/medical-references/care-levels'
+        : '/projects/medical-references/$type',
+    payload: {'code': code, 'name': name},
+    entityType: 'medical_configuration',
+  );
 
+  /// Les pays d'une organisation.
   Future<List<Map<String, dynamic>>> organizationCountries(
     String organizationId,
   ) async {
@@ -182,7 +243,7 @@ class OrganizationService {
       );
       final userJson = await _storage.read(key: 'cached_user');
       if (userJson == null) return const [];
-      // The cached login payload remains the authority for the offline scope.
+      // Sans réseau, la fiche gardée à la connexion fixe ce que la personne peut voir.
       final user = jsonDecode(userJson) as Map<String, dynamic>;
       final allowed =
           ((user['organization'] as Map?)?['countries'] as List? ?? const [])
@@ -195,6 +256,7 @@ class OrganizationService {
     }
   }
 
+  /// Les coordinations.
   Future<List<Map<String, dynamic>>> missions(
     String organizationId, {
     String search = '',
@@ -231,6 +293,7 @@ class OrganizationService {
         .toList(growable: false);
   }
 
+  /// Crée une coordination.
   Future<bool> createMission({
     required String organizationId,
     required String countryId,
@@ -266,6 +329,7 @@ class OrganizationService {
     );
   }
 
+  /// Modifie une coordination.
   Future<bool> updateMission({
     required String organizationId,
     required String missionId,
@@ -303,6 +367,7 @@ class OrganizationService {
     );
   }
 
+  /// Range une coordination aux archives.
   Future<bool> archiveMission({
     required String organizationId,
     required String missionId,
@@ -315,6 +380,7 @@ class OrganizationService {
     method: 'DELETE',
   );
 
+  /// Ressort une coordination des archives.
   Future<bool> restoreMission({
     required String organizationId,
     required String missionId,
@@ -327,8 +393,10 @@ class OrganizationService {
     deleted: false,
   );
 
+  /// Prépare une date pour le serveur.
   String? _date(DateTime? value) => value?.toIso8601String().split('T').first;
 
+  /// Les projets.
   Future<List<Map<String, dynamic>>> projects({
     required String organizationId,
     String? missionId,
@@ -349,6 +417,7 @@ class OrganizationService {
     );
   }
 
+  /// Les choix pour créer un projet.
   Future<Map<String, dynamic>> projectSetup(String organizationId) =>
       _repository.document(
         collection: 'projects.setup',
@@ -356,81 +425,212 @@ class OrganizationService {
         endpoint: '/organizations/$organizationId/projects-setup',
       );
 
-  Future<Map<String, dynamic>> createDonor({
+  /// Crée un bailleur. Rend faux s'il attend le réseau : il apparaît tout
+  /// de suite dans les choix du projet, avec un numéro « local-… » que la
+  /// synchronisation remplace par le vrai.
+  Future<bool> createDonor({
     required String organizationId,
     required String code,
     required String name,
-  }) async {
-    final response = await _client.dio.post<Map<String, dynamic>>(
-      '/organizations/$organizationId/donors',
-      data: {'code': code, 'name': name, 'is_active': true},
-      options: await _authorized(),
-    );
-    return Map<String, dynamic>.from(response.data?['donor'] as Map);
-  }
+  }) => _createFundingReference(
+    organizationId: organizationId,
+    donor: true,
+    code: code,
+    name: name,
+  );
 
-  Future<Map<String, dynamic>> createProgram({
+  /// Crée un programme. Rend faux s'il attend le réseau.
+  Future<bool> createProgram({
     required String organizationId,
     required String code,
     required String name,
+  }) => _createFundingReference(
+    organizationId: organizationId,
+    donor: false,
+    code: code,
+    name: name,
+  );
+
+  /// Crée un bailleur ou un programme, avec ou sans Internet.
+  Future<bool> _createFundingReference({
+    required String organizationId,
+    required bool donor,
+    required String code,
+    required String name,
+    String? localReference,
   }) async {
-    final response = await _client.dio.post<Map<String, dynamic>>(
-      '/organizations/$organizationId/programs',
-      data: {'code': code, 'name': name, 'is_active': true},
-      options: await _authorized(),
+    final kind = donor ? 'donors' : 'programs';
+    final reference = localReference ?? 'local-${const Uuid().v4()}';
+    final payload = {'code': code, 'name': name, 'is_active': true};
+    final online = await _repository.mutate(
+      collection: kind,
+      organizationId: organizationId,
+      endpoint: '/organizations/$organizationId/$kind',
+      method: 'POST',
+      payload: payload,
+      localReference: reference,
     );
-    return Map<String, dynamic>.from(response.data?['program'] as Map);
+    if (!online) {
+      await _changeSetup(organizationId, (setup) {
+        setup[kind] = [
+          ..._rows(setup[kind]),
+          {'id': reference, ...payload, '_sync_status': 'pending'},
+        ];
+        return setup;
+      });
+    }
+    return online;
   }
 
-  Future<void> updateDonor({
+  /// Modifie un bailleur. Rend faux si cela attend le réseau.
+  Future<bool> updateDonor({
     required String organizationId,
     required String donorId,
     required String code,
     required String name,
-  }) async {
-    await _client.dio.put<void>(
-      '/organizations/$organizationId/donors/$donorId',
-      data: {'code': code, 'name': name, 'is_active': true},
-      options: await _authorized(),
-    );
-  }
+  }) => _updateFundingReference(
+    organizationId: organizationId,
+    referenceId: donorId,
+    donor: true,
+    code: code,
+    name: name,
+  );
 
-  Future<void> updateProgram({
+  /// Modifie un programme. Rend faux si cela attend le réseau.
+  Future<bool> updateProgram({
     required String organizationId,
     required String programId,
     required String code,
     required String name,
-  }) async {
-    await _client.dio.put<void>(
-      '/organizations/$organizationId/programs/$programId',
-      data: {'code': code, 'name': name, 'is_active': true},
-      options: await _authorized(),
-    );
-  }
+  }) => _updateFundingReference(
+    organizationId: organizationId,
+    referenceId: programId,
+    donor: false,
+    code: code,
+    name: name,
+  );
 
-  Future<void> archiveFundingReference({
+  /// Modifie un bailleur ou un programme, avec ou sans Internet.
+  Future<bool> _updateFundingReference({
     required String organizationId,
     required String referenceId,
     required bool donor,
+    required String code,
+    required String name,
   }) async {
-    await _client.dio.delete<void>(
-      '/organizations/$organizationId/${donor ? 'donors' : 'programs'}/$referenceId',
-      options: await _authorized(),
+    final kind = donor ? 'donors' : 'programs';
+    final payload = {'code': code, 'name': name, 'is_active': true};
+    final online = await _operations.execute(
+      method: 'PUT',
+      endpoint: '/organizations/$organizationId/$kind/$referenceId',
+      payload: payload,
+      entityType: kind,
+      organizationId: organizationId,
     );
+    if (!online) {
+      await _changeSetup(organizationId, (setup) {
+        setup[kind] = [
+          for (final row in _rows(setup[kind]))
+            '${row['id']}' == referenceId
+                ? {...row, ...payload, '_sync_status': 'pending'}
+                : row,
+        ];
+        return setup;
+      });
+    }
+    return online;
   }
 
-  Future<void> restoreFundingReference({
+  /// Range aux archives un bailleur ou un programme. Rend faux si cela
+  /// attend le réseau.
+  Future<bool> archiveFundingReference({
     required String organizationId,
     required String referenceId,
     required bool donor,
+  }) => _moveFundingReference(
+    organizationId: organizationId,
+    referenceId: referenceId,
+    donor: donor,
+    archive: true,
+  );
+
+  /// Ressort des archives un bailleur ou un programme. Rend faux si cela
+  /// attend le réseau.
+  Future<bool> restoreFundingReference({
+    required String organizationId,
+    required String referenceId,
+    required bool donor,
+  }) => _moveFundingReference(
+    organizationId: organizationId,
+    referenceId: referenceId,
+    donor: donor,
+    archive: false,
+  );
+
+  /// Archive ou ressort ; sans Internet, la fiche change tout de suite de
+  /// liste sur le téléphone.
+  Future<bool> _moveFundingReference({
+    required String organizationId,
+    required String referenceId,
+    required bool donor,
+    required bool archive,
   }) async {
-    await _client.dio.post<void>(
-      '/organizations/$organizationId/${donor ? 'donors' : 'programs'}/archived/$referenceId/restore',
-      options: await _authorized(),
+    final kind = donor ? 'donors' : 'programs';
+    final online = await _operations.execute(
+      method: archive ? 'DELETE' : 'POST',
+      endpoint: archive
+          ? '/organizations/$organizationId/$kind/$referenceId'
+          : '/organizations/$organizationId/$kind/archived/$referenceId/restore',
+      payload: const {},
+      entityType: kind,
+      organizationId: organizationId,
     );
+    if (!online) {
+      final from = archive ? kind : 'archived_$kind';
+      final to = archive ? 'archived_$kind' : kind;
+      await _changeSetup(organizationId, (setup) {
+        final moved = _rows(
+          setup[from],
+        ).where((row) => '${row['id']}' == referenceId);
+        setup[to] = [
+          ..._rows(setup[to]),
+          for (final row in moved) {...row, '_sync_status': 'pending'},
+        ];
+        setup[from] = _rows(
+          setup[from],
+        ).where((row) => '${row['id']}' != referenceId).toList();
+        return setup;
+      });
+    }
+    return online;
   }
 
-  Future<void> createConfiguredProject({
+  /// Change la copie des choix du projet gardée sur le téléphone.
+  Future<void> _changeSetup(
+    String organizationId,
+    Map<String, dynamic> Function(Map<String, dynamic> setup) change,
+  ) => _repository.updateLocalDocument(
+    collection: 'projects.setup',
+    organizationId: organizationId,
+    change: change,
+  );
+
+  /// Une liste de fiches, même si la case est vide.
+  static List<Map<String, dynamic>> _rows(Object? value) => [
+    for (final row in value as List? ?? const [])
+      if (row is Map) Map<String, dynamic>.from(row),
+  ];
+
+  /// Crée un projet avec tous ses choix.
+  /// Crée un projet avec ses bailleurs, programmes et, si on le donne, son
+  /// premier Admin Projet.
+  ///
+  /// Avec un mot de passe tapé (en ligne), l'envoi part tout de suite et le
+  /// mot de passe n'est jamais gardé. Sans mot de passe, règle H-2 :
+  /// l'application en fabrique un, ne garde que son empreinte et le rend pour
+  /// l'afficher une seule fois. Le projet part alors dans la file d'attente
+  /// s'il n'y a pas internet.
+  Future<({bool synced, String? handedPassword})> createConfiguredProject({
     required String organizationId,
     required String missionId,
     required String code,
@@ -448,43 +648,78 @@ class OrganizationService {
     String adminPassword = '',
     int? orderPeriodMonths,
     int? deliveryLeadTimeMonths,
-    int? safetyStockMonths,
+    double? safetyStockMonths,
     Map<String, dynamic> identity = const {},
   }) async {
-    // Le mot de passe ne doit jamais être persisté dans l'outbox locale.
-    // Cette opération atomique est donc envoyée uniquement en ligne.
-    await _client.dio.post<void>(
-      '/organizations/$organizationId/projects',
-      options: await _authorized(),
-      data: {
-        'mission_id': missionId,
-        'code': code,
-        'name': name,
-        if (description?.isNotEmpty == true) 'description': description,
-        if (startsOn != null) 'starts_on': _date(startsOn),
-        if (endsOn != null) 'ends_on': _date(endsOn),
-        'status': 'active',
-        ...identity,
-        'donor_ids': donorIds,
-        'program_ids': programIds,
-        'order_period_months': ?orderPeriodMonths,
-        'delivery_lead_time_months': ?deliveryLeadTimeMonths,
-        'safety_stock_months': ?safetyStockMonths,
-        // Premier Admin Projet facultatif, comme sur le portail Web.
-        if (adminEmail.isNotEmpty)
+    final withAdmin = adminEmail.isNotEmpty;
+    final typedPassword = withAdmin && adminPassword.isNotEmpty;
+    // Règle H-2 : mot de passe fabriqué ici quand personne ne l'a tapé.
+    final handed = withAdmin && !typedPassword
+        ? OfflinePassword.generate()
+        : null;
+    final project = <String, dynamic>{
+      'mission_id': missionId,
+      'code': code,
+      'name': name,
+      if (description?.isNotEmpty == true) 'description': description,
+      if (startsOn != null) 'starts_on': _date(startsOn),
+      if (endsOn != null) 'ends_on': _date(endsOn),
+      'status': 'active',
+      ...identity,
+      'donor_ids': donorIds,
+      'program_ids': programIds,
+      'order_period_months': ?orderPeriodMonths,
+      'delivery_lead_time_months': ?deliveryLeadTimeMonths,
+      'safety_stock_months': ?safetyStockMonths,
+    };
+    final admin = <String, dynamic>{
+      'first_name': adminFirstName,
+      'last_name': adminLastName,
+      'email': adminEmail,
+      if (adminPhone?.isNotEmpty == true) 'phone': adminPhone,
+      if (adminUsername?.isNotEmpty == true) 'username': adminUsername,
+    };
+    if (typedPassword) {
+      // Mot de passe en clair : jamais dans la file d'attente, envoi direct.
+      try {
+        await _client.dio.post<void>(
+          '/organizations/$organizationId/projects',
+          options: await _authorized(),
+          data: {
+            ...project,
+            'admin': {
+              ...admin,
+              'password': adminPassword,
+              'password_confirmation': adminPassword,
+            },
+          },
+        );
+      } on DioException catch (error) {
+        if (error.response != null) rethrow;
+        throw const OfflineActionException(typedProjectPasswordNeedsNetwork);
+      }
+      return (synced: true, handedPassword: null);
+    }
+    final synced = await _repository.mutate(
+      collection: 'projects',
+      organizationId: organizationId,
+      endpoint: '/organizations/$organizationId/projects',
+      method: 'POST',
+      payload: {
+        ...project,
+        if (handed != null)
           'admin': {
-            'first_name': adminFirstName,
-            'last_name': adminLastName,
-            'email': adminEmail,
-            if (adminPhone?.isNotEmpty == true) 'phone': adminPhone,
-            if (adminUsername?.isNotEmpty == true) 'username': adminUsername,
-            'password': adminPassword,
-            'password_confirmation': adminPassword,
+            ...admin,
+            'password_hash': await OfflinePassword.fingerprint(handed),
           },
       },
+      // La fiche de la liste ne garde ni le compte ni l'empreinte.
+      optimisticPayload: {...project, 'is_active': true},
     );
+    return (synced: synced, handedPassword: handed);
   }
 
+  /// Crée un projet.
   Future<bool> createProject({
     required String organizationId,
     required String missionId,
@@ -495,7 +730,7 @@ class OrganizationService {
     DateTime? endsOn,
     int? orderPeriodMonths,
     int? deliveryLeadTimeMonths,
-    int? safetyStockMonths,
+    double? safetyStockMonths,
     bool isActive = true,
     Map<String, dynamic> identity = const {},
   }) async {
@@ -520,6 +755,7 @@ class OrganizationService {
     );
   }
 
+  /// Modifie un projet.
   Future<bool> updateProject({
     required String organizationId,
     required String projectId,
@@ -531,7 +767,7 @@ class OrganizationService {
     DateTime? endsOn,
     int? orderPeriodMonths,
     int? deliveryLeadTimeMonths,
-    int? safetyStockMonths,
+    double? safetyStockMonths,
     List<String> donorIds = const [],
     List<String> programIds = const [],
     List<Map<String, dynamic>> donorRecords = const [],
@@ -569,6 +805,7 @@ class OrganizationService {
     );
   }
 
+  /// Range un projet aux archives.
   Future<bool> archiveProject({
     required String organizationId,
     required String projectId,
@@ -581,6 +818,7 @@ class OrganizationService {
     method: 'DELETE',
   );
 
+  /// Ressort un projet des archives.
   Future<bool> restoreProject({
     required String organizationId,
     required String projectId,
@@ -593,52 +831,126 @@ class OrganizationService {
     deleted: false,
   );
 
+  /// Les bailleurs et programmes d'un projet (copie du téléphone sans
+  /// réseau).
   Future<Map<String, dynamic>> funding({
     required String organizationId,
     required String projectId,
-  }) async {
-    final response = await _client.dio.get<Map<String, dynamic>>(
-      '/organizations/$organizationId/projects/$projectId/funding',
-      options: await _authorized(),
-    );
-    return response.data ?? {};
-  }
+  }) => _repository.document(
+    collection: 'project.funding',
+    organizationId: organizationId,
+    endpoint: '/organizations/$organizationId/projects/$projectId/funding',
+    query: {'project_id': projectId},
+  );
 
-  Future<void> createAndAttachDonor({
+  /// Crée un bailleur et le relie au projet. Rend faux si cela attend le
+  /// réseau : les deux demandes partent dans l'ordre au retour d'Internet.
+  Future<bool> createAndAttachDonor({
     required String organizationId,
     required String projectId,
     required String code,
     required String name,
-  }) async {
-    final created = await _client.dio.post<Map<String, dynamic>>(
-      '/organizations/$organizationId/donors',
-      data: {'code': code, 'name': name, 'is_active': true},
-      options: await _authorized(),
-    );
-    final donor = created.data?['donor'] as Map<String, dynamic>;
-    await _client.dio.post<void>(
-      '/organizations/$organizationId/projects/$projectId/donors',
-      data: {'donor_id': donor['id']},
-      options: await _authorized(),
-    );
-  }
+  }) => _createAndAttach(
+    organizationId: organizationId,
+    projectId: projectId,
+    donor: true,
+    code: code,
+    name: name,
+  );
 
-  Future<void> createAndAttachProgram({
+  /// Crée un programme et le relie au projet. Rend faux si cela attend le
+  /// réseau.
+  Future<bool> createAndAttachProgram({
     required String organizationId,
     required String projectId,
     required String code,
     required String name,
+  }) => _createAndAttach(
+    organizationId: organizationId,
+    projectId: projectId,
+    donor: false,
+    code: code,
+    name: name,
+  );
+
+  /// Crée puis relie. En ligne, on garde l'ancienne façon (deux envois
+  /// directs) ; sans Internet, la liaison attend la création (dépendance).
+  Future<bool> _createAndAttach({
+    required String organizationId,
+    required String projectId,
+    required bool donor,
+    required String code,
+    required String name,
   }) async {
-    final created = await _client.dio.post<Map<String, dynamic>>(
-      '/organizations/$organizationId/programs',
-      data: {'code': code, 'name': name, 'is_active': true},
-      options: await _authorized(),
+    final kind = donor ? 'donors' : 'programs';
+    final key = donor ? 'donor' : 'program';
+    Map<String, dynamic>? record;
+    try {
+      final created = await _client.dio.post<Map<String, dynamic>>(
+        '/organizations/$organizationId/$kind',
+        data: {'code': code, 'name': name, 'is_active': true},
+        options: await _authorized(),
+      );
+      record = created.data?[key] as Map<String, dynamic>;
+    } on DioException catch (error) {
+      if (error.response != null) rethrow;
+    }
+    // Créé sur le serveur : seule la liaison peut encore attendre le réseau.
+    if (record != null) {
+      return _attach(organizationId, projectId, kind, key, '${record['id']}');
+    }
+    final reference = 'local-${const Uuid().v4()}';
+    await _createFundingReference(
+      organizationId: organizationId,
+      donor: donor,
+      code: code,
+      name: name,
+      localReference: reference,
     );
-    final program = created.data?['program'] as Map<String, dynamic>;
-    await _client.dio.post<void>(
-      '/organizations/$organizationId/projects/$projectId/programs',
-      data: {'program_id': program['id']},
-      options: await _authorized(),
+    await _attach(organizationId, projectId, kind, key, reference);
+    await _repository.updateLocalDocument(
+      collection: 'project.funding',
+      organizationId: organizationId,
+      query: {'project_id': projectId},
+      change: (funding) {
+        // Le nouveau bailleur (ou programme) est dans la liste de
+        // l'organisation et dans celle du projet, marqué « en attente ».
+        final row = {
+          'id': reference,
+          'code': code,
+          'name': name,
+          '_sync_status': 'pending',
+        };
+        funding[kind] = [..._rows(funding[kind]), row];
+        funding['project_$kind'] = [..._rows(funding['project_$kind']), row];
+        return funding;
+      },
     );
+    return false;
   }
+
+  /// Relie un bailleur (ou un programme) au projet, ou le met en attente.
+  Future<bool> _attach(
+    String organizationId,
+    String projectId,
+    String kind,
+    String key,
+    String id,
+  ) => _repository.mutate(
+    collection: 'project.funding.links',
+    organizationId: organizationId,
+    endpoint: '/organizations/$organizationId/projects/$projectId/$kind',
+    method: 'POST',
+    payload: {'${key}_id': id},
+  );
+}
+
+/// Une action qui ne peut pas attendre sans Internet, avec la phrase à
+/// montrer (en français).
+class OfflineActionException implements Exception {
+  const OfflineActionException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }

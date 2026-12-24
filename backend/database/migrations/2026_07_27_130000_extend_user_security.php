@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+// Ajoute le mot de passe à changer et le journal.
 return new class extends Migration
 {
     public function up(): void

@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
+// Garde seulement les rôles officiels de PharmaCare.
 return new class extends Migration {
     public function up(): void
     {

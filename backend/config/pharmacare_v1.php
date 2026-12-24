@@ -3,7 +3,8 @@
 return [
     // Fonctions masquées en V1 (le code est conservé).
     'features' => [
-        'dark_mode' => false,
+        // Mode sombre : ouvert le 21/12/2026 à la demande du porteur.
+        'dark_mode' => true,
         // Rôle « Formation sanitaire » (Admin Site) masqué pour la Coordination.
         'coordination_creates_site_admin' => false,
         // Validation clinique des ordonnances : prévue en V4 (C-07).
@@ -12,20 +13,39 @@ return [
         'community_dispensation' => false,
     ],
     'navigation' => [
-        'coordination_admin' => ['dashboard', 'missions', 'projects', 'standard-lists', 'profile'],
-        'project_admin' => ['dashboard', 'projects', 'facilities', 'users', 'standard-lists', 'profile'],
+        // « reports » : rapports ouverts à l'Admin Projet et à la Coordination,
+        // chacun pour ses FOSA seulement (décision du porteur, 23/12/2026).
+        'coordination_admin' => ['dashboard', 'missions', 'projects', 'standard-lists', 'reports', 'profile'],
+        // « inventories » : l'Admin Projet valide les inventaires de ses FOSA
+        // (décision du porteur, 22/12/2026, document 04 « Validation projet »).
+        'project_admin' => ['dashboard', 'projects', 'facilities', 'users', 'standard-lists', 'inventories', 'reports', 'profile'],
     ],
     // Entrées affichées dans le menu latéral (les autres restent accessibles
     // par onglets ; le manifeste mobile les conserve pour la navigation).
     'menu' => [
-        'project_admin' => ['dashboard', 'projects', 'standard-lists', 'profile'],
+        'project_admin' => ['dashboard', 'projects', 'standard-lists', 'inventories', 'reports', 'profile'],
     ],
     'web_paths' => [
-        'coordination_admin' => ['dashboard', 'missions', 'coordination', 'projects', 'funding', 'standard-lists', 'profile'],
-        'project_admin' => ['dashboard', 'projects', 'health-facilities', 'users', 'standard-lists', 'profile'],
+        'coordination_admin' => ['dashboard', 'missions', 'coordination', 'projects', 'funding', 'standard-lists', 'reports', 'suggestions', 'profile'],
+        'project_admin' => ['dashboard', 'projects', 'health-facilities', 'users', 'standard-lists', 'inventories', 'reports', 'suggestions', 'profile'],
+    ],
+    // Adresses Web plus longues, permises en plus de la liste « web_paths ».
+    'web_patterns' => [
+        'coordination_admin' => [
+            // Créer, modifier et archiver les bailleurs et les programmes.
+            '#^organizations/[^/]+/(?:donors|programs)(?:/|$)#',
+        ],
+        'project_admin' => [
+            // Déclarer et modifier les FOSA de son projet.
+            '#^organizations/[^/]+/facilities(?:/|$)#',
+            // Lire, valider ou refuser les inventaires de ses FOSA (22/12/2026).
+            '#^organizations/[^/]+/inventories(?:/[^/]+/(?:validate|export))?$#',
+        ],
     ],
     'api_patterns' => [
         'coordination_admin' => [
+            // La cloche des messages et les réglages lus par le téléphone.
+            '#^api/v1/(?:notifications|configuration/effective|suggestions)(?:/|$)#',
             '#^api/v1/(?:auth|me|profile|navigation|dashboard)(?:/|$)#',
             '#^api/v1/organizations/?$#',
             '#^api/v1/organizations/[^/]+/?$#',
@@ -38,8 +58,12 @@ return [
             '#^api/v1/organizations/[^/]+/(?:donors|programs)(?:/|$)#',
             '#^api/v1/organizations/[^/]+/projects/[^/]+/(?:funding|donors|programs)(?:/|$)#',
             '#^api/v1/organizations/[^/]+/catalog/(?:lists|references|products)(?:/|$)#',
+            // Lire et télécharger les rapports de ses FOSA (décision du porteur, 23/12/2026).
+            '#^api/v1/organizations/[^/]+/reports(?:/export)?/?$#',
         ],
         'project_admin' => [
+            // La cloche des messages et les réglages lus par le téléphone.
+            '#^api/v1/(?:notifications|configuration/effective|suggestions)(?:/|$)#',
             '#^api/v1/(?:auth|me|profile|navigation|dashboard)(?:/|$)#',
             '#^api/v1/organizations/?$#',
             '#^api/v1/organizations/[^/]+/?$#',
@@ -49,6 +73,10 @@ return [
             '#^api/v1/organizations/[^/]+/structures(?:/|$)#',
             '#^api/v1/organizations/[^/]+/facilities(?:/|$)#',
             '#^api/v1/(?:users|users-archived|assignable-roles|roles)(?:/|$)#',
+            // Lire, valider ou refuser les inventaires de ses FOSA (22/12/2026).
+            '#^api/v1/organizations/[^/]+/inventories(?:/[^/]+/(?:validate|export))?/?$#',
+            // Lire et télécharger les rapports de ses FOSA (décision du porteur, 23/12/2026).
+            '#^api/v1/organizations/[^/]+/reports(?:/export)?/?$#',
         ],
     ],
 ];

@@ -1,3 +1,4 @@
+/* Prépare l'outil qui parle au serveur. */
 import axios from 'axios';
 window.axios = axios;
 

@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
  */
 trait ResolvesAuthenticatedUser
 {
+    /** Retrouve la personne connectée, sur le site ou sur le téléphone. */
     protected function authenticatedUser(Request $request): ?User
     {
         return $request->user() ?? ($request->bearerToken() ? $request->user('sanctum') : null);

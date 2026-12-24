@@ -1,3 +1,4 @@
+{{-- La barre de recherche. --}}
 @props(['name' => 'search', 'value' => null, 'placeholder' => 'Rechercher...'])
 <label class="app-search-input">
     <span class="sr-only">{{ $placeholder }}</span>

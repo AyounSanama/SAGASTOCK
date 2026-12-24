@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
 
+/// Les sortes de pastilles.
 enum AppBadgeVariant { neutral, success, warning, danger, info }
 
+/// Une petite pastille de couleur qui dit un état.
 class AppBadge extends StatelessWidget {
   const AppBadge({
     super.key,
@@ -15,13 +17,20 @@ class AppBadge extends StatelessWidget {
   final AppBadgeVariant variant;
   final IconData? icon;
 
+  /// Les couleurs de la pastille.
   (Color, Color) get _colors => switch (variant) {
-    AppBadgeVariant.success => (AppColors.successSurface, AppColors.successText),
+    AppBadgeVariant.success => (
+      AppColors.successSurface,
+      AppColors.successText,
+    ),
     // AM-160 : un état n'est jamais orange ; « avertissement » = information.
     AppBadgeVariant.warning => (AppColors.infoSurface, AppColors.infoText),
     AppBadgeVariant.danger => (AppColors.dangerSurface, AppColors.dangerText),
     AppBadgeVariant.info => (AppColors.infoSurface, AppColors.infoText),
-    AppBadgeVariant.neutral => (AppColors.neutralSurface, AppColors.neutralText),
+    AppBadgeVariant.neutral => (
+      AppColors.neutralSurface,
+      AppColors.neutralText,
+    ),
   };
 
   @override

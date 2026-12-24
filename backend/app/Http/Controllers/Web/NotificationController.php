@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+/** Les petits messages de la cloche. */
 class NotificationController extends Controller
 {
+    /** Montre les messages de la cloche. */
     public function index(Request $request): JsonResponse
     {
         $items = $request->user()->notifications()->latest()->orderByDesc('id')->paginate(20);
@@ -26,6 +28,7 @@ class NotificationController extends Controller
         ]);
     }
 
+    /** Marque un message comme lu. */
     public function read(Request $request, string $notification): JsonResponse
     {
         $request->user()->notifications()->whereKey($notification)->firstOrFail()->markAsRead();
@@ -33,6 +36,7 @@ class NotificationController extends Controller
         return response()->json(['unread_count' => $request->user()->unreadNotifications()->count()]);
     }
 
+    /** Marque tous les messages comme lus. */
     public function readAll(Request $request): JsonResponse
     {
         $request->user()->unreadNotifications()->update(['read_at' => now()]);
@@ -40,9 +44,10 @@ class NotificationController extends Controller
         return response()->json(['unread_count' => $request->user()->unreadNotifications()->count()]);
     }
 
+    /** Garde seulement une adresse de notre site, jamais un site étranger. */
     private function localPath(mixed $path): ?string
     {
-        // Destination routes retain their existing permission and scope middleware.
+        // La page visée vérifie toujours elle-même les droits de la personne.
         return is_string($path) && preg_match('~^/(?!/)[^\\\\\x00-\x20]*$~D', $path) ? $path : null;
     }
 }

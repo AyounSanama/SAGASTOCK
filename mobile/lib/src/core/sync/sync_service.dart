@@ -14,6 +14,7 @@ import 'offline_request_data.dart';
 typedef OperationSender =
     Future<Map<String, dynamic>?> Function(OfflineOperation operation);
 
+/// Le bilan d'une synchronisation : combien d'envois réussis, combien d'échecs.
 class SyncReport {
   const SyncReport({
     required this.processed,
@@ -39,6 +40,7 @@ class SyncReport {
   final bool authenticationRequired;
 }
 
+/// Envoie au serveur ce qui attendait, dans l'ordre, sans doublon.
 class SyncService {
   SyncService({
     required this.database,
@@ -47,6 +49,7 @@ class SyncService {
     ApiClient? client,
     FlutterSecureStorage? storage,
     OperationSender? sender,
+    this.afterSync,
   }) : _connectivity = connectivity ?? ConnectivityService(),
        _client = client ?? ApiClient(),
        _storage = storage ?? const FlutterSecureStorage(),
@@ -59,6 +62,10 @@ class SyncService {
   final FlutterSecureStorage _storage;
   final OperationSender? _sender;
 
+  /// Ce qu'on fait après une synchronisation réussie (ex. : garder les
+  /// rapports du jour, de la semaine, du mois et de l'année). Ses erreurs sont ignorées.
+  final Future<void> Function()? afterSync;
+
   StreamSubscription<bool>? _networkSubscription;
   bool _isSynchronizing = false;
 
@@ -69,15 +76,20 @@ class SyncService {
     false,
   );
 
+  /// Dit si le serveur redemande la connexion.
   static bool requiresAuthentication(DioException error) {
     final status = error.response?.statusCode;
     if (status == 401) return true;
     final data = error.response?.data;
     return status == 403 &&
         data is Map &&
-        data['code'] == 'password_change_required';
+        const {
+          'password_change_required',
+          'two_factor_setup_required',
+        }.contains(data['code']);
   }
 
+  /// Commence.
   Future<void> start() async {
     await _networkSubscription?.cancel();
     _networkSubscription = _connectivity.networkChanges.listen((online) {
@@ -86,11 +98,13 @@ class SyncService {
     if (await _connectivity.hasNetwork) unawaited(syncNow());
   }
 
+  /// Arrête.
   Future<void> stop() async {
     await _networkSubscription?.cancel();
     _networkSubscription = null;
   }
 
+  /// Envoie tout de suite ce qui attend.
   Future<SyncReport> syncNow() async {
     if (_isSynchronizing || !await _connectivity.hasNetwork) {
       return const SyncReport.empty();
@@ -136,6 +150,9 @@ class SyncService {
           failed++;
         }
       }
+      if (!authenticationRequired && afterSync != null) {
+        unawaited(afterSync!().catchError((Object _) {}));
+      }
       return SyncReport(
         processed: processed,
         succeeded: succeeded,
@@ -148,6 +165,7 @@ class SyncService {
     }
   }
 
+  /// Dit si l'action d'avant est bien passée.
   Future<bool> _dependencyIsResolved(OfflineOperation operation) async {
     final dependencyId = operation.dependencyOperationId;
     if (dependencyId == null) return true;
@@ -155,6 +173,7 @@ class SyncService {
     return dependency == null;
   }
 
+  /// Envoie, ou met en attente.
   Future<Map<String, dynamic>?> _send(OfflineOperation operation) async {
     final token = await _storage.read(key: 'auth_token');
     if (token == null || token.isEmpty) {
@@ -180,6 +199,7 @@ class SyncService {
     return response.data;
   }
 
+  /// Remplace un identifiant du téléphone par celui du serveur.
   String _resolveString(String value, Map<String, String> mappings) {
     var resolved = value;
     for (final entry in mappings.entries) {
@@ -188,6 +208,7 @@ class SyncService {
     return resolved;
   }
 
+  /// Remplace tous les identifiants du téléphone.
   Map<String, dynamic> _resolveReferences(
     Map<String, dynamic> payload,
     Map<String, String> mappings,
@@ -195,6 +216,7 @@ class SyncService {
     (key, value) => MapEntry(key, _resolveValue(value, mappings)),
   );
 
+  /// Remplace un identifiant, même rangé dans une liste.
   dynamic _resolveValue(dynamic value, Map<String, String> mappings) {
     if (value is String) return mappings[value] ?? value;
     if (value is List) {
@@ -208,15 +230,20 @@ class SyncService {
     return value;
   }
 
+  /// Décide quoi faire après un échec : attendre, ou demander de l'aide.
   Future<String> _handleDioFailure(
     OfflineOperation operation,
     DioException error,
   ) async {
     final statusCode = error.response?.statusCode;
-    final message =
-        error.response?.data?.toString() ??
-        error.message ??
-        'Erreur de synchronisation inconnue';
+    // La réponse du serveur est gardée en JSON : l'écran Synchronisation
+    // y retrouve les champs à corriger (H-3).
+    final data = error.response?.data;
+    final message = data is Map || data is List
+        ? jsonEncode(data)
+        : data?.toString() ??
+              error.message ??
+              'Erreur de synchronisation inconnue';
     if (statusCode == 409) {
       await database.failOperation(
         operationId: operation.operationId,
@@ -245,6 +272,7 @@ class SyncService {
     return 'retry';
   }
 
+  /// Prévoit un nouvel essai, un peu plus tard à chaque fois.
   Future<void> _scheduleRetry(
     OfflineOperation operation,
     String message,

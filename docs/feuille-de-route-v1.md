@@ -8,7 +8,7 @@ Adoptée le 02/10/2026. **Remplace le plan précédent** (`ameliorations/07-audi
 | 1 | Finaliser l'en-cours | **En cours** |
 | 2 | Structure et conformité | À faire |
 | 3 | Écrans Coordination (c1-bis) | **En cours** (lots 1 à 3 livrés le 05/10, Policies le 06/10 ; reste le téléphone) |
-| 4 | Mode clair / sombre (3 bis) | À faire |
+| 4 | Mode clair / sombre (3 bis) | **Fait** le 21/12 ; mêmes couleurs site et téléphone |
 | 5 | Écrans Admin Projet (c2 / c3) | À faire |
 | 6 | Listes Standard (f) | À faire |
 | 7 | Stock et dispensation FOSA (g) | À faire |
@@ -17,6 +17,19 @@ Adoptée le 02/10/2026. **Remplace le plan précédent** (`ameliorations/07-audi
 | 10 | Hors ligne et chiffrement (d) | À faire |
 | 11 | Tests finaux et recette V1 (e) | À faire |
 | 12 | Préparation du déploiement | À faire |
+
+## Reste à faire, vérifié dans le code le 21/12/2026
+
+| Niveau | Ce qui manque |
+|---|---|
+| 5 | Comparer les écrans Admin Projet aux maquettes, téléphone et tablette. Règle d'accès (Policy) des sites. |
+| 6 | Fait : « Programme Laboratoire », populations et pathologies par niveau, plusieurs niveaux par FOSA. Reste : relier les produits aux niveaux et pathologies (écran). Import Excel ouvert à la Coordination (le code existe, l'accès est fermé). Décocher un article pour une FOSA. Article hors liste. Lien code-barres et produit. |
+| 7 | Origine ONG/Bailleur sur les entrées. Entrées et inventaires pour l'Utilisateur Site. Sorties « Périmés/détériorés » et « Retour pharmacie ONG ». Date de l'ordonnance bloquée au jour même. Âge et sexe du patient obligatoires (décision A-03 à prendre). |
+| 8 | Retirer « Galerie » pour la photo d'ordonnance. Réduire et chiffrer la photo. Scan à l'entrée et à l'inventaire (il existe seulement à la dispensation). |
+| 9 | Toutes les analyses : CMM, ruptures, pré-ruptures, péremptions, surstock, dormants. Page Rapports du site (vide). |
+| 10 | Chiffrement de la base du téléphone. Écran Synchronisation (vide sur le site et le téléphone). Résolution des conflits. Stock connu du téléphone sans Internet. Opérations d'une FOSA suspendue. |
+| 11 | Essais sans Internet sur le vrai téléphone. Vitesse. Nouvel audit de sécurité. Bibliothèques PHP à mettre à jour (C-13). |
+| 12 | Serveur en ligne avec HTTPS. Sauvegarde automatique et restauration testée. Clé Android. iPhone. Manuels. Essai pilote. |
 
 ## Niveau 0 — Règles permanentes (valables pour tous les niveaux)
 
@@ -62,7 +75,7 @@ Réception : plus aucun doublon validé, menus conformes.
 
 Réception : 100 % de conformité aux maquettes Coordination (ou écarts justifiés).
 
-## Niveau 4 — Mode clair / sombre (3 bis)
+## Niveau 4 — Mode clair / sombre (3 bis) — réalisé le 21/12/2026, couleurs validées par le porteur
 
 - D'abord : page de comparaison des couleurs du mode sombre avec contrastes mesurés, à valider.
 - Ensuite : bouton Clair / Sombre / Système (barre du haut sur le Web, Profil sur mobile), préférence enregistrée dans le profil, création du mode sombre sur mobile.
@@ -81,12 +94,12 @@ Réception : 100 % de conformité aux maquettes Admin Projet, dans les deux mode
 
 ## Niveau 6 — Listes Standard (f)
 
-- Niveau de soins « Programme Laboratoire ».
-- Pathologies proposées selon le couple niveau de soins × population.
-- Ajout de produit et import Excel par la Coordination (permission de gestion du catalogue pour l'Admin Coordination).
+- [Fait] Niveau de soins « Programme Laboratoire ».
+- [Fait] Pathologies proposées selon le couple niveau de soins × population.
+- [Fait] Ajout de produit et import Excel par la Coordination (import sur le site seulement).
 - Décochage d'articles par FOSA.
 - Article hors liste livré par un tiers : règle du cahier des charges corrigé.
-- Lien code-barres ↔ produit géré par la Coordination.
+- [Fait] Lien code-barres ↔ produit géré par la Coordination.
 - Policies : catalogue et listes.
 
 ## Niveau 7 — Stock et dispensation FOSA (g)

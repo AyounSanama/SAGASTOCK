@@ -1,3 +1,4 @@
+// Vérifie le déplacement des anciens envois.
 import 'dart:convert';
 
 import 'package:drift/native.dart';

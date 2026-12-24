@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+/** Les rôles faits sur mesure. */
 class RoleController extends Controller
 {
     public function __construct(
@@ -18,6 +19,7 @@ class RoleController extends Controller
         private UserScopeService $scopes,
     ) {}
 
+    /** Montre les rôles. */
     public function index(Request $request): JsonResponse
     {
         return response()->json([
@@ -29,6 +31,7 @@ class RoleController extends Controller
         ]);
     }
 
+    /** Crée un rôle, après avoir vérifié les informations. */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -65,6 +68,7 @@ class RoleController extends Controller
         return response()->json(['role' => $role->load('permissions:id,code,name')], 201);
     }
 
+    /** Enregistre les changements. */
     public function update(Request $request, Role $role): JsonResponse
     {
         abort_unless(
@@ -90,6 +94,7 @@ class RoleController extends Controller
         return response()->json(['role' => $role->load('permissions:id,code,name')]);
     }
 
+    /** Supprime un rôle fait sur mesure. */
     public function destroy(Request $request, Role $role): JsonResponse
     {
         if ($role->is_system) {

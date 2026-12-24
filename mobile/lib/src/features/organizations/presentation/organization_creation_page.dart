@@ -4,21 +4,18 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/widgets/app_password_field.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/security/account_fields.dart';
 import '../../../core/security/password_policy.dart';
 import '../data/organization_service.dart';
+import '../../../core/widgets/app_select_field.dart';
 
-final RegExp _adminUsernamePattern = RegExp(r'^[A-Za-z0-9_-]+$');
+/// Vérifie l'identifiant de l'administrateur (même règle que tous les comptes).
+String? validateOrganizationAdminUsername(String? value) =>
+    AccountFields.username(value);
 
-String? validateOrganizationAdminUsername(String? value) {
-  final username = value?.trim() ?? '';
-  if (username.isEmpty) return 'Champ obligatoire.';
-  if (!_adminUsernamePattern.hasMatch(username)) {
-    return 'Utilisez uniquement des lettres, chiffres, tirets (-) et underscores (_).';
-  }
-  return null;
-}
-
+/// Une phrase simple pour chaque erreur.
 String organizationCreationErrorMessage(DioException exception) {
   final responseData = exception.response?.data;
   final errors = responseData is Map ? responseData['errors'] as Map? : null;
@@ -28,7 +25,7 @@ String organizationCreationErrorMessage(DioException exception) {
       return 'Veuillez sélectionner un pays valide.';
     }
     if (errors.containsKey('admin_username')) {
-      return 'Veuillez vérifier l’identifiant de l’administrateur. Utilisez uniquement des lettres, chiffres, tirets (-) et underscores (_).';
+      return 'Veuillez vérifier l’identifiant de l’administrateur. Utilisez uniquement des lettres, chiffres, points, tirets (-) et tirets bas (_).';
     }
     return errors.values
         .expand((value) => value is List ? value : [value])
@@ -37,6 +34,7 @@ String organizationCreationErrorMessage(DioException exception) {
   return 'Création impossible. Vérifiez les informations saisies.';
 }
 
+/// Créer une organisation et son administrateur, étape par étape.
 class OrganizationCreationPage extends StatefulWidget {
   const OrganizationCreationPage({super.key});
 
@@ -45,6 +43,7 @@ class OrganizationCreationPage extends StatefulWidget {
       _OrganizationCreationPageState();
 }
 
+/// Ce que « OrganizationCreationPage » retient pendant qu'on s'en sert.
 class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
   final _service = OrganizationService();
   final _keys = List.generate(3, (_) => GlobalKey<FormState>());
@@ -72,6 +71,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     _loadCountries();
   }
 
+  /// Charge les pays.
   Future<void> _loadCountries() async {
     setState(() {
       loadingCountries = true;
@@ -119,6 +119,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     super.dispose();
   }
 
+  /// Revient à l'étape d'avant.
   Future<bool> _back() async {
     if (step > 0) {
       setState(() => step--);
@@ -127,6 +128,52 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     return true;
   }
 
+  /// Dit si quelque chose a déjà été écrit ou choisi.
+  bool _hasInput() =>
+      [
+        name,
+        code,
+        email,
+        phone,
+        firstName,
+        lastName,
+        adminEmail,
+        adminPhone,
+        username,
+        password,
+      ].any((controller) => controller.text.trim().isNotEmpty) ||
+      logo != null ||
+      selectedCountries.isNotEmpty;
+
+  /// Quitte la page ; si quelque chose est écrit, demande d'abord.
+  Future<void> _leave() async {
+    if (saving) return;
+    if (_hasInput()) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Abandonner la création ?'),
+          content: const Text(
+            'Les informations saisies ne seront pas enregistrées.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Continuer la saisie'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Abandonner'),
+            ),
+          ],
+        ),
+      );
+      if (discard != true) return;
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
+  /// Passe à la suite.
   void _continue() {
     if (step < 3 && !(_keys[step].currentState?.validate() ?? false)) return;
     if (step == 1 && selectedCountries.isEmpty) {
@@ -148,6 +195,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     });
   }
 
+  /// Vérifie, puis envoie.
   Future<void> _submit() async {
     if (saving) return;
     setState(() {
@@ -181,7 +229,17 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
       if (!mounted) return;
       Navigator.pop(context, response);
     } on DioException catch (exception) {
-      setState(() => error = organizationCreationErrorMessage(exception));
+      if (mounted) {
+        setState(() => error = organizationCreationErrorMessage(exception));
+      }
+    } on OfflineActionException catch (exception) {
+      // Sans Internet avec un mot de passe tapé : on dit quoi faire.
+      if (mounted) setState(() => error = exception.message);
+    } catch (_) {
+      // Toute autre panne : on le dit, le bouton revient.
+      if (mounted) {
+        setState(() => error = 'Création impossible. Réessayez.');
+      }
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -189,9 +247,16 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: step == 0,
+    // Le retour du téléphone passe toujours par ici : étape d'avant,
+    // ou confirmation si une saisie existe (la saisie ne redessine pas la page).
+    canPop: false,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) _back();
+      if (didPop || saving) return;
+      if (step > 0) {
+        _back();
+      } else {
+        _leave();
+      }
     },
     child: Scaffold(
       appBar: AppBar(
@@ -203,7 +268,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
                   if (step > 0) {
                     _back();
                   } else {
-                    Navigator.pop(context);
+                    _leave();
                   }
                 },
         ),
@@ -291,7 +356,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
                     Expanded(
                       child: AppButton.cancel(
                         label: 'Annuler',
-                        onPressed: saving ? null : () => Navigator.pop(context),
+                        onPressed: saving ? null : _leave,
                       ),
                     ),
                   const SizedBox(width: 12),
@@ -318,6 +383,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     ),
   );
 
+  /// Le contenu de l'étape.
   Widget _content() => switch (step) {
     0 => _organization(),
     1 => _scope(),
@@ -325,6 +391,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     _ => _summary(),
   };
 
+  /// L'étape « Organisation ».
   Widget _organization() => Form(
     key: _keys[0],
     child: _card(
@@ -398,11 +465,12 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     ),
   );
 
+  /// L'étape « Pays ».
   Widget _scope() => Form(
     key: _keys[1],
     child: _card(
       children: [
-        DropdownButtonFormField<bool>(
+        AppSelectField<bool>(
           initialValue: multiCountry,
           decoration: const InputDecoration(
             labelText: 'Type d’accès *',
@@ -477,7 +545,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
                   .toList(),
             ),
           if (multiCountry && selectedCountries.isNotEmpty)
-            DropdownButtonFormField<String>(
+            AppSelectField<String>(
               key: ValueKey('admin-country-${selectedCountries.join('-')}'),
               initialValue: selectedCountries.contains(adminCountryId)
                   ? adminCountryId
@@ -505,6 +573,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     ),
   );
 
+  /// Ouvre la liste des pays.
   Future<void> _selectCountries() async {
     final draft = Set<String>.from(selectedCountries);
     countrySearch.clear();
@@ -612,6 +681,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     }
   }
 
+  /// L'étape « Administrateur ».
   Widget _admin() => Form(
     key: _keys[2],
     child: _card(
@@ -622,19 +692,31 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
           title: Text('Rôle attribué automatiquement'),
           subtitle: Text('ADMIN_COORDINATION'),
         ),
-        _field(firstName, 'Prénom *', Icons.person_outline, required: true),
-        _field(lastName, 'Nom *', Icons.person_outline, required: true),
+        _field(
+          firstName,
+          'Prénom *',
+          Icons.person_outline,
+          validator: AccountFields.name,
+        ),
+        _field(
+          lastName,
+          'Nom *',
+          Icons.person_outline,
+          validator: AccountFields.name,
+        ),
         _field(
           adminEmail,
           'Email de connexion *',
           Icons.email_outlined,
-          required: true,
+          validator: AccountFields.email,
           emailField: true,
         ),
         _field(
           adminPhone,
           'Téléphone',
           Icons.phone_outlined,
+          helper: AccountFields.phoneHelper,
+          validator: AccountFields.phone,
           keyboard: TextInputType.phone,
         ),
         TextFormField(
@@ -644,7 +726,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
             labelText: 'Identifiant *',
             prefixIcon: Icon(Icons.badge_outlined),
             helperText:
-                'Lettres, chiffres, tirets (-) et underscores (_) uniquement.',
+                'Lettres, chiffres, points, tirets (-) et tirets bas (_).',
           ),
           validator: validateOrganizationAdminUsername,
         ),
@@ -664,13 +746,12 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
           onChanged: (value) => setState(() => activationMode = value!),
         ),
         if (activationMode == 'temporary_password')
-          _field(
-            password,
-            'Mot de passe temporaire *',
-            Icons.lock_outline,
+          AppPasswordField(
+            label: 'Mot de passe temporaire',
             required: true,
-            obscure: true,
-            minimum: PasswordPolicy.minimumLength,
+            controller: password,
+            helperText: PasswordPolicy.helperText,
+            validator: PasswordPolicy.validate,
           ),
         DropdownButtonFormField(
           initialValue: adminStatus,
@@ -685,6 +766,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     ),
   );
 
+  /// Le résumé.
   Widget _summary() {
     final selected = countries
         .where((country) => selectedCountries.contains('${country['id']}'))
@@ -726,6 +808,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     );
   }
 
+  /// Une ligne du résumé.
   Widget _summaryRow(String label, String value) => ListTile(
     contentPadding: EdgeInsets.zero,
     title: Text(label),
@@ -734,6 +817,8 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
       style: const TextStyle(fontWeight: FontWeight.w700),
     ),
   );
+
+  /// Une carte.
   Widget _card({required List<Widget> children}) => Card(
     child: Padding(
       padding: const EdgeInsets.all(18),
@@ -747,6 +832,8 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
       ),
     ),
   );
+
+  /// Une case du formulaire.
   Widget _field(
     TextEditingController controller,
     String label,
@@ -756,25 +843,34 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
     bool obscure = false,
     int minimum = 1,
     TextInputType? keyboard,
+    String? helper,
+    String? Function(String?)? validator,
   }) => TextFormField(
     controller: controller,
     obscureText: obscure,
     keyboardType: emailField ? TextInputType.emailAddress : keyboard,
     textInputAction: TextInputAction.next,
-    decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon)),
-    validator: (value) {
-      final text = value?.trim() ?? '';
-      if (required && text.length < minimum) {
-        return minimum > 1
-            ? 'Au moins $minimum caractères requis.'
-            : 'Champ obligatoire.';
-      }
-      if (emailField &&
-          text.isNotEmpty &&
-          !RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(text)) {
-        return 'Adresse e-mail invalide.';
-      }
-      return null;
-    },
+    decoration: InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon),
+      helperText: helper,
+    ),
+    // Les cases d'un compte ont leur propre règle.
+    validator:
+        validator ??
+        (value) {
+          final text = value?.trim() ?? '';
+          if (required && text.length < minimum) {
+            return minimum > 1
+                ? 'Au moins $minimum caractères requis.'
+                : 'Champ obligatoire.';
+          }
+          if (emailField &&
+              text.isNotEmpty &&
+              !RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(text)) {
+            return 'Adresse e-mail invalide.';
+          }
+          return null;
+        },
   );
 }

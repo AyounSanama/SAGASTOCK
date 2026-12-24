@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\HealthFacility;
 use App\Models\Mission;
 use App\Models\Organization;
+use App\Models\Patient;
 use App\Models\Project;
 use App\Models\Role;
 use App\Models\Site;
@@ -12,8 +13,10 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
+/** Dit ce que chaque personne a le droit de voir. */
 class UserScopeService
 {
+    /** Dit si la personne est l’Admin Sago, qui voit toutes les organisations. */
     public function isPlatform(User $user): bool
     {
         $officialRole = app(GovernanceService::class)->roleCode($user);
@@ -26,6 +29,7 @@ class UserScopeService
                 ->exists();
     }
 
+    /** Les organisations de la personne. */
     public function organizationIds(User $user): Collection
     {
         if ($this->isPlatform($user)) {
@@ -50,6 +54,7 @@ class UserScopeService
             ->filter()->unique()->values();
     }
 
+    /** Les projets donnés directement à la personne. */
     public function directProjectIds(User $user): Collection
     {
         return $user->roles()
@@ -57,6 +62,7 @@ class UserScopeService
             ->pluck('role_user.scope_id')->filter()->values();
     }
 
+    /** Les coordinations de la personne. */
     public function coordinationMissionIds(User $user): Collection
     {
         if (app(GovernanceService::class)->roleCode($user) !== GovernanceService::COORDINATION_ADMIN) {
@@ -72,6 +78,7 @@ class UserScopeService
             ->values();
     }
 
+    /** Tous les projets qu’elle peut voir. */
     public function projectIds(User $user): Collection
     {
         if ($this->isPlatform($user)) {
@@ -94,6 +101,7 @@ class UserScopeService
         return collect();
     }
 
+    /** Toutes les FOSA qu’elle peut voir. */
     public function facilityIds(User $user): Collection
     {
         if ($this->isPlatform($user)) {
@@ -120,6 +128,7 @@ class UserScopeService
             ->pluck('id')->filter()->unique()->values();
     }
 
+    /** Les sites donnés directement à la personne. */
     public function directSiteIds(User $user): Collection
     {
         return $user->roles()
@@ -127,14 +136,44 @@ class UserScopeService
             ->pluck('role_user.scope_id')->filter()->values();
     }
 
-    private function coordinationOrganizationIds(User $user): Collection
+    /**
+     * Les patients qu'un utilisateur a le droit de voir dans une organisation.
+     * Une seule règle, utilisée par le site Web ET par l'API.
+     */
+    public function patients(User $user, Organization $organization): Builder
     {
-        return $user->roles()
-            ->whereIn('roles.code', ['coordination_admin', 'organization_admin'])
-            ->wherePivot('scope_type', 'organization')
-            ->pluck('role_user.scope_id')->filter()->values();
+        // On cherche les sites de cet utilisateur, dans cette organisation seulement.
+        $siteIds = $this->sites($user)
+            ->whereHas('healthFacility', fn (Builder $query) => $query->where('organization_id', $organization->id))
+            ->pluck('id');
+
+        // On prend les patients de l'organisation...
+        return Patient::where('organization_id', $organization->id)->where(function (Builder $query) use ($siteIds): void {
+            // ... inscrits dans un de ses sites,
+            $query->whereIn('site_id', $siteIds)
+                // ou qui ont une ordonnance dans un de ses sites,
+                ->orWhereHas('prescriptions', fn (Builder $q) => $q->whereIn('site_id', $siteIds))
+                // ou qui ont reçu des médicaments dans un de ses sites.
+                ->orWhereHas('dispensations', fn (Builder $q) => $q->whereIn('site_id', $siteIds));
+        });
     }
 
+    /**
+     * Cette liste standard est-elle à lui ? Même règle pour lire et pour modifier.
+     */
+    public function ownsStandardList(User $user, string $scopeType, string $scopeId): bool
+    {
+        // L'Admin Sago garde la vue de toute la plateforme.
+        if ($this->isPlatform($user)) {
+            return true;
+        }
+
+        // Les autres : seulement la liste d'un de leurs projets.
+        return $scopeType === 'project'
+            && $this->projects($user)->whereKey($scopeId)->exists();
+    }
+
+    /** Tous les sites qu’elle peut voir. */
     public function siteIds(User $user): Collection
     {
         if ($this->isPlatform($user)) {
@@ -159,6 +198,7 @@ class UserScopeService
         )->filter()->unique()->values();
     }
 
+    /** Les comptes qu’elle peut voir. */
     public function users(User $actor, ?Builder $query = null): Builder
     {
         $query ??= User::query();
@@ -199,11 +239,13 @@ class UserScopeService
         });
     }
 
+    /** Dit si elle peut voir ce compte. */
     public function canAccess(User $actor, User $target): bool
     {
         return $this->users($actor, User::withTrashed())->whereKey($target->id)->exists();
     }
 
+    /** Les organisations qu’elle peut voir. */
     public function organizations(User $actor): Builder
     {
         return $this->isPlatform($actor)
@@ -211,6 +253,7 @@ class UserScopeService
             : Organization::whereIn('id', $this->organizationIds($actor));
     }
 
+    /** Les organisations archivées qu’elle peut voir. */
     public function archivedOrganizations(User $actor): Builder
     {
         return $this->isPlatform($actor)
@@ -218,6 +261,7 @@ class UserScopeService
             : Organization::onlyTrashed()->whereIn('id', $this->organizationIds($actor));
     }
 
+    /** Les projets qu’elle peut voir. */
     public function projects(User $actor): Builder
     {
         return $this->isPlatform($actor)
@@ -225,16 +269,19 @@ class UserScopeService
             : Project::whereIn('id', $this->projectIds($actor));
     }
 
+    /** Les FOSA qu’elle peut voir. */
     public function facilities(User $actor): Builder
     {
         return $this->isPlatform($actor) ? HealthFacility::query() : HealthFacility::whereIn('id', $this->facilityIds($actor));
     }
 
+    /** Les sites qu’elle peut voir. */
     public function sites(User $actor): Builder
     {
         return $this->isPlatform($actor) ? Site::query() : Site::whereIn('id', $this->siteIds($actor));
     }
 
+    /** Dit si cet endroit est bien à elle. */
     public function allowsScope(User $actor, string $type, ?string $id): bool
     {
         if ($this->isPlatform($actor)) {
@@ -254,6 +301,7 @@ class UserScopeService
         };
     }
 
+    /** Les rôles qu’elle peut voir. */
     public function roles(User $actor): Builder
     {
         if ($this->isPlatform($actor)) {
@@ -272,6 +320,7 @@ class UserScopeService
         });
     }
 
+    /** Les rôles qu’elle peut donner. */
     public function assignableRoles(User $actor): Builder
     {
         // Les rôles administratifs officiels obéissent toujours à la matrice
@@ -294,6 +343,7 @@ class UserScopeService
         return Role::query()->whereRaw('1 = 0');
     }
 
+    /** Dit si elle peut modifier ce rôle. */
     public function canManageRole(User $actor, Role $role): bool
     {
         if ($role->is_system) {

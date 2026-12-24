@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie que chaque Coordination reste dans son pays. */
 class CoordinationCountryScopeTest extends TestCase
 {
     use RefreshDatabase;
@@ -67,7 +68,7 @@ class CoordinationCountryScopeTest extends TestCase
 
         $response = $this->postJson('/api/v1/auth/login', [
             'login' => $user->email,
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
             'device_name' => 'Android test',
             'device_id' => '123e4567-e89b-12d3-a456-426614174333',
             'platform' => 'android',
@@ -96,7 +97,7 @@ class CoordinationCountryScopeTest extends TestCase
         $role->permissions()->attach($permissions);
         $user = User::factory()->create([
             'organization_id' => $organization->id,
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
             'is_active' => true,
             'must_change_password' => false,
         ]);

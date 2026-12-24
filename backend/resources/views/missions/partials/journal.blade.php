@@ -1,3 +1,4 @@
+{{-- Les dernières actions de la coordination. --}}
 <section class="mc-card mc-journal">
     <header><h2>Journal des actions</h2>@if($compact)<span class="mc-muted">7 derniers jours</span>@endif</header>
     @if($entries->isEmpty())
@@ -6,7 +7,7 @@
         <ul>
             @foreach($entries as $entry)
                 <li><i></i><div><strong>{{ $entry['actor'] }}</strong> {{ $entry['is_self'] ? preg_replace('/^a /', 'avez ', $entry['action']) : $entry['action'] }} {{ $entry['subject'] ?? '' }}@if($entry['reason']) : {{ $entry['reason'] }}@endif
-                    <small>{{ $entry['created_at']->isToday() ? 'Aujourd’hui '.$entry['created_at']->format('H:i') : ($entry['created_at']->isYesterday() ? 'Hier '.$entry['created_at']->format('H:i') : $entry['created_at']->format('d/m H:i')) }}</small></div></li>
+                    <small>{{ $entry['created_at']->local()->isToday() ? 'Aujourd’hui '.$entry['created_at']->local()->format('H:i') : ($entry['created_at']->local()->isYesterday() ? 'Hier '.$entry['created_at']->local()->format('H:i') : $entry['created_at']->local()->format('d/m/Y H:i')) }}</small></div></li>
             @endforeach
         </ul>
     @endif

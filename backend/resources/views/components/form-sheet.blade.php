@@ -1,3 +1,4 @@
+{{-- La fenêtre où l'on remplit un formulaire. --}}
 @props(['id', 'title', 'description' => null, 'width' => '720px', 'autoOpen' => false])
 <dialog id="{{ $id }}" class="form-sheet" style="--sheet-width:{{ $width }}" aria-labelledby="{{ $id }}-title" @if($autoOpen) data-sheet-auto-open @endif @if($description) aria-describedby="{{ $id }}-description" @endif>
     <section class="form-sheet-panel">

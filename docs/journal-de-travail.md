@@ -1,0 +1,1174 @@
+# Journal de travail — PharmaCare / SAGASTOCK
+
+Ce fichier note **tout** ce que nous faisons : demandes, vérifications, propositions, décisions et modifications.
+
+## Règles de travail (demandées par le porteur le 21/12/2026)
+
+1. **Le porteur valide tout.** Claude constate et propose. Rien n'est modifié ni marqué « validé » sans son accord.
+2. **Tout est noté ici**, en détail.
+3. **Le vocabulaire de l'application est celui du document du porteur.** Tout écart est signalé, puis corrigé après accord.
+4. **On part du métier (Domain-Driven Design)** : d'abord les mots et les règles, ensuite le code.
+5. **On travaille avec Docker.**
+6. **Le code est commenté en détail, ligne par ligne, avec des mots très simples.**
+7. **Les recherches proposent des suggestions dès 3 caractères.**
+8. À chaque sujet, on vérifie : règles métier, rôles, sécurité, fonctionnalités.
+
+### Statuts utilisés
+
+| Statut | Sens |
+|---|---|
+| CONSTAT | Vérifié dans le code, rien n'est changé |
+| À VALIDER | Proposition qui attend la réponse du porteur |
+| VALIDÉ | Accord du porteur, avec la date |
+| FAIT | Modifié et testé |
+| REFUSÉ | Proposition écartée par le porteur |
+
+---
+
+## 21/12/2026 — Séance 1 : état des lieux
+
+**Demande :** vérifier la configuration d'une mission (module Admin Coordination), le vocabulaire, les règles métier, les rôles, la sécurité, les recherches, Docker et les commentaires.
+
+**Méthode :** lecture du code et de la documentation. **Aucun code modifié.** Seul ce journal a été créé.
+
+**Limite :** les tests n'ont pas pu être lancés, car le backend n'est pas installé sur ce PC (voir C-02). Aucun écran n'a été ouvert.
+
+### Parcours actuel de configuration (portail Web)
+
+| Étape | Qui | Ce qui est demandé |
+|---|---|---|
+| 1. Mission | Refusé à l'Admin Coordination | Pays, code, nom, dates, adresse, responsable, contacts |
+| 2. Projet : informations générales | Admin Coordination | Code, nom, organisation de mise en œuvre, statut, code bailleur, code programme MoH, responsable, dates, description |
+| 3. Projet : bailleur et programmes | Admin Coordination | Un seul bailleur, un ou plusieurs programmes |
+| 4. Projet : approvisionnement | Admin Coordination | Périodicité de commande, délai de livraison, stock de sécurité |
+| 5. Premier Admin Projet (facultatif) | Admin Coordination | Identité et accès |
+| 6. Configuration médicale | Admin Coordination | Niveaux de soins, populations cibles, pathologies par population |
+| 7. Liste Standard | Admin Coordination | Recommandations, puis choix des produits |
+
+Après l'étape 5, l'application ouvre automatiquement l'étape 6.
+
+### Constats
+
+| N° | Sujet | Constat | Preuve | Statut |
+|---|---|---|---|---|
+| C-01 | Docker | Docker est installé sur le PC (29.9.3) mais il n'est pas démarré. Le projet ne contient aucun fichier Docker. | Recherche dans le dépôt | CONSTAT |
+| C-02 | Installation locale | Le backend n'a ni `vendor` ni `.env` : il ne peut pas démarrer ici. | Dossier `backend/` | CONSTAT |
+| C-03 | Base de données | Aucune base trouvée dans `backend/database`, ni la sauvegarde `D:/Sauvegardes/PharmaCare` citée dans le registre. Elles sont peut-être sur un autre PC. | Recherche de fichiers | À VALIDER : où est la base réelle ? |
+| C-04 | Stock de sécurité du projet | La décision C-05 du 01/10 prévoit 0,25 / 0,5 / 0,75 / 1 / 1,5 / 2 mois pour les projets **et** les FOSA. C'est fait pour la FOSA. Le projet accepte encore des mois entiers : 1 à 12 à l'écran, 1 à 24 côté serveur. | `SaveProjectRequest.php:76`, `scope.blade.php:65`, `SaveHealthFacilityRequest.php:84` | À VALIDER |
+| C-05 | Périodicité de commande | Décision : 1 à 12 mois. L'écran respecte la règle, mais le serveur accepte jusqu'à 24. | `SaveProjectRequest.php` | À VALIDER |
+| C-06 | Recherches | Aucune suggestion à la frappe trouvée, ni sur le Web ni sur mobile. | Recherche dans `resources` et `mobile/lib` | À VALIDER |
+| C-07 | Commentaires | Environ 350 lignes de commentaire sur 13 159 dans `backend/app`, et 206 sur 27 321 dans `mobile/lib`. | Comptage | À VALIDER |
+| C-08 | Vocabulaire | « Formation sanitaire » et « FOSA » sont utilisés tous les deux, comme « Mission » et « Coordination ». Le glossaire ne définit aucun de ces mots. | `13-glossaire-terminologique-pharmacare.md` | À VALIDER avec le document du porteur |
+
+### Sécurité du backend
+
+**Déjà présent dans le code :** mots de passe contrôlés, connexion limitée à 6 essais par minute, compte vérifié à chaque requête, changement du mot de passe temporaire imposé, droits par rôle et par périmètre, comptes en lecture seule, en-têtes de protection.
+
+**À renforcer (propositions, rien n'est fait) :**
+
+| N° | Proposition | Priorité |
+|---|---|---|
+| S-A | Double authentification pour les administrateurs | Haute |
+| S-B | Chiffrement des photos d'ordonnances sur le serveur (point S-12 de l'audit) | Haute |
+| S-C | Réglages de production : HTTPS, cookies sécurisés, sessions chiffrées, démarrage refusé si le mode débogage est actif (S-08, S-13) | Haute |
+| S-D | Limite du nombre de requêtes sur toute l'API, pas seulement sur la connexion | Moyenne |
+| S-E | En-tête Content-Security-Policy | Moyenne |
+| S-F | Policies pour les patients, ordonnances, dispensations, stocks et listes (S-10) | Moyenne, au fil des modules |
+| S-G | Sauvegardes chiffrées, avec test de restauration | Haute, avant le pilote |
+
+### En attente du porteur
+
+- Le document décrivant les étapes de configuration d'une mission.
+- L'emplacement de la base réelle (C-03).
+- L'accord pour préparer Docker.
+
+### Modifications de code
+
+Aucune.
+
+---
+
+## 21/12/2026 — Séance 2 : document « CONFIGURATION MISSION APP SAGO » comparé à l'application
+
+**Source :** `CONFIGURATION MISSION APP SAGO.docx`, fourni par le porteur. Deux rubriques : **Créer un projet** et **Compte**.
+
+**Méthode :** lecture du code Web, serveur et mobile. Aucun écran ouvert, aucun test lancé (backend non installé sur ce PC). **Aucun code modifié.**
+
+### Comparaison étape par étape
+
+| N° | Document | Application aujourd'hui | Résultat | Statut |
+|---|---|---|---|---|
+| E-01 | Mission : liste déroulante de tous les pays | Pays de la coordination affiché, non modifiable. La mission est fixée avant, hors du formulaire de projet. | Différent | À VALIDER |
+| E-02 | Organisation : nom de l'organisation ou du programme | Organisation affichée, plus un champ « Organisation / programme de mise en œuvre » | Conforme | À VALIDER |
+| E-03 | Un projet pour chaque bailleur | Deux bailleurs sont refusés, mais **aucun bailleur est accepté**, même pour un projet actif | Partiel | À VALIDER |
+| E-04 | Code bailleur / programme MoH (GFFO5, FH4, PNLT) | Deux champs présents, avec ces exemples, mais facultatifs. S'y ajoutent « Code projet » et le choix du bailleur : le même code peut être saisi plusieurs fois. | Partiel | À VALIDER |
+| E-05 | Intitulé du projet | Libellé « Nom / titre du projet » (Web) et « Nom » (mobile) | Mot différent | À VALIDER |
+| E-06 | Niveaux de soins en flèche déroulante | Arbre de cases à cocher, toujours ouvert | Différent | À VALIDER |
+| E-07 | 6 niveaux : primaire, secondaire, PEC HIV, Paludisme, Malnutrition, Tuberculose | Les 6 existent. Les 4 programmes sont rangés sous le primaire **et** sous le secondaire, donc affichés deux fois (hiérarchie à 3 niveaux, DEC-01). | Partiel | À VALIDER |
+| E-08 | Bouton d'ajout de service | « Ajouter un service » présent ; il ouvre une autre page | Conforme | À VALIDER |
+| E-09 | Pour **chaque niveau** : adultes, femmes enceintes, enfants < 5 ans | Les 3 populations existent, mais sont choisies une seule fois pour tout le projet | Différent | À VALIDER |
+| E-10 | Pathologies selon la population | Tableau pathologie × population. Toutes les pathologies sont proposées partout, et **aucune n'est fournie au départ**. | Partiel | À VALIDER |
+| E-11 | La Liste Standard apparaît après la validation | Elle s'ouvre à part : il faut choisir une catégorie de formation sanitaire (absente du document), puis « Générer les produits » | Différent | À VALIDER |
+| E-12 | Tableau de type Excel, produits cochés ou non | Lignes simples : case, nom, dosage, unité. Pas de vrai tableau. | Partiel | À VALIDER |
+| E-13 | Ajuster la liste des produits | On peut décocher. **On ne peut pas ajouter** un produit non proposé. Après une nouvelle génération, tout est recoché. | Partiel | À VALIDER |
+| E-14 | Seule la Coordination ajoute ou retire un produit | Contrôlé par le serveur (`ProjectPolicy::configure`) | Conforme | À VALIDER |
+| E-15 | Périodicité de commande : 1 mois = 1 | Liste de 1 à 12 à l'écran, le serveur accepte jusqu'à 24 | Partiel | À VALIDER |
+| E-16 | Délai de livraison : 1 mois = 1 | Idem | Partiel | À VALIDER |
+| E-17 | Stock de sécurité : 1 mois = 1 | Mois entiers : conforme au document, mais contraire à la décision du 01/10 (0,25 à 2 mois), déjà appliquée aux FOSA | Contradiction | À VALIDER |
+| E-18 | Compte : informations personnelles, identifiant et sécurité | Présents | Conforme | À VALIDER |
+| E-19 | Rôle « formation sanitaire » retiré | Retiré | Conforme | À VALIDER |
+| E-20 | Rôles possibles : Admin Projet ou autre Admin Coordination sans modification | Les deux, avec lecture seule contrôlée par le serveur | Conforme | À VALIDER |
+| E-21 | Projet choisi dans une liste déroulante | Présent sur le Web et le mobile | Conforme | À VALIDER |
+
+### Problèmes trouvés pendant la vérification
+
+| N° | Problème | Preuve | Statut |
+|---|---|---|---|
+| P-01 | **La Liste Standard proposée risque d'être vide.** L'application propose un produit seulement s'il est relié à un niveau de soins (et, au besoin, à une population et une pathologie). Aucun écran, ni Web ni mobile, ne permet de créer ce lien : il n'existe qu'une route d'API que rien n'appelle. | `StandardListGenerationService.php:36`, `routes/api.php:258` | À VALIDER |
+| P-02 | Sur le Web, enregistrer ou valider une Liste Standard **ne laisse aucune trace** dans le journal d'audit. L'API, elle, l'enregistre. | `Web/ProjectStandardListController.php` | À VALIDER |
+| P-03 | Le choix « Projet bailleur / Programme national » existe côté serveur, mais je ne l'ai pas trouvé dans les formulaires de projet. | `Project.php:22`, `scope.blade.php` | À VALIDER |
+
+### Vocabulaire
+
+| Document | Application | Proposition |
+|---|---|---|
+| Intitulé du projet | Nom / titre du projet, Nom | Intitulé du projet |
+| Mission | Coordination / Pays, Coordination pays | Mission (pays) |
+| Admin coordination sans modification | Admin Coordination (lecture seule) / Coordination (lecture seule) | Admin Coordination (lecture seule), partout |
+| Programme PEC HIV | Programme PEC VIH | Garder VIH (français) |
+| MoH programs | Code programme du Ministère de la Santé | Garder le français |
+| Pregnant Women, Children < 5 | Femmes enceintes, Enfants < 5 ans | Garder le français |
+| Standard list | Liste standard / Liste Standard | Liste Standard, partout |
+
+### Questions posées au porteur
+
+Q1 pays de la mission · Q2 stock de sécurité · Q3 populations par niveau · Q4 programmes affichés deux fois · Q5 catégorie de formation sanitaire · Q6 qui relie les produits aux pathologies.
+
+### Modifications de code
+
+Aucune.
+
+---
+
+## 21/12/2026 — Séance 3 : outils, base de données et méthode
+
+### Décisions du porteur
+
+| N° | Décision | Statut |
+|---|---|---|
+| D-01 | Appliquer les propositions de sécurité S-A à S-G (séance 1) | VALIDÉ le 21/12/2026 ; les outils restent à valider |
+| D-02 | Avancer **une fonctionnalité à la fois** | VALIDÉ le 21/12/2026 |
+| D-03 | Pour chaque fonctionnalité, indiquer : l'API, le fichier où elle est réglée, la page Web et la page Android | VALIDÉ le 21/12/2026 |
+| D-04 | Claude teste tout avant de dire que c'est bon ; le porteur teste ensuite lui-même | VALIDÉ le 21/12/2026 |
+
+Les 6 questions de la séance 2 n'ont pas encore de réponse.
+
+### Bases de données (À VALIDER)
+
+- **Serveur : PostgreSQL.** C'est déjà la base prévue par l'architecture.
+- **Téléphone : SQLite chiffrée** (Drift + SQLite3 Multiple Ciphers, décision du 02/10). PostgreSQL est un serveur : il n'est pas fait pour tourner dans une application mobile.
+- **Lien entre les deux :** l'API Laravel. Le téléphone ne se connecte jamais directement à PostgreSQL.
+
+### Outils proposés (À VALIDER)
+
+| Besoin | Outil |
+|---|---|
+| Environnement | Docker Compose : PHP / Laravel, Nginx, PostgreSQL, Redis, Mailpit |
+| Double authentification (S-A) | Codes TOTP, bibliothèque `pragmarx/google2fa` |
+| Photos chiffrées (S-B) | Chiffrement de Laravel (AES-256), clé dédiée |
+| Production (S-C) | HTTPS Let's Encrypt, contrôle des réglages au démarrage |
+| Limite de requêtes (S-D) | RateLimiter de Laravel + Redis |
+| Content-Security-Policy (S-E) | `spatie/laravel-csp` |
+| Droits (S-F) | Policies de Laravel |
+| Sauvegardes (S-G) | `pg_dump` + `restic` |
+| Contrôles | PHPUnit, `flutter test`, `composer audit`, `npm audit`, `gitleaks` |
+| Tests de l'API | Postman |
+
+### Constats de cette séance
+
+| N° | Constat | Preuve | Statut |
+|---|---|---|---|
+| C-09 | **Les recherches changeront avec PostgreSQL.** Le code utilise `like` 38 fois. SQLite ignore majuscules et minuscules (lettres sans accent), PostgreSQL non : « paracetamol » ne trouverait pas « Paracetamol ». À corriger avant le passage à PostgreSQL. | Recherche dans `backend/app` | À VALIDER |
+| C-10 | Les tests du serveur utilisent SQLite en mémoire. Il faut aussi les lancer sur PostgreSQL. | `backend/phpunit.xml` | À VALIDER |
+| C-11 | Mot de passe : 6 caractères minimum. Proposition : 12 pour les administrateurs. | `backend/app/Support/PasswordPolicy.php` | À VALIDER |
+| C-12 | Les connexions, réussies ou échouées, ne sont pas inscrites au journal d'audit. | `AuthController` Web et API | À VALIDER |
+
+### Fiche F-01 — Connexion
+
+| Élément | Où |
+|---|---|
+| API | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` |
+| Route API | `backend/routes/api.php` |
+| Code API | `backend/app/Http/Controllers/Api/V1/AuthController.php` |
+| Route Web | `GET` et `POST /login` dans `backend/routes/web.php` |
+| Code Web | `backend/app/Http/Controllers/Web/AuthController.php` |
+| Page Web | `backend/resources/views/auth/login.blade.php` |
+| Page Android | `mobile/lib/src/features/auth/presentation/login_page.dart` |
+| Appel depuis Android | `mobile/lib/src/features/auth/data/auth_service.dart` |
+| Adresse du serveur | `mobile/lib/src/core/config/app_config.dart` |
+| Mot de passe | `backend/app/Support/PasswordPolicy.php` |
+| Tests | `AuthenticationTest`, `AuthSessionTest`, `SessionSecurityTest`, `SecurityHardeningTest` ; mobile : `auth_network_error_test` |
+
+| Test à faire | Résultat attendu |
+|---|---|
+| Bon identifiant et bon mot de passe | Ouverture du tableau de bord du rôle |
+| Mauvais mot de passe | « Identifiants incorrects. » |
+| 5 mauvais mots de passe sur un compte | Compte verrouillé 15 minutes |
+| Plus de 6 essais en une minute | Refus (erreur 429) |
+| Compte désactivé, bon mot de passe | « Ce compte est désactivé. » |
+| Compte neuf avec mot de passe temporaire | Changement du mot de passe imposé |
+
+**État des tests : non lancés** (backend non installé sur ce PC). La fiche vient de la lecture du code.
+
+### Modifications de code
+
+Aucune.
+
+---
+
+## 21/12/2026 — Séance 4 : socle Docker, agents et contrôle de sécurité
+
+### Décisions du porteur
+
+| N° | Décision | Statut |
+|---|---|---|
+| D-05 | On garde **SQLite** partout. PostgreSQL est abandonné : C-09 et C-10 ne s'appliquent plus. | VALIDÉ |
+| D-06 | Q1 pays fixé · Q2 stock de sécurité de 0,25 à 2 mois · Q3 populations pour chaque niveau de soins · Q4 programmes PEC affichés une seule fois · Q5 catégorie de FOSA retirée de l'étape Liste Standard | VALIDÉ |
+| D-07 | Q6 : l'Admin Coordination relie les produits aux pathologies | VALIDÉ |
+| D-08 | Créer l'environnement Docker « PharmaCare » (Docker impose les minuscules : `pharmacare`) | VALIDÉ |
+| D-09 | Répartir le travail entre plusieurs agents | VALIDÉ |
+
+### Fichiers créés
+
+| Fichier | À quoi il sert |
+|---|---|
+| `compose.yaml` | Le plan : quels services démarrent, et comment |
+| `docker/php/Dockerfile`, `docker/php/pharmacare.ini` | Fabriquer et régler PHP 8.4 |
+| `docker/nginx/pharmacare.conf` | L'entrée du site ; bloque les fichiers secrets |
+| `docker/outils/preparer.sh` | Installe les bibliothèques ; crée la base **seulement si elle n'existe pas** |
+| `docker/outils/env.modele` | Le modèle des réglages |
+| `.gitattributes` | Garde les scripts lisibles par Linux |
+| `backend/.env` | Les réglages et secrets de ce PC (jamais dans Git) |
+
+Le code de l'application n'a pas été modifié. La base Docker est **neuve** : elle ne contient pas les anciennes données (voir C-03).
+
+- Site : http://localhost:8090 — e-mails d'essai : http://localhost:8026
+- Les tests n'ont pas accès au coffre de la base (`donnees`).
+
+### Vérifié par de vraies requêtes
+
+Site et API répondent ; connexion Web et API réussies ; changement du mot de passe temporaire imposé ; `/.env` et les autres fichiers PHP refusés (404) ; accès limité à cet ordinateur.
+
+### Failles prouvées dans un laboratoire jetable (données inventées)
+
+| N° | Gravité | Ce qui se passe | Preuve | Statut |
+|---|---|---|---|---|
+| E1 | Élevée | La page `/dispensations` montre les patients de **toute l'organisation**. Un Utilisateur Site a vu le patient d'une FOSA d'un autre pays. | `Web/DispensationController.php:31` | À VALIDER |
+| E2 | Élevée | Les modules masqués en V1 **s'ouvrent quand même**, sur le Web et par l'API : dispensations, commandes, inventaires, utilisateurs, patients. Les permissions du rôle restent appliquées. La barrière du rôle Sago est placée au même endroit. | `bootstrap/app.php:27-28` | À VALIDER |
+| M3 | Moyenne | Une Coordination change un Admin Projet en Admin Coordination **avec tous les droits**, au lieu de la lecture seule | `Web/UserController.php:169` | À VALIDER |
+
+**Cause de E2 :** ces barrières passent avant que Laravel sache qui est connecté. Les tests automatiques ne le voient pas, car ils préparent l'utilisateur d'avance. Le registre du 01/10 annonçait ce point corrigé pour l'API : ce n'est pas le cas.
+
+### Autres points signalés par l'agent Sécurité (lus dans le code, non rejoués)
+
+M1 liste standard d'un autre projet modifiable · M2 liens de produits partagés et non journalisés · M4 anciennes sessions encore ouvertes après changement de mot de passe · M5 copies de réponses avec données patients · M6 version Android signée avec la clé de développement · F1 restauration d'une FOSA hors projet · F2 formules dans les exports Excel · F3 compteur du code PIN · F4 ancien mot de passe valable hors ligne · F5 comptes devinables · F6 identifiant d'appareil · F7 ajout de pays par la Coordination · F8 permission à préciser.
+
+**Injection SQL :** 13 usages de SQL brut examinés, aucun ne contient de saisie d'utilisateur. Aucune faille trouvée.
+
+### Plan proposé par l'agent Lecture (À VALIDER)
+
+| Lot | Contenu |
+|---|---|
+| 0 | Sécurité : E1, E2, M3, puis M1 à M6 |
+| 1 | Stock de sécurité, périodicité et délai (1 à 12), vocabulaire |
+| 2 | Liste Standard sans catégorie de FOSA, avec trace dans le journal d'audit |
+| 3 | Six niveaux de soins au même rang |
+| 4 | Populations et pathologies pour chaque niveau |
+| 5 | Relier les produits : écran, puis import Excel |
+| 6 | Tableau type Excel, ajout de produit, suggestions dès 3 caractères |
+
+Questions : **Q7** une FOSA peut-elle avoir plusieurs niveaux de soins ? **Q8** les liens produits sont-ils communs à tous les pays de l'organisation ? **Q9** qui crée les produits du catalogue ?
+
+---
+
+## 21/12/2026 — Séance 5 : connexion, mot de passe jamais visible
+
+### Décisions du porteur
+
+| N° | Décision | Statut |
+|---|---|---|
+| D-10 | Lire les documents avant chaque fonctionnalité, corriger les incohérences, puis faire le bilan | VALIDÉ |
+| D-11 | À la connexion, le mot de passe ne doit pas être visible | FAIT |
+
+### Documents lus
+
+Audit des utilisateurs (09), workflow officiel (15), audit technique V1 (05), audit de sécurité (09), registre (02), état fonctionnel par rôle. **Aucun ne demande de bouton pour afficher le mot de passe à la connexion.**
+
+### Modifications
+
+| Fichier | Changement |
+|---|---|
+| `backend/resources/views/auth/login.blade.php` | Bouton « œil » et son script retirés ; œil automatique d'Edge masqué ; page commentée ligne par ligne |
+| `mobile/lib/src/core/widgets/app_password_field.dart` | Nouveau réglage `revealable` : une page peut interdire le bouton « œil » |
+| `mobile/lib/src/features/auth/presentation/login_page.dart` | Bouton « œil » interdit à la connexion |
+| `backend/tests/Feature/AuthSessionTest.php` | 2 tests ajoutés |
+| `mobile/test/widget_test.dart` | L'ancien test exigeait le bouton « œil » : remplacé par 2 tests |
+| `docker/php/Dockerfile` | Ajout de `bcmath` : sans lui, les calculs de stock échouaient |
+| `compose.yaml` | Laboratoire : code Android visible en lecture seule, pas de premier compte automatique |
+| `docker/nginx/pharmacare.conf` | Le site ne tombe plus en erreur 502 quand on refabrique le service `application` |
+
+Les pages « changer », « réinitialiser » le mot de passe et « créer un compte » gardent leur bouton « œil ».
+
+### Tests réellement lancés
+
+- Serveur : **307 réussis sur 307** (71 fichiers).
+- Android : **109 réussis sur 109** ; analyse du code de connexion sans erreur.
+- Page Web ouverte dans un navigateur : le mot de passe apparaît en points, aucun bouton « œil ».
+- **Non testé :** sur un vrai téléphone Android, et dans Microsoft Edge.
+
+### Nouveau constat
+
+| N° | Constat | Statut |
+|---|---|---|
+| C-13 | `composer audit` : 91 alertes connues sur 16 bibliothèques PHP, dont 17 élevées (Laravel, Symfony, PhpSpreadsheet, Guzzle). Exploitabilité dans PharmaCare non vérifiée. Correction : mises à jour. | À VALIDER |
+| C-14 | `pubspec.lock` ne correspond pas à la version de Flutter de ce PC (3.47.7) | À VALIDER |
+| C-15 | L'outil Flutter modifie seul `mobile/analysis_options.yaml` ; changement annulé | CONSTAT |
+
+---
+
+## 21/12/2026 — Séance 6 : correction des failles E1, E2 et M3
+
+**Accord du porteur : « Oui, corrige-les ».** Règle suivie : `docs/04-roles-permissions.md` (« une ressource hors scope doit être refusée côté serveur »).
+
+| N° | Correction | Où | Statut |
+|---|---|---|---|
+| E1 | Chacun ne voit que les patients de ses sites. Une seule règle pour le Web et l'API | `UserScopeService::patients()` | FAIT |
+| E2 | Les deux barrières (modules masqués, Admin Sago) passent après la connexion : elles savent enfin qui demande | `bootstrap/app.php` | FAIT |
+| M3 | Une Coordination qui en nomme une autre la met toujours en lecture seule. Modifier une fiche ne change pas les droits existants | `GovernanceService::readOnlyAfterRoleChange()` | FAIT |
+
+### Accès utiles gardés ouverts
+
+Une fois actives, les barrières auraient bloqué des actions normales. Ajouts dans `config/pharmacare_v1.php` :
+
+- Coordination : bailleurs et programmes (Web).
+- Admin Projet : création et modification de ses FOSA (Web).
+- Coordination et Admin Projet : notifications et réglages lus par Android (API).
+
+Le bouton « Voir et configurer » d'un projet n'est plus montré à ceux qui n'ont pas le droit de voir les bailleurs.
+
+### Tests réellement lancés
+
+- Serveur : **316 réussis sur 316**, dont 9 nouveaux dans `SecurityIsolationTest.php`.
+- Contre-épreuve : avec l'ancien code, 5 des nouveaux tests échouent. Ils détectent donc les failles.
+- Parcours du site avec les 5 rôles, et attaques de la séance 4 rejouées : refusées.
+- Deux anciens tests visaient des adresses inexistantes (`/api/v1/missions`, `/stocks`) : remplacées par de vraies adresses.
+- Android : code non modifié dans cette séance, tests non relancés.
+
+### Nouveaux constats
+
+| N° | Constat | Statut |
+|---|---|---|
+| C-16 | Le document 04 dit que l'Admin Projet peut « voir/affecter » les bailleurs ; le code lui a retiré ce droit. Rien changé | À VALIDER |
+| C-17 | Des liens visibles mènent à un refus : export des produits (Coordination, Admin Projet), Organisations et Sécurité (page Utilisateurs), Produits, Utilisateurs et Structures (FOSA), Missions (Admin Sago) | À VALIDER |
+| C-18 | La page Liste Standard contient des formulaires de références (15) refusés à la Coordination et à l'Admin Projet. À traiter avec le lien produits–pathologies | À VALIDER |
+| C-19 | Sur la base réelle, vérifier si une Coordination a déjà été nommée avec tous les droits par une autre : la correction ne change pas les comptes existants | À VALIDER |
+
+---
+
+## 21/12/2026 — Séance 7 : failles moyennes M1, M2, M4, M5 et M6
+
+**Accord du porteur : « Oui, continue ».**
+
+| N° | Problème | Correction | Où | Statut |
+|---|---|---|---|---|
+| M1 | Une Coordination pouvait modifier la liste standard d'un autre pays | Refus (« introuvable ») pour lire, créer, modifier, publier, archiver, restaurer hors de ses projets | `UserScopeService::ownsStandardList()` et les deux `CatalogController` | FAIT |
+| M2 | Changer les liens d'un produit ne laissait aucune trace | Journal d'audit : qui, quel produit, quel projet, liens avant et après. Enregistrement et publication d'une liste sur le Web : tracés aussi | `ProjectStandardListController` (Web et API) | FAIT, sauf le partage entre pays (Q8) |
+| M4 | Les anciennes sessions restaient ouvertes après un changement de mot de passe | Web : autres sessions fermées. Téléphone : autres téléphones déconnectés, celui utilisé reste connecté | `CloseOldSessions.php`, `PasswordController.php` | FAIT |
+| M5 | Copies de réponses avec noms de patients lisibles dans la base | Copies chiffrées ; copies périmées (30 jours) supprimées à chaque nouvel envoi | `ApiIdempotencyKey.php`, `EnsureIdempotentApiRequest.php` | FAIT |
+| M6 | Version Android finale signée avec la clé d'essai | Production refusée sans la vraie clé | `mobile/android/app/build.gradle.kts`, guide `docs/24-signature-android.md` | Code FAIT ; clé à créer par le porteur |
+
+### À savoir
+
+- M5 : les copies écrites avant cette correction restent lisibles dans la base jusqu'à leur date de fin (30 jours au plus). La clé `APP_KEY` ne doit pas être changée sans préparation.
+- Règle M1 : une liste pour toute l'organisation ne peut plus être créée par une Coordination. Elle ne pouvait déjà plus la voir.
+
+### Tests réellement lancés
+
+- Serveur : **322 réussis sur 322**. Avant correction, les nouveaux tests de M1, M2, M4 (Web et téléphone) et M5 échouaient.
+- Anciens tests adaptés : une liste d'organisation remplacée par une liste de projet ; session fermée quand le test change de personne.
+
+### Nouveaux constats
+
+| N° | Constat | Statut |
+|---|---|---|
+| C-20 | **L'application Android ne se fabrique plus** : `gradle-wrapper.properties`, modifié le 14/12 et non commité, demande Gradle 9.7.1, incompatible avec le plugin Android 8.11.1. La version de Git (8.14) démarre avec le Java 21 déjà réglé dans Flutter. Fichier non modifié par moi | À VALIDER |
+| C-21 | La page Profil lit la liste des sessions dans la base, mais le Docker les range dans Redis : cette liste y est donc vide | À VALIDER |
+
+### Essai de la signature Android (sur une copie du projet, Gradle 8.14, Java 21, clé jetable)
+
+| Cas | Résultat |
+|---|---|
+| Production sans la clé | Refusée, avec le message prévu |
+| Essai sans la clé | Acceptée |
+| Production avec la clé | Acceptée, signée par la clé fournie |
+
+Essai à blanc (`--dry-run`) : aucun APK n'a été fabriqué ni installé.
+
+---
+
+## 21/12/2026 — Séance 8 : comptes d'essai, réponses Q7 à Q9
+
+### Réponses
+
+| N° | Réponse | Source | Statut |
+|---|---|---|---|
+| Q7 | Oui : une FOSA peut avoir plusieurs niveaux de soins | Porteur, 21/12 | VALIDÉ |
+| Q8 | Une organisation ne voit et ne consulte **jamais** les données d'une autre | Porteur, 21/12 ; `docs/02-architecture.md` ligne 86 | VALIDÉ |
+| Q8 bis | Dans une **même** ONG, les liens produits sont communs à ses pays : la codification est « propre à l'ONG » | Audit du cahier des charges (`docs/ameliorations/07`, ligne 74), déduction | VALIDÉ par le porteur le 21/12/2026 |
+| Q9 | L'Admin Coordination crée les produits, à la main ou par import Excel ; l'Admin Projet non | `docs/ameliorations/07` lignes 74 et 113 ; `docs/feuille-de-route-v1.md` ligne 86 | Réponse du cahier des charges ; écran pas encore ouvert |
+
+Le cahier des charges d'origine n'a pas été trouvé dans le projet : réponses tirées de son audit.
+
+### Comptes d'essai
+
+- Créés par `backend/database/seeders/TestAccountsSeeder.php` (deux ONG inventées, 9 comptes). Interdits hors du poste de développement.
+- Mot de passe commun : ligne `SAGASTOCK_TEST_PASSWORD` de `backend/.env` (hors Git).
+- Base sauvegardée avant : `/data/avant-comptes-essai-20261221-093846.sqlite` (volume Docker).
+- Essais réels : les 9 comptes se connectent sur le Web et par l'API. Chaque agent ne voit que le patient de son site.
+- 3 nouveaux tests dans `TestAccountsSeederTest.php`.
+- Attaque croisée réelle : avec les comptes `agent`, `agent.vie` et `coord.vie`, patients, produits, listes et missions de l'autre ONG sont tous refusés (404 ou 403).
+
+| N° | Constat | Statut |
+|---|---|---|
+| C-22 | L'API `/organizations` répond 403 aux trois comptes d'ONG essayés (permission absente), alors que le code Android contient cet appel. Effet sur le téléphone non vérifié | À VALIDER |
+
+---
+
+## 21/12/2026 — Séance 9 : Gradle 9.7.1, nettoyage du code
+
+### Demande du porteur
+
+Enlever le code inutile et les doublons ; passer à Gradle 9.7.1 ; installer l'application sur le téléphone ; donner les identifiants d'essai.
+
+### Gradle
+
+| Élément | Avant | Maintenant |
+|---|---|---|
+| Gradle | 8.14 dans Git (9.7.1 déjà demandé sur le PC, fabrication cassée) | 9.7.1 |
+| Outil Android (AGP) | 8.11.1 | 9.2.1, dernière famille connue de Flutter 3.47.7 |
+| Kotlin | 2.2.20 | 2.4.0 |
+
+Flutter prévient que `image_picker` et `mobile_scanner` devront passer au Kotlin intégré dans une future version (C-23, à surveiller).
+
+### Code retiré
+
+- Serveur : `SetupController` et sa page, page d'accueil de Laravel, un formulaire de standards jamais affiché, 9 fonctions jamais appelées, 45 lignes d'import inutiles.
+- Android : ancien formulaire de liste standard, ancien formulaire de dispensation, ancien formulaire d'organisation mis en commentaire, page « bientôt disponible », ancienne barre de navigation, 3 appels d'API jamais utilisés, durées jamais utilisées, bibliothèque `cupertino_icons`.
+
+### Doublons réunis
+
+12 règles copiées dans plusieurs contrôleurs sont maintenant écrites une seule fois, dans `backend/app/Http/Controllers/Concerns/` (accès à l'organisation, sites, stock, catalogue, références médicales, périmètre d'un compte, réglages plateforme, motif, projet, Admin Sago, mission).
+
+### Gardé exprès
+
+- `revokeDevice`, `returnDispensation`, `decide` (Android) : jamais appelés, mais liés à des fonctions prévues dans la feuille de route ou aux commandes.
+- 6 composants d'écran Android (tableau, pagination, filtres, fil d'Ariane, barre du haut, structure de page) : utilisés seulement par les tests, utiles au lot « tableau et recherche ».
+- Commandes de réparation et `backend/tools/` : ils servent à la base réelle.
+- 5 anciennes captures d'écran dans `mobile/` : supprimées le 21/12/2026 avec l'accord du porteur (encore dans l'historique Git).
+
+### Tests
+
+- Serveur : 325 sur 325. Android : 109 sur 109, analyse sans erreur.
+
+### Installation sur le téléphone (Samsung A15, Android 16)
+
+- Mise à jour par-dessus la version du 12/10/2026, sans désinstaller : données conservées.
+- Fabriquer avec `--split-per-abi` : la version installée porte le numéro 2001, une version simple (numéro 1) est refusée.
+- `kotlin.incremental=false` : obligatoire car le projet est sur `G:` et les bibliothèques Flutter sur `C:`.
+- Le téléphone joint le serveur du PC par le câble : `adb reverse tcp:8090 tcp:8090`, à refaire après chaque débranchement.
+- Essai réel avec le compte `agent` : connexion acceptée (200), tableau de bord reçu (200), écran « Créez votre code PIN » affiché. Les écrans suivants ne sont pas encore essayés : le code PIN est choisi par le porteur.
+
+| N° | Constat | Statut |
+|---|---|---|
+| C-24 | Après la connexion, le téléphone envoie `configuration/effective/acknowledge` et reçoit 422. La connexion n'est pas bloquée. Cause à étudier | À CORRIGER |
+
+---
+
+## 21/12/2026 — Séance 10 : démarrage de l'application Android
+
+| N° | Cause | Correction | Statut |
+|---|---|---|---|
+| C-24 | Aucune configuration publiée : le téléphone envoyait une confirmation vide, refusée (422) | Le téléphone n'envoie rien quand il n'y a rien à confirmer | CORRIGÉ |
+| C-25 | Admin Site et Utilisateur Site : le téléphone demandait la fiche du projet sans en avoir le droit (403). Ce refus arrêtait la suite : la Liste Standard n'était pas gardée à l'avance pour le travail sans Internet | On demande seulement ce que l'utilisateur a le droit de voir, et un refus n'arrête plus la fiche suivante | CORRIGÉ |
+| C-26 | Une fois C-25 corrigé, le serveur répondait 404 aux FOSA : l'écran Liste Standard d'Android leur était fermé, alors que la règle écrite prévoit la consultation (`docs/ameliorations/07`, ligne 128) | Une FOSA lit la version **publiée** de la liste de **son** projet. Ni brouillon, ni réglages, ni liste d'un autre projet, ni modification | CORRIGÉ |
+
+Fichiers : `effective_configuration_service.dart`, `sync_bootstrap.dart`, `ProjectPolicy.php`, `GovernanceService.php`, `ProjectStandardListController.php` (API). Tests ajoutés : 4 pour Android, 1 pour le serveur. Résultats : serveur 326 sur 326, Android 113 sur 113. Sur le Samsung A15 avec le compte `agent`, les demandes du démarrage reçoivent toutes 200. L'écran Liste Standard et le mode sans Internet restent à essayer sur le téléphone, après la création du code PIN.
+
+---
+
+## 21/12/2026 — Séance 11 : Paramètres, mode sombre, langue, double authentification, journal d'audit
+
+### Demande du porteur
+
+Journal d'audit pour l'administrateur ; « Paramètres » dans la liste du nom ; mode clair et sombre ; double authentification ; langue en liste FR / EN ; retirer le voyant « en ligne » ; retirer « Paramètres serveur » de la connexion du téléphone.
+
+### Ce qui est fait
+
+| Sujet | Site | Téléphone |
+|---|---|---|
+| Paramètres | Menu du nom, puis « Paramètres » (`/profile/settings`) | Menu et Profil, puis « Paramètres » |
+| Apparence | Bouton lune / soleil et choix Clair, Sombre, Comme l'appareil | Choix Clair, Sombre, Système |
+| Langue | Liste FR / EN dans la barre | Liste FR / EN dans Paramètres |
+| Double authentification | QR code ou clé, puis 8 codes de secours | Clé à copier, puis codes de secours ; code demandé à la connexion |
+| Journal d'audit | Admin Sago : `/sago/audit`, filtres par personne, action et dates | Admin Sago : `/audit`, recherche dès 3 lettres |
+| Réglages de toute l'application | Admin Sago seulement : langue et apparence de départ, double authentification obligatoire | Pas sur le téléphone |
+| Voyant « en ligne » | Retiré de la barre | L'état du réseau reste sur l'accueil (utile pour le travail sans Internet) |
+| « Paramètres serveur » | Sans objet | Retiré, avec sa page. L'adresse est fixée à la fabrication de l'application |
+
+### Règles de sécurité
+
+- Le code change toutes les 30 secondes (norme RFC 6238) et ne sert qu'une fois. La clé est chiffrée dans la base, les codes de secours y sont gardés sous forme d'empreintes.
+- 5 mots de passe ou codes faux bloquent la connexion 15 minutes.
+- Activer demande le mot de passe. Éteindre demande le mot de passe **et** un code.
+- Téléphone perdu : un responsable du compte retire la protection depuis la fiche de l'utilisateur. Dernier recours sur le serveur : `php artisan pharmacare:retirer-double-authentification {identifiant}`.
+- « Obligatoire pour tous » est **éteint**. C'est au porteur de l'allumer, après l'avoir activée sur son propre compte.
+- Le journal ne montre aucune donnée de santé. Chaque compte ne voit que son périmètre ; seul l'Admin Sago voit tout.
+- Sans Internet, le téléphone ne peut pas demander le code : il garde les règles de connexion hors ligne déjà en place.
+
+### Couleurs du mode sombre
+
+La règle écrite (AM-177) prévoyait une page de comparaison à valider avant. Le porteur a demandé directement le mode sombre : les couleurs sont en place. **Il les a validées le 21/12/2026.**
+
+Contraste mesuré sur les pages ouvertes par les comptes `sago`, `coord`, `projet`, `fosa` et `agent`, dans les deux modes : aucun texte sous 4,5 pour 1 après correction. Le texte orange en clair passe de `#B85D00` à `#A85400`, plus lisible sur fond crème. Les boutons ne changent pas.
+
+### Défauts trouvés et corrigés
+
+| N° | Défaut | Statut |
+|---|---|---|
+| C-27 | Tous les boutons du site étaient orange plein, même « Annuler » et « Désactiver » | CORRIGÉ |
+| C-28 | En-tête des messages peint en orange sur les pages Utilisateurs | CORRIGÉ |
+
+### Limites connues
+
+- Anglais : menus, boutons et réglages sont traduits. Le contenu de plusieurs pages reste en français, sur le site comme sur le téléphone.
+- Mise à jour de la base : sauvegarde faite avant dans `/data/avant-parametres-20261221-104238.sqlite`.
+
+### Tests
+
+- Serveur : 343 sur 343.
+- Android : 119 sur 119, analyse sans erreur.
+- Site ouvert dans un navigateur sur une copie d'essai : activation, code faux refusé, connexion avec code, accès refusé sans code, anglais, sombre, écran étroit.
+- Samsung A15 : mise à jour installée, connexion affichée sans « Paramètres serveur ». Paramètres et journal d'audit ont été dessinés sur le PC en clair et en sombre, mais pas encore ouverts sur le téléphone : il faut d'abord que le porteur crée son code PIN.
+
+---
+
+## 21/12/2026 — Séance 12 : cases avec icône, commentaires en français
+
+- C-29, CORRIGÉ : dans « Mon profil », le texte était écrit sur l'icône (identifiant, e-mail, téléphone, mots de passe). Une règle générale de `shell-compat.css` effaçait la place de l'icône. Même défaut corrigé dans Paramètres et dans la recherche des projets.
+- Commentaires anglais du code traduits : réglages Laravel, tests, formulaires, Android, `pubspec.yaml`. Les fichiers fabriqués par Flutter pour iOS, Windows, Linux, macOS et le Web n'ont pas été touchés.
+
+---
+
+## 21/12/2026 — Séance 13 : débloquer un compte, activités suspectes, menus à trois points
+
+### Demandé par le porteur
+
+Débloquer et désactiver un compte depuis le journal, options « Activités suspectes » et « Désarchiver », actions sous trois points, retrait de « Voir les missions » chez l'Admin Sago, trois défauts d'affichage.
+
+### Qui peut débloquer, désactiver ou réactiver qui
+
+| Rôle | Comptes concernés | Où |
+|---|---|---|
+| Admin Sago | Comptes Coordination, de toutes les organisations | Journal d'audit |
+| Admin Coordination | Admin Projet, Coordination en lecture seule, Admin Site, Utilisateur Site de sa mission | Ma Coordination : onglets FOSA et comptes, Comptes, Journal |
+| Coordination en lecture seule | Aucun : elle voit les alertes, sans bouton | Ma Coordination, onglet Journal |
+| Admin Projet, Admin Site, Utilisateur Site | Aucun | — |
+
+- Jamais son propre compte. Un compte d'une autre mission ou d'une autre organisation répond « introuvable ».
+- La règle est écrite une seule fois : `UserPolicy::setActive`. Débloquer remet le compteur d'erreurs à zéro et s'inscrit au journal.
+- L'Admin Sago voit les comptes bloqués des autres rôles, sans pouvoir agir dessus.
+
+### Activités suspectes (7 derniers jours)
+
+| Alerte | Quand |
+|---|---|
+| Plusieurs erreurs de connexion | 3 erreurs ou plus sur un compte |
+| Compte bloqué | 5 erreurs de suite |
+| Connexion réussie après plusieurs erreurs | Entrée dans l'heure qui suit au moins 3 erreurs |
+| Une même adresse essaie plusieurs comptes | 3 comptes différents ou plus |
+| Identifiants qui n'existent pas | 5 essais ou plus depuis une même adresse |
+
+Ces seuils ont été choisis par l'équipe technique : **à valider par le porteur**. Un identifiant inconnu est compté sans recopier ce qui a été tapé, car c'est parfois un mot de passe.
+
+### Désarchivage
+
+- Page Organisations, bloc « Archives » : l'Admin Sago fait revenir une organisation ou une coordination.
+- L'Admin Sago reste sans accès aux missions. « Voir les missions » le menait à une page « Accès refusé ». Le désarchivage est sa seule action sur une coordination (`/sago/coordinations/{mission}/restore`).
+
+### Défauts trouvés et corrigés
+
+| N° | Défaut | Statut |
+|---|---|---|
+| C-30 | Création d'un utilisateur : l'œil recouvrait la fin du mot de passe | CORRIGÉ |
+| C-31 | Onglet Comptes de Ma Coordination trop large sur un petit écran | CORRIGÉ |
+| C-32 | Utilisateurs archivés : page trop large sur un petit écran | CORRIGÉ |
+| C-33 | Icônes des compteurs mal centrées dans leur carré | CORRIGÉ |
+| C-34 | Liste des utilisateurs : un compte de FOSA affichait « Plateforme » comme périmètre | CORRIGÉ |
+
+### Android
+
+- Journal d'audit : trois vues (toutes, suspectes, bloqués ou désactivés) et trois points sur les comptes.
+- Ma Coordination : trois points avec Débloquer, Désactiver, Réactiver.
+- Organisations : boutons vers les missions et les FOSA retirés, vue « Archives » avec « Désarchiver ».
+- Le désarchivage d'une coordination seule, et les alertes pour l'Admin Coordination, existent sur le site seulement.
+
+### Tests
+
+- Serveur : 354 sur 354, dont 11 nouveaux (`AccountUnlockAndAlertsTest`).
+- Android : 121 sur 121, analyse sans erreur. Installée sur le téléphone à la séance 14.
+- Site ouvert dans un navigateur sur une copie d'essai : déblocage par `sago` et par `coord`, archivage puis désarchivage d'une organisation, menus en clair et en sombre, écran étroit. Recherche des défauts d'affichage refaite avec les cinq rôles, en 1360 et 390 pixels (`sago` en 390 seulement).
+
+## Séance 14 — Mêmes couleurs sur le site et le téléphone, reste à faire de la version 1 (21/12/2026)
+
+### Couleurs
+
+Règle : le site est la référence (`backend/resources/css/design-system.css`), le téléphone le suit (`mobile/lib/src/core/theme/app_tokens.dart`).
+
+| N° | Écart trouvé | Statut |
+|---|---|---|
+| C-35 | Menu blanc sur le téléphone, foncé sur le site | CORRIGÉ : foncé partout |
+| C-36 | Téléphone : « Enregistrer » noir, « Annuler » rouge, « Voir » vert, liens noirs | CORRIGÉ : comme le site (orange, gris, gris, orange) |
+| C-37 | Mode sombre : fond du menu et des cases à remplir différents | CORRIGÉ |
+| C-38 | Site : anciens bleu, violet et vert vifs, hors charte (tableaux de bord, réceptions, historique, case active) | CORRIGÉ |
+| C-39 | Téléphone : l'effet de toucher du menu était caché | CORRIGÉ |
+
+Contrôle automatique : `mobile/test/web_mobile_colors_test.dart` lit les couleurs du site et les compare à celles du téléphone, en clair et en sombre. Il échoue si une couleur change d'un seul côté, si un écran Android écrit une couleur à la main, ou si une ancienne couleur revient sur le site. Le menu a son test : `navigation_drawer_test.dart`.
+
+Non fait : la couleur violette prévue pour les péremptions. Elle viendra avec les analyses (niveau 9).
+
+### Tests
+
+- Serveur : 354 sur 354. Android : 127 sur 127, analyse sans erreur. Version installée sur le téléphone.
+- Vu sur le téléphone : la page de connexion. Le menu et les boutons ont été contrôlés sur des images fabriquées par les tests, pas sur le téléphone.
+
+### Version 1
+
+Le reste à faire, vérifié dans le code, est écrit dans `feuille-de-route-v1.md`.
+
+## Séance 15 — Pays d'une organisation, niveaux de soins (niveau 6, première partie) (21/12/2026)
+
+### Écarts corrigés
+
+| N° | Écart trouvé | Statut |
+|---|---|---|
+| C-40 | « Archivez d'abord les coordinations… » en modifiant une organisation. La fiche avait oublié les pays où une coordination travaille déjà : le formulaire les montrait vides et le serveur croyait qu'on les retirait. | CORRIGÉ : ces pays sont cochés d'avance, « Multipays » est choisi s'il y en a plusieurs, et le message nomme le pays concerné |
+| C-41 | Passer de « Multipays » à « Unipays » cochait le premier pays de l'alphabet | CORRIGÉ : garde un pays déjà coché |
+| C-42 | Site : après avoir déclaré une FOSA, l'Admin Projet arrivait sur « accès refusé » alors que la FOSA était créée | CORRIGÉ : retour à sa liste, avec le message de réussite |
+| C-43 | Téléphone : « Modifier » une FOSA repartait de populations et pathologies vides | CORRIGÉ : la liste envoyée contient les choix |
+| C-44 | Messages de réussite et d'erreur sans couleur sur deux pages du site | CORRIGÉ |
+
+### Niveaux de soins
+
+Suite des décisions déjà validées (programmes une seule fois au même rang, populations par niveau, plusieurs niveaux par FOSA, catégorie retirée de la Liste Standard).
+
+- Sept niveaux au même rang : Primaire, Secondaire, PEC VIH, Paludisme, Malnutrition, Tuberculose, et **Programme Laboratoire**. Les anciens doublons sont éteints, pas supprimés.
+- Configuration médicale d'un projet : chaque niveau a ses populations, et chaque population ses pathologies.
+- Une FOSA coche un ou plusieurs niveaux. Elle ne voit que les populations et pathologies permises pour eux. Le serveur vérifie la même chose.
+- Liste Standard : rien à ressaisir. Un produit est proposé seulement si son niveau, sa population ET sa pathologie vont ensemble. La catégorie de FOSA n'est plus demandée.
+- « Liste à régénérer » apparaît aussi quand seul un niveau de soins change. Une version garde une photo de ses réglages.
+- Changement à connaître : cocher « Primaire » ne prend plus les programmes, et cocher un programme ne prend plus les produits du Primaire. Il faut cocher chaque niveau voulu.
+- Anciens téléphones : acceptés tant que tous les niveaux d'un projet ont les mêmes choix ; sinon, message « Mettez à jour l'application ».
+
+### Base locale
+
+Migration `2026_12_21_110000`. Sauvegarde vérifiée avant : `/data/avant-niveaux-20261221-150202.sqlite`. Aucun projet n'avait encore de configuration médicale : aucun choix à déplacer.
+
+### Tests
+
+- Serveur : 362 sur 362. Android : 132 sur 132, analyse sans erreur. Version installée sur le téléphone.
+- Vu sur le site (copie d'essai) : ajout d'un pays par `sago`, configuration et Liste Standard par `coord`, déclaration d'une FOSA à deux niveaux par `projet`, écran étroit.
+- Non vu à la main sur le téléphone : les nouveaux écrans. Ils sont contrôlés par `project_medical_configuration_test.dart`.
+
+## Séance 16 — Produits de la Coordination, propositions dès 3 lettres, commentaires (niveau 6, deuxième partie) (21/12/2026)
+
+### Produits
+
+- Décision Q9 appliquée : le droit « gérer les produits » passe de l'Admin Projet à l'Admin Coordination. L'Admin Projet peut seulement voir.
+- Site, « Configuration des projets » > « Produits » : créer, modifier, archiver, ressortir. Un produit peut avoir plusieurs codes-barres et plusieurs lignes « À quoi sert ce produit ? » (niveau de soins, population, pathologie).
+- Import Excel (site) : modèle à télécharger, aperçu, puis confirmation. Tout ou rien : une seule ligne fausse et rien n'est enregistré. Une case vide n'efface rien, un produit absent du fichier n'est pas supprimé, les formules sont refusées, 2 000 lignes au plus.
+- Téléphone : même fiche produit. L'import Excel reste sur le site.
+- **VALIDÉ par le porteur le 21/12/2026 (Q8 bis)** : les produits et leurs liens sont communs à toutes les coordinations d'une même ONG. Si le Cameroun change un lien, le Tchad le voit aussi.
+
+### Propositions
+
+- Dès 3 lettres, sur le site et le téléphone, dans toutes les barres de recherche. Le serveur propose seulement ce que la personne a le droit de voir.
+- Les longues listes (plus de 8 choix : pays, fuseaux horaires, produits…) ont une case où écrire.
+
+### Écarts corrigés
+
+| N° | Écart trouvé | Statut |
+|---|---|---|
+| C-45 | Un code-barres pris par une ONG était interdit à toutes les autres | CORRIGÉ : unique dans chaque organisation |
+| C-46 | Téléphone : seule la première page des listes était gardée (30 produits) ; le reste manquait, aussi hors ligne | CORRIGÉ : toutes les pages |
+| C-47 | Téléphone : hors ligne, chercher un mot jamais cherché avant ne donnait rien | CORRIGÉ : cherche dans la liste gardée |
+| C-48 | Téléphone : 4 fuseaux horaires seulement, contre plus de 400 sur le site | CORRIGÉ : même liste |
+| C-49 | Téléphone : modifier un produit effaçait ses autres codes | CORRIGÉ |
+| C-50 | Site, aide aux organisations : bouton coupé, barre de défilement inutile, « Annuler » de la même couleur que « Continuer » | CORRIGÉ |
+| C-51 | L'ancien import de produits (fermé en version 1) saute les lignes fausses sans le dire | OUVERT : à retirer si la V2 garde le nouveau |
+
+### Commentaires
+
+Chaque fichier PHP, page, script, migration, écran Android et test commence par une phrase qui dit à quoi il sert. Chaque fonction PHP de `app/` et chaque fonction Android a aussi la sienne. Exceptions voulues : les quatre fonctions imposées par Flutter, les mêmes partout (`build` dessine l'écran, `initState` le prépare, `dispose` range tout en partant, `createState` crée sa mémoire), et les noms de couleurs.
+
+### Base locale
+
+- Migration `2026_12_21_120000`.
+- **Erreur de ma part** : la sauvegarde faite juste avant était vide (mauvais chemin), et le contrôle ne l'a pas vu. Vérifié ensuite : base intègre, aucune ligne perdue par rapport à la sauvegarde de la séance 15. Une vraie sauvegarde a été faite après : `/data/apres-produits-20261221-143802.sqlite`.
+- Règle ajoutée : une sauvegarde n'est bonne que si elle contient des tables et des comptes.
+
+### Tests
+
+- Serveur : 371 sur 371. Android : 141 sur 141, analyse sans erreur.
+- Version Android installée sur le téléphone : elle s'ouvre sans erreur. Les nouveaux écrans n'y ont pas encore été parcourus à la main.
+- Vu sur le site (copie d'essai) : page et fiche produit, import Excel d'un fichier d'essai, proposition choisie au clavier, fuseau horaire, écran étroit en sombre, largeur tablette pour l'aide aux organisations.
+- Hors ligne (listes gardées, recherche) et tailles tablette des nouveaux champs : contrôlés par `search_and_products_test.dart`, pas à la main sur le téléphone.
+- iPhone : le projet est prévu pour iPhone et iPad, mais **jamais essayé**. Il faut un Mac et un compte Apple.
+- Reste pour un vrai travail hors ligne complet : conflits et chiffrement de la base du téléphone (niveau 10).
+
+## Séance 17 — Page Produits du téléphone réparée, informations en double retirées (21/12/2026)
+
+Signalé par le porteur, avec une capture : la page ne chargeait pas, il n'y avait ni bouton d'ajout ni fiche, les boutons étaient mal rangés et l'organisation, la coordination et le pays étaient répétés partout.
+
+**Erreur de ma part** : en séance 16, cet écran avait été livré sans avoir été ouvert avec un vrai serveur. Règle ajoutée : un écran du téléphone n'est « fait » qu'après un essai contre un vrai serveur (copie jetable), en allant jusqu'à enregistrer.
+
+| N° | Écart trouvé | Statut |
+|---|---|---|
+| C-52 | Téléphone : la page Produits demandait la liste de toutes les organisations, refusée à la Coordination (403). Rien ne chargeait, donc pas de bouton. Même demande dans Stocks, Commandes, Réceptions, Inventaires et Remises | CORRIGÉ : le téléphone prend l'organisation reçue à la connexion |
+| C-53 | Téléphone : en refermant une fiche, l'écran pouvait planter (cases jetées pendant la fermeture). Fenêtre commune à toute l'application | CORRIGÉ dans la fenêtre commune |
+| C-54 | Un compte rattaché seulement par sa coordination ne recevait pas d'organisation sur le téléphone | CORRIGÉ |
+| C-55 | « amoxi 500 » ne trouvait pas « Amoxicilline 500 mg » : la recherche voulait le texte exact | CORRIGÉ : chaque mot est cherché, sur le site, le téléphone et hors ligne |
+
+- Page Produits du téléphone : trois onglets entiers, recherche, État et Type côte à côte, bouton « Ajouter un produit » bien visible, cartes avec un menu à trois points, « Réessayer » après une panne. La fiche montre l'essentiel ; le reste est sous « Plus de détails ».
+- Informations en double : sur le site, l'organisation et la coordination sont écrites une seule fois, en haut (sur petit écran, dans le menu). Sur le téléphone, la coordination est écrite une fois, dans le bandeau. Le pays n'est plus répété (la maquette 05 le montrait : retiré à la demande du porteur). La colonne « Coordination » des projets ne revient que s'il y en a plusieurs.
+- Une liste sans aucun choix (catégorie, forme…) n'est plus montrée dans la fiche produit.
+- Tests : serveur 372 sur 372, Android 145 sur 145, analyse sans erreur. Essai réel contre un serveur jetable en Admin Coordination : page ouverte, fiche remplie, produit enregistré et visible.
+
+## Séance 18 — Admin Projet : nouvelle présentation (21-22/12/2026)
+
+Signalé par le porteur : l'Admin Projet garde l'ancienne interface. Demandes ajoutées le 22/12 : tout faire hors ligne pour tous les rôles ; Admin Site et autres comptes à jour partout ; paramètres de la Coordination et de l'Admin Sago à jour.
+
+**Fait — site (Admin Projet)**
+- Tableau de bord propre au projet (`dashboard/project.blade.php`, `ProjectDashboardService`) : FOSA validées, synchronisation, comptes actifs, Liste standard, « À traiter », approvisionnement. Le calcul de synchronisation des FOSA est partagé avec la Coordination (`CoordinationService::syncRows`), pas recopié.
+- « Mon projet » devient une fiche (`projects/mine.blade.php`) : informations, bailleurs et programmes, approvisionnement, FOSA, configuration médicale.
+- Pages FOSA et Comptes utilisateurs passées dans le cadre commun (`layouts.portal`) : fin de l'ancien bandeau orange (« Organisations, Rôles et sécurité »), colonne « Mission / pays » remplacée par « Niveaux de soins », indicateurs Validées / En attente.
+- Liste standard : la liste du projet, en lecture ; une ligne par projet pour la Coordination.
+- Styles des tableaux de bord rangés dans `dashboard/partials/styles.blade.php`.
+
+**Fait — téléphone (Admin Projet)**
+- Accueil = tableau de bord du projet (`project_dashboard_page.dart`), gardé sur le téléphone pour le hors ligne (adresse `GET /projects/{id}/dashboard`).
+- « Projet & FOSA » à trois onglets Projet / FOSA / Comptes (`project_space_page.dart`), comme sur le site, sous une bande sombre commune (`app_banner_bar.dart`).
+- Liste standard sous la même bande ; un brouillon n'est plus montré comme s'il était en vigueur.
+- Morceaux communs des tableaux de bord (`dashboard_parts.dart`), aussi utilisés par la Coordination.
+
+**Constats corrigés**
+- C-56 : l'onglet FOSA de l'Admin Projet ne pouvait pas s'afficher sur le téléphone (lecture des coordinations refusée par le serveur, 403). Cette lecture est maintenant facultative.
+- C-57 : les boutons « Modifier » et « Archiver » d'un compte menaient à « Accès refusé ». Le site ne les montre plus sans le droit ; l'API envoie pour chaque compte ce qui est permis (champ `can`) et le téléphone n'affiche que ces actions, dans un menu à trois points.
+- C-58 : doublons retirés (nom du projet répété sous la bande, « Projet : … » sur chaque carte FOSA).
+
+**Contrôles** : serveur 374/374 ; téléphone 148/148 ; `dart analyze` sans erreur ; pages vues à l'écran sur la copie d'essai (compte Admin Projet) ; écrans du téléphone essayés contre la copie d'essai avec de vraies données ; APK installé sur le téléphone.
+
+**Reste à faire**
+- Hors ligne pour tous les rôles : règles soumises au porteur, rien codé (voir ci-dessous).
+- Admin Site (site) : titre du haut « PharmaCare » sur Stocks, Entrées, Dispensation ; organisation répétée ; « validation clinique » encore affichée alors qu'elle est cachée en V1. Utilisateur Site, Admin Sago et Coordination (pages Paramètres) : à revoir de la même façon.
+- Pages « voir », « modifier » et « archivés » d'un compte : encore dans l'ancien cadre.
+
+**Hors ligne — état constaté (22/12)** : déjà possible hors ligne : produits, références, FOSA et sites, modification d'un projet, archivage. Exige internet : création d'un projet avec son premier admin (le mot de passe ne doit jamais rester sur le téléphone), création ou modification d'un compte, organisation (avec logo), bailleurs et programmes, configuration médicale, Liste standard (calcul fait par le serveur), décisions de la Coordination (valider, refuser, suspendre).
+
+**Règles du hors ligne — décision du porteur (22/12/2026)** : H-1, H-3, H-4, H-5 et H-6 VALIDÉES. H-2 VALIDÉE dans sa version « remis en main propre » (ci-dessous). Contexte rappelé : l'application sert dans des zones sans internet ; les responsables vont de temps en temps au réseau pour synchroniser ; tout ce qui marche en ligne doit marcher sans internet.
+- H-1 : tout ce qu'un rôle peut faire en ligne, il peut le préparer hors ligne ; c'est gardé sur le téléphone et envoyé seul au retour d'internet, dans l'ordre où ce a été fait.
+- H-2 (VALIDÉE, version finale) : quand un compte (ou le premier Admin Projet d'un projet) est créé sans internet, l'application fabrique un mot de passe solide et l'affiche une seule fois ; le responsable le remet aussitôt en main propre. Le téléphone ne garde jamais le mot de passe, seulement une empreinte brouillée qui ne permet pas de le retrouver. À la synchronisation, le serveur enregistre cette empreinte et le compte fonctionne ; changement de mot de passe obligatoire à la première connexion. Autres façons étudiées et écartées : montré à la synchronisation, e-mail, SMS, réinitialisation plus tard.
+  - H-2, longueur (décision du porteur du 22/12/2026) : le mot de passe fabriqué fait 8 signes, SANS aucun tiret (ex. « Kp7m#Rx4 ») : une majuscule, une minuscule, un chiffre et un seul symbole facile à dicter (# ou @), jamais 0/O ni 1/l/I. Remplace l'ancien format de 14 signes « Kp7m-Rx4t-Wq9z ».
+- H-3 : si un code est déjà pris quand l'envoi arrive (projet, FOSA, produit…), rien n'est perdu : la fiche reste sur le téléphone marquée « À corriger », la personne change le code et renvoie.
+- H-4 : décisions de la Coordination prises hors ligne (valider, refuser, suspendre) : envoyées au retour d'internet ; si quelqu'un a décidé avant, la première décision arrivée compte et l'autre personne voit « déjà traité ».
+- H-5 : Liste standard hors ligne : la Coordination coche ou décoche à partir de la dernière copie ; la proposition automatique (calculée par le serveur) et la publication se font au retour d'internet.
+- H-6 : un bandeau indique toujours combien de changements attendent l'envoi, et un écran les liste avec leur état (en attente, envoyé, à corriger).
+
+## Séance 19 — Travail sans internet, début (22/12/2026)
+
+Décision du porteur : H-1 à H-6 validées ; H-2 dans sa version « remis en main propre ». Contexte : zones sans internet, les responsables vont au réseau de temps en temps pour synchroniser.
+
+**Fait — serveur**
+- `App\Support\OfflinePasswordHash` : accepte une empreinte bcrypt (coût 10 à 12), la range telle quelle, sans la brouiller une seconde fois.
+- Création d'un compte (`POST /users`), du premier Admin Projet d'un projet (`admin.password_hash`) et réinitialisation (`POST /users/{id}/reset-password`) : champ `password_hash` accepté à la place du mot de passe. Mot de passe et empreinte ensemble : refusés. Changement obligatoire à la première connexion.
+- Tests `OfflineAccountCreationTest` (4) : projet + admin, compte, réinitialisation avec vraie connexion, empreinte fausse refusée.
+
+**Fait — téléphone**
+- `core/security/offline_password.dart` : mot de passe « Kp7m-Rx4t-Wq9z » (lettres et chiffres sans 0/O/1/l/I), empreinte bcrypt calculée à part (outil `bcrypt` ajouté).
+- Fenêtre « Mot de passe à remettre » montrée une seule fois (`handed_password_dialog.dart`).
+- Sans internet, maintenant possible : créer un projet avec son premier Admin Projet (ce qui bloquait le porteur), créer un compte (page Comptes et « Ma Coordination »), modifier, archiver, restaurer un compte, réinitialiser un mot de passe. Un compte peut être rattaché à un point de dispensation pas encore envoyé : il part après lui.
+- Écran « Synchronisation » réel (il était vide) : en attente / à corriger, « Synchroniser maintenant », et pour une fiche refusée « Corriger » (code, e-mail… jamais un mot de passe), « Renvoyer », « Abandonner » (avec ce qui en dépend).
+- Bandeau sur tous les écrans : « 3 changements attendent l'envoi · 1 à corriger », appui → Synchronisation.
+
+**Constats corrigés** : C-59 la page Synchronisation du téléphone était une page vide. C-60 la fenêtre « Corriger » libérait ses cases trop tôt (trouvé par le test).
+
+**Contrôles** : serveur 378/378 ; téléphone 154/154 (6 nouveaux) ; `dart analyze` sans erreur ; essai réel sur la copie d'essai : empreinte fabriquée par le code du téléphone → projet + admin créés (201) → connexion avec le mot de passe remis (200, changement demandé) → mauvais mot de passe refusé ; APK installé.
+
+**Question ouverte pour le porteur** : en ligne, « Réinitialiser le mot de passe » fabrique un mot de passe provisoire que personne ne voit (ni affiché, ni envoyé). Appliquer aussi H-2 en ligne (affiché une fois au responsable) ?
+
+**Reste du hors ligne (prochaines étapes)** : bailleurs et programmes, configuration médicale, Liste standard (H-5), décisions de la Coordination (H-4 : valider, refuser, suspendre), organisation avec logo, stock et réceptions encore en ligne. Puis Admin Site / Utilisateur Site / Paramètres.
+
+## Séance 20 — Mots de passe, pages FOSA, mouvement de stock (22/12/2026)
+
+Demandes du porteur : mots de passe à 8 caractères minimum partout ; pages Admin Projet, Admin Site, Utilisateur Site dans l'interface commune, espacement des options du menu ; « Nouveau mouvement de stock » : impossible de choisir le médicament et le lot.
+
+**Décision du porteur** : mot de passe personnalisé = 8 caractères minimum (majuscule, minuscule, chiffre, symbole), partout. Appliqué : serveur (`PasswordPolicy::MIN_LENGTH`), téléphone, textes du site (dont « au moins 12 » sur la page Comptes, « 6 » sur Profil et création de compte, `minlength="10"` du formulaire d'organisation), traduction anglaise, document 09.
+
+**Fait**
+- C-61 (bug) : le choix « Médicament / produit médical et lot » ne proposait que des lots déjà connus ; sur une FOSA qui démarre, il n'y en a aucun, la liste était vide. Désormais (site et téléphone) : nature du mouvement → médicament → ses lots seulement → ou « Nouveau lot » (numéro + date d'expiration), seulement pour une entrée (stock initial, réception, autre entrée, retour entrant, ajustement positif). Même lot avec une autre date : refusé. Lot d'un autre médicament : refusé. Service commun `StockBatchResolver` ; l'ancien envoi (lot seul) marche toujours.
+- Pages FOSA passées dans le cadre commun (`layouts.portal`, en-tête commun, barre du haut avec le vrai titre) : Stock, Nouveau mouvement, Entrées en stock (liste et rapport), Dispensation, Inventaires. Elles chargeaient encore l'ancien menu (`app-sidebar`) et leur propre bandeau. Organisation répétée retirée (descriptions, choix d'organisation caché s'il n'y en a qu'une). Formulaires du stock sur deux colonnes ; filtres du stock alignés ; message de confirmation en haut ; type de mouvement en français (« Stock initial » au lieu de « opening »).
+- C-62 : options du menu inégales (certaines sur deux lignes). Noms raccourcis, site et téléphone : « Listes standards », « Dispensation », « Inventaires & commandes » ; une option = une ligne, même hauteur (42 px), vérifié pour Utilisateur Site, Admin Site et Coordination.
+
+**Contrôles** : serveur, tous les tests passent (dont 4 nouveaux `StockMovementFormTest`) ; téléphone 156/156 (2 nouveaux `stock_movement_form_test`) ; `dart analyze` sans erreur ; vrai mouvement « Stock initial » saisi à l'écran sur la copie d'essai (120 unités, nouveau lot, visible dans FEFO et sur le tableau de bord de l'Utilisateur Site) ; APK installé.
+
+**Questions ouvertes** : le mot de passe fabriqué sans internet (H-2) fait 14 signes (« Kp7m-Rx4t-Wq9z ») : le raccourcir à 9 (« Kp7m-Rx4t ») ? Liste des médicaments du mouvement : tous les médicaments de l'organisation, ou seulement ceux de la Liste standard de la FOSA ?
+
+- **Ensuite** : règles de la Liste Standard à soumettre (choix gardés après une nouvelle génération, décocher par FOSA, article hors liste). Rien n'est codé.
+
+## Séance 21 — Mot de passe H-2 à 8 signes, PIN coupé pour la recette (22/12/2026)
+
+**Décisions du porteur (22/12/2026)** : (1) H-2 : mot de passe remis en main propre = 8 signes, sans tiret (réponse à la question ouverte de la séance 20). (2) Code PIN coupé TEMPORAIREMENT, seulement dans l'application d'essai, le temps de la recette.
+
+**Fait**
+- `core/security/offline_password.dart` : 8 signes (« Kp7m#Rx4 »), un symbole # ou @, plus de tiret ; toujours conforme à la règle (8 minimum, majuscule, minuscule, chiffre, symbole).
+- PIN : réglage de compilation `SKIP_PIN` (`AppConfig.skipPin`, `AppLock.skipPin`), actif seulement avec `--dart-define=SKIP_PIN=true` et jamais en production. Sans ce réglage, rien ne change. TEMPORAIRE : à retirer après la recette.
+- Tests : `offline_accounts_and_sync_test` (8 signes, sans tiret, règle respectée), `app_lock_test` (PIN demandé sans le réglage, pas de PIN avec), `OfflineAccountCreationTest` (exemple de mot de passe à 8 signes).
+
+**Suite de la séance 21 — recette bouton par bouton sur le téléphone (22/12/2026)**
+- Décision du porteur T-4 : l'Admin Projet gère les Utilisateurs du Site de son projet (modifier, archiver, restaurer, réinitialiser). Serveur : `UserPolicy`, champ `can`, route de restauration ; test `ProjectAdminManagesSiteUsersTest`. Site web inchangé (l'Admin Projet n'y gère aucun compte).
+- Serveur : `lang/fr/validation.php` et `lang/fr/pagination.php` créés. Avant, les erreurs standard arrivaient en clé brute (« validation.unique »). Test `FrenchValidationMessagesTest`.
+- Téléphone : nouvelle case de date commune `AppDateField` (calendrier, JJ/MM/AAAA) pour la naissance du patient et la date d'inventaire ; patient et ordonnance refusés par le serveur → fenêtre rouverte avec la saisie et le message ; posologie obligatoire (comme le serveur) ; états, dates, quantités et types de mouvement en français (inventaires, stocks, lots) ; patient créé sans Internet visible tout de suite « En attente d'envoi » ; page Synchronisation « Création — Patient » ; « Déconnexion » au-dessus des boutons d'Android ; boutons de création cachés sans le droit (Utilisateur du Site) ; page Inventaires de l'Utilisateur du Site de nouveau lisible.
+- Détail de chaque point : `docs/recette-boutons-2026-12-22.md` (T-4 à T-21).
+
+**Contrôles** : serveur 401 tests passés ; téléphone 198 tests passés, `dart analyze` sans erreur ; essais à la main sur le téléphone (copie d'essai) avec Coordination, Admin Projet, Admin Site, Utilisateur du Site et Sago ; site : création d'une FOSA en 4 étapes.
+
+**Questions ouvertes** : commandes de l'Admin Site (le menu dit « commandes » mais n'y mène pas) ; réceptions limitées à la Liste standard ? ; mot de passe réinitialisé en ligne que personne ne voit ; la dispensation complète demande une photo d'ordonnance (appareil photo, par le porteur).
+- Dispensation essayée de bout en bout sur le téléphone (photo d'ordonnance prise par le porteur) : DIS-1797944967924 enregistrée avec la photo, 4 unités sorties du lot LOT-R1 (98 → 94). Deux défauts trouvés et corrigés en route : T-22 (Android ferme PharmaCare pendant la photo → la remise reprend, `DispensationDraft`) et T-23 (tout envoi avec photo refusé : « false » illisible pour le serveur, vrai/faux envoyés en 1/0). Téléphone 200 tests passés.
+- **Défaut bloquant à décider (T-24)** : un inventaire soumis gèle le stock, et personne ne peut le valider (Admin Projet sans le droit alors que le document 04 dit « Validation projet » ; Coordination avec le droit mais module fermé en V1 ; aucun écran). Validé à la main sur la copie d'essai uniquement.
+- **Décisions du porteur (22/12/2026)** : (1) menu « Inventaires & commandes » renommé « Inventaires » ; (2) réception limitée à la Liste standard : un médicament absent doit d'abord y être ajouté (serveur, site, téléphone) ; (3) réinitialisation en ligne : la personne choisit elle-même son mot de passe (ancien bloqué, e-mail français « Choisir mon mot de passe », `ManagedPasswordReset`, `ChoosePasswordNotification`) ; sans Internet, H-2 reste. Puis contrôle site ↔ téléphone (affichage et couleurs) par deux agents. Fenêtres de formulaire : demande avant de perdre une saisie (`AppChangesScope`). Détails : recette T-25 à T-29. Contrôles : serveur 411 tests, téléphone 202 tests, essais téléphone et site sur la copie.
+- **Validation des inventaires par l'Admin Projet (décision du porteur, 22/12/2026)** : l'Admin Projet lit, valide ou refuse les inventaires de ses FOSA ; il ne les crée pas et ne les compte pas (le serveur refuse : 403).
+  - Serveur : `config/pharmacare_v1.php` (Inventaires ouvert à l'Admin Projet), droit `inventories.validate` dans la matrice et la migration `2026_12_22_150000_project_admin_validates_inventories`, garde dans `EnforceV1ModuleAvailability`, ligne « X inventaire(s) à valider » en tête de « À traiter » (`ProjectDashboardService`).
+  - Site : `canManage` calculé dans `Web/InventoryController` (pas de création pour l'Admin Projet) ; texte vide adapté.
+  - Téléphone : onglet « Inventaires » dans la barre du bas de l'Admin Projet, écart lot par lot, « Valider » (confirmation) et « Refuser » (motif ≥ 5 signes, envoi différé sans réseau), `InventoryService.decide`.
+  - Tests : serveur 3 nouveaux + 3 tests de menu mis à jour ; téléphone `inventory_validation_test.dart` (3). Essayé à la main sur la copie (téléphone et site) : voir T-24 de la recette.
+- **Séparateur des milliers (décision du porteur, 22/12/2026) : « 12 500 »**, avec une espace insécable (jamais coupée en fin de ligne), pareil sur le site et sur le téléphone.
+  - Téléphone : `frenchQuantity` (et le nouveau `frenchNumberText` pour les chiffres de l'accueil). Site : `Display::quantity`, le nouveau `Display::number` et `Display::THOUSANDS` dans toutes les vues ; les compteurs qui s'écrivaient à l'anglaise (« 12,500 ») sont corrigés. Les exports CSV ne changent pas.
+  - Au passage : « First Expired, First Out » du site remplacé par « Premier expiré, premier sorti », comme sur le téléphone.
+  - Tests : `french_number_test.dart` (2), `WebMobileParityTest` (3 vérifications de plus). Vu à l'écran sur la copie avec un stock de 12 500 : accueil et Stocks du téléphone, page Stock du site.
+
+## Séance 22 — Rapports par période exportables, modèle du porteur, logo identique partout (22-23/12/2026)
+
+**Demande du porteur** : exporter les rapports journaliers, hebdomadaires, mensuels et annuels (activité, stock, dispensations, réceptions, inventaires, commandes, péremptions) en Excel, Word, CSV et PDF, en ligne et sans Internet, selon la charte ; puis un calendrier pour choisir la date, le rapport journalier, une présentation plus soignée, et enfin **son propre modèle** (« Voilà un model »), à suivre partout. Ensuite : **le logo de la page de connexion partout, identique** (rapports, barre latérale du site, menu du téléphone).
+
+- Serveur :
+  - `Services/Reports/PeriodicReportService` (les 7 rapports, les 4 périodes, chiffres clés rangés en groupes pour les panneaux, phrases « Aucun … en novembre 2026 ») ;
+  - `Services/Reports/ReportFileExporter` (xlsx avec PhpSpreadsheet, docx écrit à la main, csv avec BOM et « ; ») ;
+  - `Api/V1/PeriodicReportController` (`GET /organizations/{id}/reports` et `/reports/export`) ;
+  - page web `reports/index` réécrite (choix du rapport, Journalier / Hebdomadaire / Mensuel / Annuel, flèches, calendrier, boutons Excel / Word / CSV / PDF) ; `reports/_document` (le rapport à l'écran) ; `reports/print` (impression A4 paysage, « Page x / y »).
+  - Téléchargement : droit `reports.export` ou `reports.export_local` (Admin Site). L'Utilisateur du Site lit mais ne télécharge pas (403).
+- Modèle du porteur appliqué au site, à l'impression, à Word et à Excel (serveur et téléphone) : logo et nom en haut à gauche, titre et période à gauche, fiche Organisation / Structure / Période / Édité par / Édité le à droite, panneaux de chiffres clés sur fond #F2F5FA, tableaux à en-tête bleu sans traits verticaux, Total sur fond clair, pied gris « Page x / y ». Détail : `docs/rapports-modele.md`.
+- Logo identique à la page de connexion (« Pharma » orange #A46224, « Care » vert #2E7D32, Inter très gras) : dans les rapports, en haut de la barre latérale du site et du menu du téléphone. Sur le bleu, ces couleurs se liraient mal : le logo est posé sur un bandeau clair (couleur des cartes, aussi en mode sombre). Le nom du téléphone (`PharmaCareWordmark`) prend maintenant les mêmes couleurs que le site.
+- Téléphone (en partie par un agent) : `features/reports` (catalogue, service avec cache local, page Rapports avec puces de période, calendrier, bouton « Télécharger » réservé à qui a le droit) ; fichiers xlsx / docx / csv / pdf fabriqués sur le téléphone, donc **aussi sans Internet** à partir des rapports gardés (le fichier dit alors « Données du … ») ; enregistrement dans Téléchargements/PharmaCare et bouton « Ouvrir » (`MainActivity.kt`, `ReportFileProvider.kt`). À chaque synchronisation, le téléphone garde les rapports en cours (au plus toutes les 15 minutes).
+- Contrôle des fichiers : chaque fichier (serveur et téléphone) ouvert dans Word et Excel sans erreur, puis regardé en PDF.
+- Tests : `PeriodicReportsTest` (7, mis à jour pour le modèle et le logo), `WebMobileParityGapsTest` ; téléphone `report_export_test.dart`, `reports_page_test.dart`.
+- **Suite (23/12/2026)** :
+  - Période en liste déroulante (demande du porteur), sur le site et le téléphone.
+  - Largeur du rapport sur le site : 920 pixels, au centre (choix du porteur, « plus étroit encore »). L'impression garde toute la page.
+  - Dates en double retirées : une seule date dans la barre de période du site (icône calendrier), « Lots en stock à ce jour », et une seule date dans les fichiers faits sans Internet (« Édité le … (sans Internet) »).
+  - Aperçu du téléphone refait selon le modèle (fiche, panneaux, tableaux sans lignes alternées).
+  - Défauts trouvés pendant les essais et corrigés : message « Rapport enregistré » qui ne partait jamais et cachait le choix PDF ; « ###### » dans l'Excel et montants coupés dans le PDF (largeurs mesurées sur le contenu) ; tableaux Word plus larges que la page ; CSV hors ligne sans la mention « (sans Internet) ».
+  - La copie d'essai a été perdue au redémarrage de Docker (elle est jetable) : recréée avec les mêmes données fictives. La vraie base n'a pas été touchée.
+
+### Suite (23/12/2026) — L'heure du Cameroun
+
+**Le problème.** Le serveur comptait en temps universel (UTC), une heure de moins que le Cameroun. Le site affichait une heure de retard, et entre minuit et 1 h « aujourd'hui » était encore la veille.
+
+**Le choix.** La base continue de garder les heures en UTC, et le téléphone les envoie toujours ainsi : aucune donnée n'a été modifiée. On passe à l'heure du pays seulement quand une personne lit ou écrit une date.
+
+- `app/Support/LocalTime.php` : aujourd'hui, les bornes d'un jour, l'heure tapée sur le site.
+- `$date->local()` : la même heure, dite à l'heure du pays (toutes les vues du site).
+- `config/app.php` : `local_timezone`, « Africa/Douala » par défaut (réglable avec `APP_LOCAL_TIMEZONE`).
+- Corrigés : les rapports et leurs périodes, les filtres du journal d'audit et de l'historique, « avant / après aujourd'hui » (réceptions, commandes, inventaires, ordonnances), les lots périmés, l'heure de dispensation tapée sur le site.
+
+**Vérifié.** Suite serveur : 433 tests réussis sur 434 ; le seul échec était une erreur dans un test neuf, corrigée puis relancée avec succès. Site d'essai : 7 comptes, toutes les pages liées suivies (110 au plus par compte), aucune erreur ; heures bonnes.
+
+**Reste à voir.**
+- Essai sur le téléphone, copie d'essai : compte FOSA complet (rapport du jour, ordonnance, sortie de stock enregistrée à la bonne heure) ; comptes Agent et Admin Projet : connexion et accueil bons. La dispensation a été envoyée avec la demande de l'application, sans passer par l'écran (photo obligatoire).
+- Essayés ensuite sur le téléphone : Coordination, Coordination lecture et Sago (accueil, onglets ou menu, journal d'audit) : heures exactes. La déconnexion de l'Admin Projet marche : elle est dans le menu de la page Profil, l'accueil n'a pas de bouton de menu.
+- Incident : la déconnexion du compte Admin Projet a échoué, et la suite automatique a touché l'écran hors de PharmaCare (Contacts, Galerie, accueil). Arrêtée ; copie des textes lus effacée. Le script d'essai refuse maintenant tout geste hors de PharmaCare.
+- Le Tchad a la même heure que le Cameroun. Un pays avec une autre heure demanderait un réglage par pays.
+- Tableau de bord FOSA et Agent : la carte « Produits autorisés » menait à `/products`, refusé (403). Corrigé, voir ci-dessous.
+- Rapports du 22 et 23/12 : 247 tests téléphone réussis ; 4 formats enregistrés sur le téléphone, avec et sans serveur.
+
+### Suite (23/12/2026) — Carte « Produits autorisés » sans lien (site)
+
+Décision du porteur : enlever le lien. La page « Produits » du site est fermée exprès à la FOSA (P-07) ; la carte garde son chiffre, sans lien ni flèche, pour les comptes FOSA et Agent.
+
+- La règle est écrite une seule fois : `EnforceV1ModuleAvailability::hidesProductsPage()`, utilisée par le blocage et par `dashboard/home.blade.php`.
+- Le téléphone n'a pas changé : il reçoit toujours l'adresse `/products`.
+- Nouveau test : chaque lien des cartes du tableau de bord s'ouvre pour la FOSA et l'Agent.
+- Vérifié : 435 tests serveur réussis ; site d'essai parcouru avec 7 comptes, plus aucune page refusée.
+
+### Suite (23/12/2026) — Bouton de menu sur l'accueil Admin Projet et Coordination (téléphone)
+
+L'accueil de ces deux comptes n'avait pas de bouton de menu : pour se déconnecter, il fallait passer par Profil.
+
+- Nouveau `core/widgets/banner_menu_button.dart` : bouton blanc sur la bande bleue, caché sur tablette (le menu y est toujours visible). Utilisé par `project_dashboard_page.dart` et `coordination_dashboard_page.dart`.
+- `AppBannerBar` accepte un bouton à gauche du titre (`leading`).
+- Vérifié : 249 tests téléphone réussis, analyse sans remarque, nouvelle version installée.
+- Essai sur le téléphone terminé (copie d'essai) avec Admin Projet, Coordination et Coordination lecture : bouton visible, chaque ligne du menu ouvre la bonne page, menu ouvert sans serveur, fermeture en touchant à côté, déconnexion depuis l'accueil. Tablette : vérifié par les tests seulement.
+- Liaison USB : après une coupure, adb voyait le téléphone « offline ». Remède : redémarrer le service adb avec `ADB_LIBUSB=0`. Le téléphone n'était pas en cause.
+
+### Suite (23/12/2026) — Rapports ouverts à l'Admin Projet et à la Coordination
+
+Décision du porteur (« Oui, ouvre-les ») :
+
+- **Admin Projet** : les rapports des FOSA de son projet, avec téléchargement.
+- **Coordination** : ceux de toute sa coordination, avec téléchargement.
+- **Coordination en lecture seule** : lecture, sans téléchargement (refusé aussi par le serveur).
+
+**Ce qui a changé.**
+
+- `config/pharmacare_v1.php` : page, menu et adresses des rapports ouverts à ces deux rôles. L'ancien rapport opérationnel reste fermé.
+- `PeriodicReportService` : la ligne « Structure » dit « Projet … (2 FOSA) » ou « Mission … (2 FOSA) ». Les tableaux écrivent le nom de la FOSA : les sites s'appellent tous « Pharmacie principale », on ne pouvait pas les distinguer (défaut trouvé par les tests).
+- Téléphone : ligne « Rapports » dans le menu, bouton de menu sur la page, liste « FOSA » comme sur le site.
+- Menu du téléphone : « Paramètres » et « Déconnexion » restent fixes en bas. La nouvelle ligne poussait « Déconnexion » hors de l'écran (vu pendant l'essai).
+
+**Vérifié.** 436 tests serveur et 253 tests téléphone réussis. Site d'essai : 7 comptes parcourus sans page en erreur ; 28 téléchargements par compte (7 rapports × Excel, Word, CSV, impression), refusés pour la Coordination lecture, l'Agent et Sago. Téléphone : Admin Projet, Coordination, Coordination lecture, Coordination Tchad, FOSA et Agent, avec et sans serveur ; 4 formats enregistrés avec l'Admin Projet, avec et sans serveur.
+
+**Limite.** Sans Internet, « Toutes mes FOSA » est toujours prêt (jour, semaine, mois, année en cours). Une FOSA choisie seule doit avoir été ouverte une fois avec Internet.
+
+### Suite (23/12/2026) — Le mois de chaque FOSA prêt sans Internet
+
+Décision du porteur (« Oui, prépare-les ») : la limite ci-dessus est levée pour le mois en cours.
+
+- `PeriodicReportService` (téléphone) : après les 28 rapports de « Toutes mes FOSA », on garde les 7 rapports du mois en cours de chaque FOSA. Seulement s'il y en a plusieurs.
+- Au plus une fois toutes les trois heures (tant que l'application reste ouverte), pour ménager les données. Si Internet part en route, on reprend à la synchronisation suivante. Une FOSA refusée n'arrête pas les autres.
+- Vérifié : 254 tests téléphone réussis. Téléphone, copie d'essai, sans avoir ouvert un seul rapport avant de couper le serveur : 42 demandes pour 2 FOSA ; Admin Projet, Coordination et Coordination lecture ouvrent chaque FOSA ; PDF enregistré.
+- Reste : le jour, la semaine et l'année d'une FOSA seule demandent une ouverture avec Internet.
+
+### Suite (23/12/2026) — Notifications, lot 1 : la bonne personne
+
+Validé par le porteur (« JE VALIDE LE LOT 1 »). Avant, un message partait à la personne qui venait d'agir, jamais à celle qui devait répondre.
+
+| Événement | Qui est prévenu | Page ouverte |
+|---|---|---|
+| Inventaire envoyé | Admins Projet actifs de la FOSA (tous) | Inventaires |
+| Inventaire validé ou refusé | Celui qui l'a créé et celui qui l'a envoyé | Inventaires |
+| FOSA déclarée, ou corrigée après un refus | Admins Coordination de la FOSA, sauf lecture seule | Ma Coordination, « À valider » |
+| FOSA validée ou refusée (motif dans le message) | L'Admin Projet qui l'a déclarée | Formations sanitaires |
+| Réception validée | Celui qui l'a saisie | Réceptions |
+
+- `app/Services/OperationalNotifier.php` (nouveau) : le seul endroit qui choisit les destinataires. Les droits des boutons « Valider » servent de règle. Un message raté n'annule jamais le travail enregistré.
+- Quand une personne a répondu, la demande passe en « lu » chez les autres.
+- Aucun message ne contient un patient ou un médicament (sauf si quelqu'un l'écrit dans un motif de refus de FOSA).
+- Site : `/missions?tab=pending` garde l'onglet demandé.
+- Téléphone : `notification_bell.dart` (nouveau), cloche et nombre de messages non lus sur les trois accueils (rôles FOSA et Agent, Admin Projet, Coordination). La page des messages dit « Hors ligne », montre la date, garde les lectures faites sans Internet et explique une erreur du serveur.
+- Vérifié : 439 tests serveur, 259 tests téléphone, analyse sans remarque. Site d'essai : 9 comptes, inventaire refusé puis validé, FOSA déclarée, refusée, corrigée, validée ; les autres comptes ne reçoivent rien.
+- Essai sur le téléphone fait (copie d'essai, 9 comptes) : refus d'une FOSA avec motif, validation d'un inventaire, « Tout lire », message lu sans serveur puis envoyé au retour, FOSA validée sans serveur puis Admin Projet prévenu. Les comptes non concernés n'ont aucun message.
+- Défaut trouvé pendant l'essai et corrigé : après avoir suivi un message, l'accueil gardait l'ancien nombre et d'anciennes données. La cloche recompte maintenant dès qu'un message est lu (`NotificationService.changes`), et l'accueil est rechargé. 260 tests téléphone réussis.
+- Limite vue : sans Internet, la page Inventaires dit « Aucun inventaire » si elle n'a jamais été ouverte avec Internet.
+
+**À décider.**
+
+- La vraie base n'a pas reçu deux mises à jour du 22/12 : `2026_12_22_100000_project_safety_stock_in_quarter_months` et `2026_12_22_150000_project_admin_validates_inventories`. Sans la seconde, l'Admin Projet n'a pas le droit de valider un inventaire, donc il n'est pas prévenu.
+- « Proposition de commande soumise » part toujours à son auteur : dans la V1, personne ne peut ouvrir la page pour décider.
+
+### Suite (23/12/2026) — Vraie base : deux mises à jour appliquées
+
+Décision du porteur (« Oui, applique-les »). Sauvegarde : `/data/avant-maj-20261223-125502.sqlite` (coffre Docker `pharmacare_donnees`), identique à la base au moment de la copie.
+
+- Essai d'abord sur une copie, puis sur la vraie base. 76 tables comparées avant et après : seuls changent le droit ajouté à l'Admin Projet (`inventories.validate`) et la liste des mises à jour. Base saine, aucun lien cassé.
+- Le point « À décider » sur la vraie base, plus haut, est donc réglé.
+
+### Suite (23/12/2026) — Formulaires, lot F1 : bibliothèques à jour
+
+Validé par le porteur (« JE VALIDE LE LOT F1 »).
+
+- Serveur : 64 bibliothèques mises à jour, 2 ajoutées par dépendance. Laravel 12.69.1 → 12.78.0, Excel 5.9.0 → 5.13.0. Alertes connues : 92 → 0. Symfony reste en 7.4 : la version 8 est un grand saut, inutile ici.
+- Pour une prochaine mise à jour, garder ces limites avec `--with 'symfony/…:^7.4'` (clock, css-selector, event-dispatcher, string, translation, yaml).
+- Scripts du site : axios 1.23.0, vite 7.3.8 et trois outils. Alertes : 6 → 0.
+- Téléphone : versions compatibles les plus récentes (drift 2.36.0, mobile_scanner 7.5.1…). `app_database.g.dart` régénéré. Aucune fonction de l'application n'a changé.
+- Méthode : essai dans un espace séparé, puis passage du vrai site.
+- Vérifié : 439 tests serveur, 260 tests téléphone. Site d'essai : 7 comptes parcourus sans erreur, 28 fichiers de rapport par compte autorisé (refusés pour Agent, Sago et Coordination lecture), FOSA refusée, corrigée, validée. Téléphone : session et données gardées après la mise à jour, compte FOSA parcouru sans serveur, FOSA validée sans serveur puis envoyée, rapport Excel enregistré, 6 comptes ouverts.
+- **Pas essayé** : la caméra (scan, photo d'ordonnance), alors que ses deux bibliothèques ont changé. Ni la tablette, ni l'iPhone.
+- Reste : `flutter_secure_storage` 11, `flutter_riverpod` 3 et `go_router` 18 sont de grands sauts, non faits. `sqlite3_flutter_libs` est en fin de vie.
+
+### Suite (23/12/2026) — Formulaires, lot F2 : les comptes (essais téléphone faits)
+
+Validé par le porteur (« JE VALIDE LE LOT F2, oui aux trois ») : téléphone et adresse facultatifs, liste de mots de passe connus dans l'application, indicatif du pays ajouté.
+
+**Règles, écrites une seule fois** (`AccountFields.php` au serveur, `account_fields.dart` au téléphone)
+- Saisie mise au propre : espaces en trop, signes invisibles, e-mail et identifiant en minuscules.
+- E-mail complet exigé (« a@b » refusé). Le même e-mail en majuscules est le même compte ; la connexion ignore les majuscules.
+- Téléphone : « 699 11 22 33 » devient « +237 699112233 » (`PhoneNumber.php`, `config/phone_codes.php`). Le pays vient du lieu du compte. Sans pays connu (Admin Sago), l'indicatif est demandé. Un ancien numéro non modifié ne bloque pas la fiche.
+- Mot de passe : 72 caractères au maximum, et pas un mot trop connu même décoré (`KnownPasswords.php`, 142 mots ; même liste au téléphone, comparée par un test).
+- Un mot de passe choisi par quelqu'un d'autre est toujours changé à la première connexion : la case à cocher est remplacée par une phrase.
+- Double envoi : un seul compte, une phrase au lieu d'une erreur 500. Au plus 20 comptes par minute et 200 par heure pour une personne ; un refus « trop de demandes » n'est plus gardé en mémoire 30 jours, donc le téléphone peut réessayer.
+
+**Vérifié** : 452 tests serveur, 264 tests téléphone. Copie du site : attaques rejouées, double-clic dans un vrai navigateur, première connexion, profil des 9 comptes, comptes créés par Admin Projet, Coordination (2) et Sago (organisation).
+
+**Reste avant de dire « bon »**
+- ~~Vraie base : ajouter la case « adresse »~~ Fait le 23/12/2026, accord du porteur (« Oui, ajoute-la »). Sauvegarde : `/data/avant-adresse-20261223-145526.sqlite`. 79 tables comparées : aucune donnée changée, base saine.
+- Téléphone : version installée, formulaires pas encore essayés. Le porteur se servait de l'application (compte fosa) : essais arrêtés. Pendant environ un quart d'heure, le téléphone a été tourné vers la copie d'essai ; rien n'y a été enregistré par lui.
+- Pour F3 : la recherche « % » rend toute la liste ; projet avec premier Admin à essayer à l'écran.
+
+### Lot F2, essais sur le téléphone (23/12/2026, sur la copie)
+
+Le porteur confirme : le scan et la photo d'ordonnance marchent (lot F1).
+
+Réussi :
+- Admin Projet : saisies fausses refusées, compte créé avec deux touches rapides (un seul compte), compte modifié, e-mail déjà pris refusé.
+- Admin Projet et Coordination : compte créé sans serveur, arrivé au serveur après le retour.
+- Première connexion : mot de passe trop connu et confirmation différente refusés, bon mot de passe accepté. Profil juste, avec l'adresse.
+
+Deux défauts trouvés et corrigés :
+- Les phrases d'erreur étaient coupées par « … » : elles tiennent sur 3 lignes (`app_theme.dart`).
+- Le refus du serveur passait DERRIÈRE la fenêtre : il passe devant (`app_form_sheet.dart`, essai `form_sheet_messages_test.dart`). Pour un projet, la vraie raison du serveur est écrite (`scoped_projects_page.dart`), vu à l'écran.
+
+265 essais du téléphone réussis, analyse propre, application réinstallée.
+
+Derniers essais, réussis :
+- Coordination : projet avec son premier Admin (saisies fausses, e-mail déjà pris, puis création).
+- Sago : organisation avec son premier Admin (sans pays, saisies fausses, e-mail déjà pris, puis création).
+
+Troisième défaut trouvé et corrigé : le refus disait « admin.email ». Il dit « Cette adresse e-mail est déjà utilisée. » (`lang/fr/validation.php`, essai dans `FrenchValidationMessagesTest.php`). 453 essais du serveur réussis.
+
+Non essayé : projet et organisation sans Internet avec leur premier Admin, tablette, iPhone.
+
+### Suite (23/12/2026) — Formulaires, lot F3 : patients, ordonnances, FOSA, stock, fichiers joints
+
+Validé par le porteur (« JE VALIDE LE LOT F3 »).
+
+**Règles, écrites une seule fois** (`FormFields.php` au serveur, `form_fields.dart` au téléphone)
+- Toutes les saisies sont mises au propre avant d'être vérifiées (`CleanFormInput.php`, `TextCleaner.php`). Un mot de passe n'est jamais touché. Les notes gardent leurs lignes.
+- Quantités et prix : nombre simple, 4 chiffres après la virgule, 999 999 999 au plus. Avant, 1e300 entrait dans le stock et 0,00001 créait un mouvement de zéro.
+- Noms : une vraie lettre, sans < ni >. Références et numéros de lot : sans < ni >. Une posologie ou une note peut contenir « < 38 ».
+- Dates : naissance depuis 1900 ; ordonnance, réception, inventaire depuis 2000 ; péremption avant 2100.
+- Perte, casse, correction, refus : une explication avec des mots (« ..... » refusé).
+- Téléphone et e-mail : comme au lot F2, pour patients, FOSA et fournisseurs. Une ancienne valeur non modifiée ne bloque pas.
+- Limites : 100 lignes par ordonnance ou dispensation, 200 par réception, 5000 par comptage.
+- Fichier joint : image lisible, 12 000 points de côté au plus ; PDF avec un programme refusé.
+- Recherche : « % » et « _ » sont de simples lettres (`whereContains`, dans `AppServiceProvider.php`), partout dans l'application. « search[]= » et une référence en liste ne font plus d'erreur 500.
+
+**Vérifié** : 462 essais serveur (dont `FormFieldsTest.php`), 268 essais téléphone (dont `form_fields_test.dart`). Copie : attaques rejouées par l'API et dans les formulaires du site (FOSA, ordonnance avec fichier, dispensation, mouvement, réception, inventaire). Vraie base lue sans rien changer : aucune fiche actuelle n'a de nom ou de quantité que les règles refuseraient.
+
+**Essais sur le téléphone (23/12/2026, sur la copie), version installée**
+- Agent : ordonnance fausse refusée, bonne enregistrée.
+- Admin FOSA : patient, perte (sans serveur puis envoyée), nouveau lot, réception (brouillon), inventaire (quantité « 1e2 » et raison « ..... » refusées, puis soumis).
+- Admin Projet : FOSA créée sans serveur puis envoyée, FOSA modifiée, pharmacie ajoutée, inventaire refusé avec un motif.
+- Coordination : FOSA validées sans serveur. Sago : organisation créée sans serveur.
+
+**Trois défauts trouvés et corrigés**
+- « Corriger et renvoyer » ne marchait jamais : le serveur gardait le refus et rejetait l'envoi corrigé. Il ne garde plus que les réussites, donc toujours pas de doublon (`EnsureIdempotentApiRequest.php`, essai dans `IdempotencyTest.php`).
+- « Voir » (envois en attente) ramenait à l'accueil pour Sago, la Coordination et l'Admin Projet. La page s'ouvre pour chacun, avec ses seuls envois (`application_access.dart`, essai dans `application_access_test.dart`).
+- Comptage d'inventaire : le refus ne disait pas quel lot. Il le nomme (`inventories_page.dart`, essai dans `inventory_validation_test.dart`).
+
+463 essais serveur et 270 essais téléphone réussis, analyse propre. Vrai site remis sur le téléphone, copie arrêtée.
+
+**Non essayé sur le téléphone** : quantité d'une dispensation (il faut une photo de l'ordonnance), compensation d'un mouvement et fiche de lot (aucun compte d'essai n'a ce droit), tablette, iPhone.
+
+**Corrigé ensuite (24/12/2026)** : la flèche « Retour » du bandeau bleu était blanche sur fond clair. Elle a le même fond que le bouton Menu (`app_banner_bar.dart`, essai `app_banner_bar_test.dart`). 271 essais téléphone réussis, vue et touchée sur le téléphone.
+
+**Vu, pas corrigé** : le résumé d'une nouvelle FOSA montre les doubles espaces tapés (le serveur reçoit le bon nom).
+
+**Vu, hors du lot** : les commandes (`SupplyOrderController.php`) n'ont pas encore les limites de quantité ni de référence ; téléphones et e-mails des organisations, coordinations et bailleurs non plus. Une image PNG avec du texte ajouté à la fin est acceptée : elle est rangée dans un dossier privé, sous un nom choisi par le serveur, jamais exécutée.
+
+### Suite (24/12/2026) — Lot F4 : protections du navigateur et réglages de production
+
+Validé par le porteur (« JE VALIDE LE LOT F4 »).
+
+**Règle CSP** (`AddSecurityHeaders.php`)
+- Le navigateur ne lance que nos scripts : nos fichiers, et ceux qui portent un mot secret nouveau à chaque page (« nonce »).
+- Plus aucun code dans les boutons : 90 gestes environ (« Archiver ? », envoi d'un filtre, impression…) sont devenus des marques « data-… », lues par `resources/js/page-actions.js`.
+- Les styles écrits dans les pages restent permis (32 pages en ont) ; les polices Google aussi.
+- Un essai refuse toute nouvelle page avec du code dans un bouton ou un script sans mot secret.
+
+**CORS** (`config/cors.php`) : aucun autre site ne peut lire l'API depuis un navigateur (avant : tous). Liste possible dans `CORS_ALLOWED_ORIGINS`. Le téléphone n'est pas concerné.
+
+**Production**
+- Détail des erreurs toujours caché, cookie en HTTPS seulement, même si on oublie de le régler (`config/app.php`, `config/session.php`).
+- Le site ne répond qu'à son vrai nom (`APP_URL`) ; un proxy n'est cru que si son adresse est dans `TRUSTED_PROXIES`.
+- Contrôle : `php artisan pharmacare:production:check` (ne change rien, ne montre aucun secret). Modèle : `backend/.env.production.example`.
+
+**Vérifié** : 470 essais serveur (dont `BrowserProtectionTest.php`). Navigateur, sur la copie : 126 pages ouvertes avec 7 comptes, aucun blocage ; chaque bouton changé essayé avec « Non » puis « Oui », zéro échec ; une attaque faite exprès est bloquée. Mode production essayé sur un serveur jetable : faux nom refusé, page 500 sans détail.
+
+**Non essayé** : l'application du téléphone (son code n'a pas changé ; ses appels ont été rejoués depuis l'ordinateur), un vrai serveur en HTTPS, Firefox et Safari.
+
+**Droits sur les lots (à décider)** : `docs/04` dit que l'Admin Site (Admin FOSA) gère « réceptions, lots, stocks ». Mais `DatabaseSeeder.php` ne lui donne ni `batches.manage` ni `stocks.adjust` dans la matrice finale : aucun rôle ne les a.
+
+## Suite (24/12/2026) — L'Admin FOSA gère les lots et compense un mouvement
+
+Décision du porteur (« Oui, donne-le »), selon le document 04 (« Réceptions/lots/stocks : G » pour l'Admin Site). Avant, aucun rôle n'avait ces droits.
+
+- Droits `batches.manage` et `stocks.adjust` donnés à `site_admin` seulement (`DatabaseSeeder`, migration `2026_12_24_100000_site_admin_manages_batches`).
+- Garde-fous (`BatchGuardService`) : pas de changement d'un lot utilisé par une autre FOSA ; pas d'archive avec du stock ou une quarantaine en cours ; un lot déjà utilisé garde son médicament.
+- Un mouvement né d'une dispensation ne se compense pas : on utilise son « retour » (sinon le stock serait compté deux fois).
+- Un lot archivé reste lisible dans l'historique. Un numéro qui dort aux archives ne se recrée pas.
+- Site : « Archiver » et « Restaurer » un lot demandaient aussi `catalog.manage` (toujours refusé) : corrigé. Un refus du stock s'affiche en phrase simple, plus de page d'erreur anglaise. Boutons cachés à ceux qui n'ont pas le droit. Mention « Compensé ».
+- Téléphone : « Compenser » caché si c'est déjà fait ou si c'est une dispensation.
+
+**Essais** : 482 serveur et 271 téléphone réussis. Site (copie) : créer, archiver (Non/Oui), restaurer, quarantaine, libérer, compenser, refus. Téléphone (copie) : compenser, créer, modifier, archiver, restaurer, deux refus, modification et compensation hors ligne puis envoi unique, compte Agent sans bouton.
+
+**Vraie base** : sauvegarde `/data/avant-lots-20261224-074400.sqlite` (79 tables, saine). Seules `migrations` (+1) et `permission_role` (+2) ont changé.
+
+**Restent** : pas de bouton « Modifier » un lot sur le site ; pas de quarantaine sur le téléphone .
+
+## Suite (24/12/2026) — Écart d'inventaire bloqué, fiche FOSA « Pharmacies (0) » corrigée
+
+**Écart d'inventaire** : décision du porteur (« Non, bloque-le »). La FOSA ne peut plus compenser un écart validé par l'Admin Projet : pas de bouton (site, téléphone), et le serveur refuse avec une phrase claire. Pour corriger : refaire un inventaire. Code : `StockMovement::NOT_COMPENSABLE`, `StockLedgerService`, `stocks_page.dart`.
+
+**Fiche FOSA (téléphone)** : `structure_service.dart`, `facilities_page.dart`.
+- Cause : les pharmacies et départements ajoutés sans Internet n'étaient pas relus, seulement les sites.
+- Corrigé aussi : sans Internet, l'ancienne liste écrasait un changement ou un archivage en attente ; une recherche remplaçait la liste gardée ; la fiche ne se rechargeait pas après l'envoi.
+- Ajouté : « En attente de synchronisation » sous l'élément concerné.
+
+**Essais** : 483 serveur, 276 téléphone (dont `facility_children_offline_test.dart`). Sur le téléphone (copie) : ajout avec et sans Internet, modification et archivage sans Internet, fiche mise à jour toute seule après l'envoi automatique.
+
+## Suite (24/12/2026) — Le téléphone montre toutes les FOSA, pas seulement 20
+
+Accord du porteur (« Oui, corrige-la »).
+
+- Cause : le serveur envoie par pages de 20 et le téléphone ne lisait que la première. Il lit maintenant toutes les pages (`local_first_repository.dart` : `pagedKey`, `responsePages` ; `structure_service.dart`).
+- Même limite trouvée et corrigée dans « Assistance aux organisations » de l'Admin Sago (`platform_configuration_service.dart`).
+- Réseau coupé au milieu : la liste déjà gardée reste entière.
+- Serveur : ordre fixe (nom, puis identifiant) pour ne sauter personne entre deux pages.
+
+**Essais** : 483 serveur, 281 téléphone (dont `all_pages_test.dart`). Téléphone (copie) : 45 FOSA affichées avec et sans Internet, recherche de la dernière sans Internet, 27 organisations sur 27.
+
+**Reste** : « Historique » de l'Admin Sago montre seulement les 20 derniers changements.
+
+## Suite (24/12/2026) — « Modifier un lot » (site), quarantaine (téléphone), « Voir plus » (Historique)
+
+Demande du porteur (« Modifier un lot (site). Corrige aussi ceci »).
+
+- **Modifier un lot, site** : bouton « Modifier » dans Stocks → « Gérer les lots » (`catalog/partials/batch-edit.blade.php`). Un refus rouvre la fenêtre avec la saisie. Le journal d'audit garde l'ancienne et la nouvelle fiche. Un fournisseur archivé reste sur le lot. « Créer le lot » propose tous les produits, plus seulement les 20 premiers.
+- **Quarantaine, téléphone** : page Stocks, bouton bouclier « Mettre en quarantaine », liste « Quarantaines et destructions », « Libérer » (`quarantines.dart`, `stock_service.dart`). Droit `stocks.adjust`. Marche aussi sans Internet. La page se recharge après l'envoi (`refresh_after_sync.dart`, commun avec la fiche FOSA).
+- **Défaut trouvé et corrigé** : on pouvait « Compenser » une quarantaine et aussi la « Libérer » ; les boîtes revenaient deux fois. Une quarantaine suivie se termine seulement par « Libérer » (`StockLedgerService::belongsToHold`).
+- **Historique de l'Admin Sago, téléphone** : bouton « Voir plus », 20 par 20 ; ce qui a été vu reste lisible sans Internet.
+
+**Essais** : 486 serveur, 287 téléphone (dont `quarantine_and_history_test.dart`). Site (copie) : modifier, refus, annuler, petit écran, quarantaine puis libération.
+
+**Téléphone (copie), testé ensuite** : quarantaine et libération avec et sans Internet (envoi automatique, une seule fois, stock exact), refus, Agent sans bouton, « Voir plus » 20 par 20 jusqu'aux 45 changements, relus hors ligne. Corrigé pendant l'essai : la page Stocks ne remonte plus en haut quand elle se recharge.
+
+## Suite (24/12/2026) — « Nouveau mouvement » → « Mise en quarantaine » entre dans la liste
+
+Accord du porteur (« Oui, inscris-les »).
+
+- Le mouvement et sa ligne « Quarantaines et destructions » sont écrits ensemble, site et téléphone (`StockLedgerService::hold`, `recordFromForm`). On peut donc la « Libérer ».
+- « Sortie de quarantaine » par « Nouveau mouvement » est refusée si le lot a une quarantaine en cours : sinon les boîtes reviendraient deux fois.
+- Téléphone : la ligne se voit tout de suite, même sans Internet (`stocks_page.dart`).
+- Vraie base : aucune ancienne quarantaine, rien à rattraper.
+
+**Essais** : 487 serveur, 288 téléphone. Site (copie) : quarantaine de 8, refus de la sortie directe, libération, stock exact.
+
+**Téléphone (copie), testé ensuite** : quarantaine par « Nouveau mouvement » avec et sans Internet, sortie directe refusée, libération, envoi automatique une seule fois, stock exact.

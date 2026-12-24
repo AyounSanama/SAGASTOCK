@@ -42,15 +42,18 @@ class SiteScopeStabilisationTest extends TestCase
         $this->putJson("$base/facilities/{$foreignFacility->id}", ['code' => 'B', 'name' => 'Modification interdite', 'facility_type' => 'clinic'])->assertNotFound();
         $this->assertSame('FOSA B', $foreignFacility->fresh()->name);
         $siteId = $this->postJson("$base/facilities/$facilityId/sites", ['code' => 'A', 'name' => 'Pharmacie A', 'site_type' => 'stock_and_dispensing'])->assertCreated()->json('site.id');
-        $payload = ['name' => 'Admin FOSA A', 'email' => 'fosa-a@example.test', 'role_id' => Role::where('code', 'site_admin')->value('id'), 'scope_type' => 'site', 'scope_id' => $siteId, 'password' => 'PharmaCare!2026', 'password_confirmation' => 'PharmaCare!2026'];
+        $payload = ['name' => 'Admin FOSA A', 'email' => 'fosa-a@example.test', 'role_id' => Role::where('code', 'site_admin')->value('id'), 'scope_type' => 'site', 'scope_id' => $siteId, 'password' => 'Tabouret!2026', 'password_confirmation' => 'Tabouret!2026'];
         $userId = $this->postJson('/api/v1/users', $payload)->assertCreated()->json('user.id');
         $this->postJson('/api/v1/users', [...$payload, 'email' => 'intrus@example.test', 'scope_id' => $foreignSite->id])->assertForbidden();
         $this->assertDatabaseMissing('users', ['email' => 'intrus@example.test']);
         $siteAdmin = User::findOrFail($userId);
         $this->assertSame($organization->id, $siteAdmin->organization_id);
-        $this->postJson('/api/v1/auth/login', ['login' => $siteAdmin->email, 'password' => 'PharmaCare!2026', 'device_name' => 'FOSA test', 'device_id' => '11111111-2222-4333-8444-555555555555', 'platform' => 'android'])
+        $this->postJson('/api/v1/auth/login', ['login' => $siteAdmin->email, 'password' => 'Tabouret!2026', 'device_name' => 'FOSA test', 'device_id' => '11111111-2222-4333-8444-555555555555', 'platform' => 'android'])
             ->assertOk()->assertJsonPath('user.role', 'site_admin');
+        // Lot F2 : tant que le premier mot de passe n'est pas changé, le reste est fermé.
         Sanctum::actingAs($siteAdmin);
+        $this->getJson('/api/v1/dashboard')->assertForbidden();
+        $siteAdmin->update(['must_change_password' => false]);
         $this->getJson('/api/v1/dashboard')->assertOk();
         $scopes = app(UserScopeService::class);
         $this->assertSame([$siteId], $scopes->siteIds($siteAdmin)->all());
@@ -109,7 +112,7 @@ class SiteScopeStabilisationTest extends TestCase
         $this->assertFalse($scopes->canAccess($actor, $outside));
         $this->assertFalse($scopes->allowsScope($actor, 'site', $sites[1]->id));
         $this->assertEquals([$inside->id], $scopes->users($inside)->pluck('id')->all());
-        // The existing role has no user administration permission.
+        // Ce rôle n'a pas le droit de gérer les utilisateurs.
         $this->actingAs($actor)->get('/users')->assertForbidden();
     }
 

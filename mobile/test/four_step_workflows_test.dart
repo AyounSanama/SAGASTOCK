@@ -1,3 +1,4 @@
+// Vérifie les formulaires en quatre étapes.
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -63,7 +64,7 @@ void main() {
       expect(source, contains(label));
     }
     expect(source, contains('PageView'));
-    expect(source, contains('_countComplete'));
+    expect(source, contains('_countedQuantity(_quantities'));
     expect(source, contains('Enregistrer brouillon'));
   });
 }

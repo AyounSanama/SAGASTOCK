@@ -5,9 +5,14 @@ import '../../../core/access/session_scope.dart';
 import '../../organizations/data/organization_service.dart';
 import 'facilities_page.dart';
 
+/// Les FOSA que la personne peut voir.
 class ScopedFacilitiesPage extends StatelessWidget {
-  const ScopedFacilitiesPage({super.key});
+  const ScopedFacilitiesPage({this.embedded = false, super.key});
 
+  /// Vrai quand la page est un onglet de « Projet & FOSA ».
+  final bool embedded;
+
+  /// Retrouve l'organisation et les droits de la personne.
   Future<Map<String, dynamic>> _context() async {
     final user = await AuthService().cachedUser() ?? <String, dynamic>{};
     final organizationId = SessionScope.organizationId(user);
@@ -25,7 +30,7 @@ class ScopedFacilitiesPage extends StatelessWidget {
             ? Map<String, dynamic>.from(response['project'] as Map)
             : response;
       } catch (_) {
-        // The authenticated project id remains authoritative offline.
+        // Sans réseau, le projet connu à la connexion fait foi.
       }
     }
     return {'user': user, 'project': ?project};
@@ -56,6 +61,11 @@ class ScopedFacilitiesPage extends StatelessWidget {
         organizationId: organizationId,
         organizationName: '${organization?['name'] ?? 'Mon organisation'}',
         scopedProject: project,
+        // Le formulaire « V1 » (choix de la Coordination) est réservé à
+        // l'Admin Projet, comme sur le Web. Un Admin Coordination voit aussi un
+        // projet ici, mais le serveur ne lui applique pas ces règles.
+        projectAdmin: '${user['role'] ?? ''}'.toLowerCase() == 'project_admin',
+        embedded: embedded,
       );
     },
   );

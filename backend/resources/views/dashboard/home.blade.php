@@ -1,3 +1,4 @@
+{{-- Le tableau de bord des projets et des sites. --}}
 @extends('layouts.portal')
 @section('title', 'Tableau de bord · PharmaCare')
 @section('page-title', 'Tableau de bord')
@@ -17,19 +18,21 @@
         </div>
         <div class="dashboard-date">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
-            {{ now()->locale(app()->getLocale())->translatedFormat('l d F Y') }}
+            {{ \App\Support\LocalTime::now()->locale(app()->getLocale())->translatedFormat('l d F Y') }}
         </div>
     </section>
 
     <h2>Vue d’ensemble opérationnelle</h2>
     <section class="app-kpi-grid dashboard-metrics-dynamic" aria-label="Indicateurs adaptés à votre périmètre">
+        {{-- La FOSA voit le nombre de produits, sans lien : la page Produits lui est fermée. --}}
+        @php($noProductsPage = \App\Http\Middleware\EnforceV1ModuleAvailability::hidesProductsPage(app(\App\Services\GovernanceService::class)->roleCode(auth()->user())))
         @foreach($widgets as $widget)
             <x-app-kpi-card
                 :label="$widget['label']"
-                :value="number_format((float) $widget['value'], $widget['key']==='stock_quantity' ? 2 : 0, ',', ' ')"
+                :value="number_format((float) $widget['value'], $widget['key']==='stock_quantity' ? 2 : 0, ',', \App\Support\Display::THOUSANDS)"
                 :icon="config('pharmacare_ui.module_icons.'.$widget['icon'], 'dashboard')"
                 :caption="$widget['caption']"
-                :href="$widget['route']"
+                :href="$widget['key'] === 'products' && $noProductsPage ? null : $widget['route']"
             />
         @endforeach
     </section>
@@ -90,7 +93,7 @@
                     @else
                         <div class="dashboard-table-wrap"><table class="dashboard-table"><thead><tr><th>Date</th><th>Produit</th><th>Site</th><th>Type</th><th>Quantité</th></tr></thead><tbody>
                         @foreach($recentMovements as $movement)
-                            <tr><td>{{ $movement->validated_at?->format('d/m H:i') }}</td><td>{{ $movement->product?->name }}</td><td>{{ $movement->site?->name }}</td><td>{{ $movement->movement_type }}</td><td class="{{ (float)$movement->quantity>=0?'positive':'negative' }}">{{ (float)$movement->quantity>=0?'+':'' }}{{ $movement->quantity }}</td></tr>
+                            <tr><td>{{ $movement->validated_at?->local()->format('d/m/Y H:i') }}</td><td>{{ $movement->product?->name }}</td><td>{{ $movement->site?->name }}</td><td>{{ \App\Http\Controllers\Web\StockController::MOVEMENT_LABELS[$movement->movement_type] ?? $movement->movement_type }}</td><td class="{{ (float)$movement->quantity>=0?'positive':'negative' }}">{{ (float)$movement->quantity>=0?'+':'' }}{{ \App\Support\Display::quantity($movement->quantity) }}</td></tr>
                         @endforeach
                         </tbody></table></div>
                     @endif
@@ -109,9 +112,9 @@
                     </div>
                 </header>
                 <div class="dashboard-card-body dashboard-summary">
-                    <div class="summary-item"><strong>{{ number_format($stats['users_total']) }}</strong><span>Utilisateurs visibles</span></div>
-                    <div class="summary-item"><strong>{{ number_format($stats['users_active']) }}</strong><span>Comptes actifs</span></div>
-                    <div class="summary-item"><strong>{{ number_format($stats['users_archived']) }}</strong><span>Comptes archivés</span></div>
+                    <div class="summary-item"><strong>{{ \App\Support\Display::number($stats['users_total']) }}</strong><span>Utilisateurs visibles</span></div>
+                    <div class="summary-item"><strong>{{ \App\Support\Display::number($stats['users_active']) }}</strong><span>Comptes actifs</span></div>
+                    <div class="summary-item"><strong>{{ \App\Support\Display::number($stats['users_archived']) }}</strong><span>Comptes archivés</span></div>
                 </div>
             </article>
             @endif

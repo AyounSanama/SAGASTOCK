@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../notifications/presentation/notification_bell.dart';
 import '../../../core/connectivity/connectivity_service.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_badge.dart';
+import '../../../core/widgets/app_navigation_drawer.dart';
+import '../../../core/widgets/banner_menu_button.dart';
+import '../../../core/widgets/dashboard_parts.dart';
 import '../data/coordination_service.dart';
 
 /// AM-172 — Tableau de bord mobile de la Coordination (maquette 08) : chiffres
@@ -20,6 +24,7 @@ class CoordinationDashboardPage extends StatefulWidget {
       _CoordinationDashboardPageState();
 }
 
+/// Ce que « CoordinationDashboardPage » retient pendant qu'on s'en sert.
 class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
   late final CoordinationService _service =
       widget.service ?? CoordinationService();
@@ -37,6 +42,7 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
     _load();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
@@ -55,6 +61,7 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
     }
   }
 
+  /// Range la réponse en lignes.
   List<Map<String, dynamic>> _list(String key) =>
       (_data[key] as List? ?? const [])
           .whereType<Map>()
@@ -63,11 +70,13 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
 
   @override
   Widget build(BuildContext context) {
-    final mission = Map<String, dynamic>.from(_data['mission'] as Map? ?? const {});
+    final mission = Map<String, dynamic>.from(
+      _data['mission'] as Map? ?? const {},
+    );
     final stats = Map<String, dynamic>.from(_data['stats'] as Map? ?? const {});
-    final country = '${mission['country'] ?? ''}';
     return Scaffold(
       backgroundColor: AppColors.background,
+      drawer: const AppNavigationDrawer(),
       body: Column(
         children: [
           Material(
@@ -78,27 +87,37 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                 child: Row(
                   children: [
+                    const BannerMenuButton(),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            country.isEmpty ? 'Admin Coordination' : 'Admin Coordination, $country',
-                            style: const TextStyle(color: AppColors.sidebarText, fontSize: 13),
+                            'Admin Coordination',
+                            style: const TextStyle(
+                              color: AppColors.sidebarText,
+                              fontSize: 13,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             '${mission['name'] ?? 'Tableau de bord'}',
-                            style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           if (_data.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
                               _online
-                                  ? 'Données au ${_stamp(_data['generated_at'])}'
-                                  : 'Hors ligne, données au ${_stamp(_data['generated_at'])}',
+                                  ? 'Données au ${dashboardStamp(_data['generated_at'])}'
+                                  : 'Hors ligne, données au ${dashboardStamp(_data['generated_at'])}',
                               style: TextStyle(
-                                color: _online ? const Color(0xFF8FD3A5) : AppColors.sidebarText,
+                                color: _online
+                                    ? AppColors.sidebarSuccess
+                                    : AppColors.sidebarText,
                                 fontSize: 13,
                               ),
                             ),
@@ -106,6 +125,7 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
                         ],
                       ),
                     ),
+                    const NotificationBell(onBanner: true),
                   ],
                 ),
               ),
@@ -117,10 +137,15 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                 children: _loading && _data.isEmpty
-                    ? const [Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))]
+                    ? const [
+                        Padding(
+                          padding: EdgeInsets.all(32),
+                          child: Center(child: CircularProgressIndicator()),
+                        ),
+                      ]
                     : _data.isEmpty
                     ? [
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.all(24),
                           child: Text(
                             'Aucune donnée enregistrée sur ce téléphone. Connectez-vous à internet une première fois.',
@@ -130,55 +155,82 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
                         ),
                       ]
                     : [
-                        GridView(
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            mainAxisSpacing: 10,
-                            crossAxisSpacing: 10,
-                            mainAxisExtent: 160,
-                          ),
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
+                        DashboardKpiGrid(
                           children: [
-                            const _Kpi(label: 'Produits en rupture', value: '—', note: _later),
-                            const _Kpi(label: 'Produits en pré-rupture', value: '—', note: _later),
-                            const _Kpi(label: 'Lots à risque de péremption', value: '—', note: _later),
-                            _Kpi(
+                            const DashboardKpi(
+                              label: 'Produits en rupture',
+                              value: '—',
+                              note: _later,
+                            ),
+                            const DashboardKpi(
+                              label: 'Produits en pré-rupture',
+                              value: '—',
+                              note: _later,
+                            ),
+                            const DashboardKpi(
+                              label: 'Lots à risque de péremption',
+                              value: '—',
+                              note: _later,
+                            ),
+                            DashboardKpi(
                               label: 'FOSA validées',
-                              value: '${stats['validated'] ?? 0} / ${stats['total'] ?? 0}',
+                              value:
+                                  '${stats['validated'] ?? 0} / ${stats['total'] ?? 0}',
                               note: '${stats['pending'] ?? 0} en attente',
                             ),
                           ],
                         ),
                         const SizedBox(height: 14),
-                        _Panel(
+                        DashboardPanel(
                           title: 'À traiter',
                           children: [
                             if (_list('todo').isEmpty)
-                              const Text('Rien à traiter pour le moment.', style: TextStyle(color: AppColors.textMuted)),
+                              Text(
+                                'Rien à traiter pour le moment.',
+                                style: TextStyle(color: AppColors.textMuted),
+                              ),
                             for (final item in _list('todo'))
                               InkWell(
                                 onTap: () => context.go('/missions'),
                                 child: Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 10,
+                                  ),
                                   child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Container(
                                         width: 9,
                                         height: 9,
-                                        margin: const EdgeInsets.only(top: 6, right: 12),
+                                        margin: const EdgeInsets.only(
+                                          top: 6,
+                                          right: 12,
+                                        ),
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                                          color: item['tone'] == 'danger' ? AppColors.dangerText : AppColors.infoText,
+                                          color: item['tone'] == 'danger'
+                                              ? AppColors.dangerText
+                                              : AppColors.infoText,
                                         ),
                                       ),
                                       Expanded(
                                         child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
-                                            Text('${item['title']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                                            Text('${item['detail']}', style: const TextStyle(color: AppColors.textMuted)),
+                                            Text(
+                                              '${item['title']}',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${item['detail']}',
+                                              style: TextStyle(
+                                                color: AppColors.textMuted,
+                                              ),
+                                            ),
                                           ],
                                         ),
                                       ),
@@ -189,36 +241,52 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        _Panel(
+                        DashboardPanel(
                           title: 'Synchronisation des FOSA',
                           children: [
                             if (_list('facilities').isEmpty)
-                              const Text('Aucune FOSA validée.', style: TextStyle(color: AppColors.textMuted)),
+                              Text(
+                                'Aucune FOSA validée.',
+                                style: TextStyle(color: AppColors.textMuted),
+                              ),
                             for (final facility in _list('facilities'))
                               Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                ),
                                 child: Row(
                                   children: [
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Text('${facility['name']}', style: const TextStyle(fontWeight: FontWeight.w600)),
                                           Text(
-                                            '${facility['category'] ?? '—'} · ${_ago(facility['last_contact_days'])}',
-                                            style: const TextStyle(color: AppColors.textMuted, fontSize: 13),
+                                            '${facility['name']}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          Text(
+                                            '${facility['category'] ?? '—'} · ${dashboardAgo(facility['last_contact_days'])}',
+                                            style: TextStyle(
+                                              color: AppColors.textMuted,
+                                              fontSize: 13,
+                                            ),
                                           ),
                                         ],
                                       ),
                                     ),
                                     AppBadge(
                                       label: '${facility['sync_label']}',
-                                      variant: switch (facility['sync_status']) {
-                                        'ok' => AppBadgeVariant.success,
-                                        'late' => AppBadgeVariant.info,
-                                        'failed' || 'suspended' => AppBadgeVariant.danger,
-                                        _ => AppBadgeVariant.neutral,
-                                      },
+                                      variant:
+                                          switch (facility['sync_status']) {
+                                            'ok' => AppBadgeVariant.success,
+                                            'late' => AppBadgeVariant.info,
+                                            'failed' || 'suspended' =>
+                                              AppBadgeVariant.danger,
+                                            _ => AppBadgeVariant.neutral,
+                                          },
                                     ),
                                   ],
                                 ),
@@ -226,7 +294,7 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        const Text(
+                        Text(
                           'Ruptures, péremptions et graphiques : disponibles avec les analyses de base.',
                           style: TextStyle(color: AppColors.textMuted),
                         ),
@@ -238,78 +306,4 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage> {
       ),
     );
   }
-
-  static String _ago(Object? days) => switch (days) {
-    null => 'jamais synchronisée',
-    0 => 'aujourd’hui',
-    1 => 'il y a 1 j',
-    _ => 'il y a $days j',
-  };
-
-  static String _stamp(Object? value) {
-    final date = DateTime.tryParse('${value ?? ''}')?.toLocal();
-    if (date == null) return '—';
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${two(date.day)}/${two(date.month)} ${two(date.hour)}:${two(date.minute)}';
-  }
-}
-
-class _Kpi extends StatelessWidget {
-  const _Kpi({required this.label, required this.value, required this.note});
-  final String label;
-  final String value;
-  final String note;
-
-  @override
-  Widget build(BuildContext context) {
-    final unavailable = value == '—';
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: unavailable ? AppColors.textMuted : AppColors.text,
-            ),
-          ),
-          Text(note, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
-        ],
-      ),
-    );
-  }
-}
-
-class _Panel extends StatelessWidget {
-  const _Panel({required this.title, required this.children});
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: AppColors.surface,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      border: Border.all(color: AppColors.border),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        ...children,
-      ],
-    ),
-  );
 }

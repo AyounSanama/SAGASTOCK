@@ -109,7 +109,7 @@ class AdminProjectFacilitySiteUserFlowTest extends TestCase
             ->assertOk()->assertJsonFragment(['id' => $site['id'], 'name' => 'Pharmacie principale A']);
 
         $siteAdminRole = Role::where('code', 'site_admin')->firstOrFail();
-        $password = 'PharmaCare!2026';
+        $password = 'Tabouret!2026';
         $fosaUser = $this->postJson('/api/v1/users', [
             'name' => 'Gérant FOSA A',
             'first_name' => 'Gérant',
@@ -125,7 +125,7 @@ class AdminProjectFacilitySiteUserFlowTest extends TestCase
 
         $this->getJson("/api/v1/users/{$fosaUser['id']}")->assertOk();
         $this->putJson("/api/v1/users/{$fosaUser['id']}", ['phone' => '690000001'])
-            ->assertOk()->assertJsonPath('user.phone', '690000001');
+            ->assertOk()->assertJsonPath('user.phone', '+237 690000001');
 
         $foreignFacility = HealthFacility::create([
             'organization_id' => $organization->id,

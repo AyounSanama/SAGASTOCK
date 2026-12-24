@@ -5,6 +5,7 @@ namespace Tests\Feature\Api;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+/** Vérifie les pages des commandes. */
 class SupplyOrderModuleCompletionTest extends TestCase
 {
     use RefreshDatabase;

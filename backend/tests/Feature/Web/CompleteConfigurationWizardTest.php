@@ -2,12 +2,6 @@
 
 namespace Tests\Feature\Web;
 
-use App\Http\Controllers\Web\ConfigurationWizardController;
-use App\Models\Country;
-use App\Models\Mission;
-use App\Models\Organization;
-use App\Models\Permission;
-use App\Models\Role;
 use App\Models\SetupProgress;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -37,19 +31,25 @@ class CompleteConfigurationWizardTest extends TestCase
         $mission = $organization->missions()->firstOrFail();
         $coordination = User::where('email', 'coordination@stabilisation.example')->firstOrFail();
         // S-04 : compte créé avec un mot de passe temporaire, bloqué jusqu'à son remplacement.
+        // Une autre personne arrive : on ferme d'abord la session d'avant, comme dans la vraie vie.
+        $this->flushSession();
         $this->actingAs($coordination)->get('/projects')->assertRedirect(route('profile.show'));
         $coordination->update(['must_change_password' => false]);
         $this->assertSame($organization->id, $coordination->organization_id);
         $this->actingAs($coordination)->post(route('organizations.projects.store', $organization), ['order_period_months' => 1, 'delivery_lead_time_months' => 1, 'safety_stock_months' => 1, 
             'mission_id' => $mission->id, 'code' => 'HEALTH', 'name' => 'Projet Santé',
-            'admin' => ['first_name' => 'Admin', 'last_name' => 'Projet', 'email' => 'health@example.test', 'password' => 'PharmaCare!2026', 'password_confirmation' => 'PharmaCare!2026'],
+            'admin' => ['first_name' => 'Admin', 'last_name' => 'Projet', 'email' => 'health@example.test', 'password' => 'Tabouret!2026', 'password_confirmation' => 'Tabouret!2026'],
         ])->assertRedirect()->assertSessionHasNoErrors();
         $project = $organization->projects()->firstOrFail();
         $projectAdmin = User::where('email', 'health@example.test')->firstOrFail();
         $this->assertDatabaseHas('role_user', ['user_id' => $projectAdmin->id, 'scope_type' => 'project', 'scope_id' => $project->id]);
+        // Une autre personne arrive : on ferme la session d'avant.
+        $this->flushSession();
         $this->actingAs($projectAdmin)->get('/health-facilities')->assertRedirect(route('profile.show'));
         $projectAdmin->update(['must_change_password' => false]);
         $this->actingAs($projectAdmin)->get('/health-facilities')->assertOk()->assertSee('FOSA');
+        // Une autre personne arrive : on ferme la session d'avant.
+        $this->flushSession();
         $this->actingAs($sago)->post(route('configuration.step.save', 'summary'), ['confirmation' => '1'])->assertForbidden();
         $this->assertDatabaseHas('audit_logs', ['event' => 'configuration.organization.created', 'auditable_id' => $organization->id]);
         $this->assertDatabaseHas('audit_logs', ['event' => 'project.created', 'auditable_id' => $project->id]);
@@ -65,13 +65,15 @@ class CompleteConfigurationWizardTest extends TestCase
         $before = $progress->getAttributes();
         $coordination = User::where('email', 'coordination@stabilisation.example')->firstOrFail();
         // S-04 : compte créé avec un mot de passe temporaire, bloqué jusqu'à son remplacement.
+        // Une autre personne arrive : on ferme d'abord la session d'avant, comme dans la vraie vie.
+        $this->flushSession();
         $this->actingAs($coordination)->get('/projects')->assertRedirect(route('profile.show'));
         $coordination->update(['must_change_password' => false]);
         $this->actingAs($coordination)->delete(route('organizations.projects.destroy', [$organization, $project]))->assertRedirect();
         $this->assertSoftDeleted('projects', ['id' => $project->id]);
         $this->post(route('organizations.projects.restore', [$organization, $project->id]))->assertRedirect();
         $this->assertDatabaseHas('projects', ['id' => $project->id, 'name' => 'Projet conservé', 'deleted_at' => null, 'is_active' => true]);
-        // CRUD no longer advances or invalidates the obsolete twelve-step wizard.
+        // Créer ou modifier ne touche plus à l'ancien parcours en douze étapes.
         $this->assertSame($before, $progress->fresh()->getAttributes());
     }
 

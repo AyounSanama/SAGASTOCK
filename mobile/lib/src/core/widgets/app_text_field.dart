@@ -1,9 +1,31 @@
 import 'package:flutter/material.dart';
 
+import '../localization/app_texts.dart';
 import '../theme/app_tokens.dart';
 
+/// La case où l'on écrit, la même partout.
 class AppTextField extends StatelessWidget {
-  const AppTextField({super.key, required this.label, this.controller, this.initialValue, this.hint, this.helperText, this.errorText, this.prefixIcon, this.suffixIcon, this.obscureText = false, this.enabled = true, this.required = false, this.keyboardType, this.textInputAction, this.autofillHints, this.validator, this.onChanged, this.onSubmitted, this.maxLines = 1}) : assert(controller == null || initialValue == null);
+  const AppTextField({
+    super.key,
+    required this.label,
+    this.controller,
+    this.initialValue,
+    this.hint,
+    this.helperText,
+    this.errorText,
+    this.prefixIcon,
+    this.suffixIcon,
+    this.obscureText = false,
+    this.enabled = true,
+    this.required = false,
+    this.keyboardType,
+    this.textInputAction,
+    this.autofillHints,
+    this.validator,
+    this.onChanged,
+    this.onSubmitted,
+    this.maxLines = 1,
+  }) : assert(controller == null || initialValue == null);
 
   final String label;
   final TextEditingController? controller;
@@ -38,6 +60,15 @@ class AppTextField extends StatelessWidget {
     onFieldSubmitted: onSubmitted,
     maxLines: obscureText ? 1 : maxLines,
     style: AppTypography.input,
-    decoration: InputDecoration(labelText: required ? '$label *' : label, hintText: hint, helperText: helperText, errorText: errorText, prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: AppSizes.icon), suffixIcon: suffixIcon),
+    decoration: InputDecoration(
+      labelText: required ? '${tr(label)} *' : tr(label),
+      hintText: hint == null ? null : tr(hint!),
+      helperText: helperText == null ? null : tr(helperText!),
+      errorText: errorText == null ? null : tr(errorText!),
+      prefixIcon: prefixIcon == null
+          ? null
+          : Icon(prefixIcon, size: AppSizes.icon),
+      suffixIcon: suffixIcon,
+    ),
   );
 }

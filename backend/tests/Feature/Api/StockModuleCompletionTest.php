@@ -5,16 +5,14 @@ namespace Tests\Feature\Api;
 use App\Models\Batch;
 use App\Models\HealthFacility;
 use App\Models\Organization;
-use App\Models\Permission;
 use App\Models\Product;
-use App\Models\Role;
 use App\Models\Site;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\Support\OfficialModuleActor;
 use Tests\TestCase;
 
+/** Vérifie qu'un mouvement envoyé deux fois ne compte qu'une fois, et les lots archivés. */
 class StockModuleCompletionTest extends TestCase
 {
     use OfficialModuleActor;

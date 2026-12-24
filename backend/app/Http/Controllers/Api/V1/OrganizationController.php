@@ -2,6 +2,10 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Services\AccountCountryService;
+use App\Support\AccountFields;
+use App\Http\Controllers\Concerns\RequiresPlatformAdmin;
+use App\Http\Controllers\Concerns\ChecksOrganizationAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Country;
 use App\Models\Organization;
@@ -20,26 +24,31 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Throwable;
 
+/** Les organisations (les ONG). */
 class OrganizationController extends Controller
 {
+    use RequiresPlatformAdmin;
+    use ChecksOrganizationAccess;
     public function __construct(
         private AuditService $audit,
         private UserScopeService $scopes,
         private CoordinationProvisioningService $coordinations,
     ) {}
 
+    /** Montre les organisations. */
     public function index(Request $request): JsonResponse
     {
         $organizations = $this->scopes->organizations($request->user())
             ->withCount('missions')
             ->when($request->string('search')->toString(), fn ($query, $search) => $query
-                ->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
+                ->whereContains(['name', 'code'], $search))
             ->when($request->has('active'), fn ($query) => $query->where('is_active', $request->boolean('active')))
             ->orderBy('name')->paginate(20);
 
         return response()->json($organizations);
     }
 
+    /** Montre les organisations. */
     public function show(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -47,14 +56,16 @@ class OrganizationController extends Controller
         return response()->json(['organization' => $organization->load('countries:id,iso2,name')]);
     }
 
+    /** Montre ce qui est rangé aux archives. */
     public function archived(Request $request): JsonResponse
     {
         return response()->json($this->scopes->archivedOrganizations($request->user())->latest('deleted_at')->paginate(20));
     }
 
+    /** Ressort l’élément des archives. */
     public function restore(Request $request, string $organization): JsonResponse
     {
-        $this->owner($request);
+        $this->platformAdmin($request);
         $model = $this->scopes->archivedOrganizations($request->user())->findOrFail($organization);
         $model->restore();
         $model->update(['is_active' => true]);
@@ -63,9 +74,10 @@ class OrganizationController extends Controller
         return response()->json(['organization' => $model]);
     }
 
+    /** Crée une organisation, après avoir vérifié les informations. */
     public function store(Request $request): JsonResponse
     {
-        $this->owner($request);
+        $this->platformAdmin($request);
         [$organizationData, $countryIds, $adminData] = $this->creationData($request);
         $logoPath = $request->file('logo')?->store('organizations', 'public');
         if ($logoPath) {
@@ -110,8 +122,11 @@ class OrganizationController extends Controller
         ], 201);
     }
 
+    /** Vérifie les informations pour créer l’organisation et son administrateur. */
     private function creationData(Request $request): array
     {
+        // Le pays choisi pour l'administrateur sert à compléter son numéro de téléphone.
+        AccountFields::prepare($request, app(AccountCountryService::class)->forCountryId($request->input('admin_country_id') ?: $request->input('country_ids.0')), 'admin_');
         $data = $request->validate([
             'code' => ['required', 'alpha_dash', 'max:40', 'unique:organizations,code'],
             'name' => ['required', 'string', 'max:160'],
@@ -121,10 +136,10 @@ class OrganizationController extends Controller
             'status' => ['nullable', Rule::in(['active', 'inactive'])],
             'geographic_access_type' => ['required', Rule::in(['single_country', 'multi_country'])],
             'country_ids' => ['required', 'array', 'min:1'], 'country_ids.*' => ['uuid', 'distinct', 'exists:countries,id'],
-            'admin_first_name' => ['required', 'string', 'max:80'], 'admin_last_name' => ['required', 'string', 'max:80'],
-            'admin_email' => ['required', 'email', 'max:190', 'unique:users,email'],
-            'admin_phone' => ['nullable', 'string', 'max:40'],
-            'admin_username' => ['required', 'alpha_dash', 'max:80', 'unique:users,username'],
+            'admin_first_name' => AccountFields::name(), 'admin_last_name' => AccountFields::name(),
+            'admin_email' => AccountFields::email(),
+            'admin_phone' => AccountFields::phone(),
+            'admin_username' => AccountFields::username(),
             'activation_mode' => ['nullable', Rule::in(['temporary_password', 'invitation'])],
             'admin_password' => [Rule::requiredIf($request->input('activation_mode') === 'temporary_password'), 'nullable', 'string', PasswordPolicy::rule()],
             'admin_status' => ['nullable', Rule::in(['active', 'inactive'])],
@@ -150,9 +165,10 @@ class OrganizationController extends Controller
         return [$organizationData, $data['country_ids'], $data];
     }
 
+    /** Enregistre les changements. */
     public function update(Request $request, Organization $organization): JsonResponse
     {
-        $this->owner($request);
+        $this->platformAdmin($request);
         $this->accessible($request, $organization);
         $old = $organization->only(['code', 'name', 'legal_name', 'email', 'phone', 'country_code', 'address', 'is_active']);
         $organization->update($this->validated($request, $organization));
@@ -161,9 +177,10 @@ class OrganizationController extends Controller
         return response()->json(['organization' => $organization]);
     }
 
+    /** Range une organisation aux archives. Rien n’est effacé. */
     public function destroy(Request $request, Organization $organization): JsonResponse
     {
-        $this->owner($request);
+        $this->platformAdmin($request);
         $this->accessible($request, $organization);
         $organization->update(['is_active' => false]);
         $organization->delete();
@@ -172,6 +189,7 @@ class OrganizationController extends Controller
         return response()->json(status: 204);
     }
 
+    /** Vérifie les informations écrites dans le formulaire. */
     private function validated(Request $request, ?Organization $organization = null): array
     {
         $data = $request->validate([
@@ -196,19 +214,5 @@ class OrganizationController extends Controller
         }
 
         return $data;
-    }
-
-    private function accessible(Request $request, Organization $organization): void
-    {
-        abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
-    }
-
-    private function owner(Request $request): void
-    {
-        abort_unless(
-            app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::SAGO_ADMIN
-                && $this->scopes->isPlatform($request->user()),
-            403,
-        );
     }
 }

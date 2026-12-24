@@ -1,3 +1,4 @@
+{{-- La case où l'on écrit, la même partout. --}}
 @props(['name', 'label', 'type' => 'text', 'value' => null, 'icon' => null, 'hint' => null, 'required' => false, 'disabled' => false, 'autocomplete' => null])
 @php
     $fieldError = isset($errors) ? $errors->first($name) : null;

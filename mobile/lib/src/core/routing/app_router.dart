@@ -1,11 +1,13 @@
+import '../../features/organizations/presentation/project_space_page.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 
+import '../../features/synchronization/presentation/pending_changes_page.dart';
 import '../../features/auth/presentation/change_password_page.dart';
 import '../../features/auth/presentation/forgot_password_page.dart';
 import '../../features/auth/presentation/login_page.dart';
-import '../../features/auth/presentation/server_settings_page.dart';
-import '../config/app_config.dart';
+import '../../features/auth/presentation/settings_page.dart';
+import '../../features/auth/presentation/audit_page.dart';
 import '../../features/auth/presentation/profile_page.dart';
 import '../../features/auth/presentation/reset_password_page.dart';
 import '../../features/configuration/presentation/configuration_page.dart';
@@ -24,7 +26,7 @@ import '../../features/receipts/presentation/receipts_page.dart';
 import '../../features/dispensations/presentation/clinical_supply_page.dart';
 import '../../features/inventories/presentation/inventories_page.dart';
 import '../../features/notifications/presentation/notifications_page.dart';
-import '../../features/reports/presentation/operational_reports_page.dart';
+import '../../features/reports/presentation/reports_page.dart';
 import '../../features/orders/presentation/orders_page.dart';
 import '../../features/stocks/presentation/stocks_page.dart';
 import '../../features/stocks/presentation/batches_page.dart';
@@ -39,14 +41,14 @@ import '../../features/auth/data/auth_service.dart';
 import '../../features/catalog/presentation/catalog_page.dart';
 import '../../features/catalog/presentation/standard_list_entry_page.dart';
 
+/// Toutes les pages et leur adresse.
 GoRouter createAppRouter({required String initialLocation}) => GoRouter(
   initialLocation: initialLocation,
   redirect: (context, state) async {
-    final public = {
+    final public = const {
       '/login',
       '/forgot-password',
       '/reset-password',
-      if (AppConfig.runtimeOverrideAllowed) '/server-settings',
     }.contains(state.uri.path);
     final auth = AuthService();
     final hasSession = await auth.hasSession();
@@ -58,6 +60,11 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
       return null;
     }
     final user = await auth.cachedUser();
+    // Tant que la double authentification obligatoire manque, on reste sur les Paramètres.
+    if (user?['two_factor_setup_required'] == true &&
+        !state.uri.path.startsWith('/profile')) {
+      return '/profile/settings';
+    }
     if (!ApplicationAccess.moduleAvailable(user, state.uri.path)) {
       return '/home';
     }
@@ -66,11 +73,6 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
   },
   routes: [
     GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
-    if (AppConfig.runtimeOverrideAllowed)
-      GoRoute(
-        path: '/server-settings',
-        builder: (context, state) => const ServerSettingsPage(),
-      ),
     GoRoute(
       path: '/forgot-password',
       builder: (context, state) => const ForgotPasswordPage(),
@@ -113,7 +115,10 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
             organizationId: state.pathParameters['organizationId']!,
           ),
         ),
-        GoRoute(path: '/home', builder: (context, state) => const RoleHomePage()),
+        GoRoute(
+          path: '/home',
+          builder: (context, state) => const RoleHomePage(),
+        ),
         GoRoute(
           path: '/notifications',
           builder: (context, state) => const NotificationsPage(),
@@ -143,6 +148,11 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
           builder: (context, state) => const ProfilePage(),
         ),
         GoRoute(
+          path: '/profile/settings',
+          builder: (context, state) => const SettingsPage(),
+        ),
+        GoRoute(path: '/audit', builder: (context, state) => const AuditPage()),
+        GoRoute(
           path: '/receipts',
           builder: (context, state) => const ReceiptsPage(),
         ),
@@ -156,7 +166,7 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
         ),
         GoRoute(
           path: '/reports',
-          builder: (context, state) => const OperationalReportsPage(),
+          builder: (context, state) => const ReportsPage(),
         ),
         GoRoute(
           path: '/organizations',
@@ -164,7 +174,9 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
         ),
         GoRoute(
           path: '/missions',
-          builder: (context, state) => const ScopedMissionsPage(),
+          builder: (context, state) => ScopedMissionsPage(
+            openPending: state.uri.queryParameters['tab'] == 'pending',
+          ),
         ),
         GoRoute(
           path: '/projects',
@@ -178,7 +190,9 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
         ),
         GoRoute(
           path: '/health-facilities',
-          builder: (context, state) => const ScopedFacilitiesPage(),
+          // L'Admin Projet retrouve ses FOSA dans « Projet & FOSA ».
+          builder: (context, state) =>
+              const ProjectAdminSwitch(tab: 1, other: ScopedFacilitiesPage()),
         ),
         GoRoute(
           path: '/dispensing-sites',
@@ -186,18 +200,22 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
         ),
         GoRoute(
           path: '/users',
-          builder: (context, state) => const ScopedUsersPage(),
+          builder: (context, state) =>
+              const ProjectAdminSwitch(tab: 2, other: ScopedUsersPage()),
         ),
         GoRoute(
           path: '/products',
           builder: (context, state) => const CatalogPage(initialTab: 0),
         ),
         GoRoute(
+          path: '/synchronization',
+          builder: (context, state) => const PendingChangesPage(),
+        ),
+        GoRoute(
           path: '/standard-lists',
           builder: (context, state) => const StandardListEntryPage(),
         ),
         for (final module in const <(String, String, IconData)>[
-          ('/synchronization', 'Synchronisation', Icons.sync_outlined),
           ('/settings', 'Paramètres organisation', Icons.settings_outlined),
           ('/project-settings', 'Paramètres du projet', Icons.tune_outlined),
           ('/site-settings', 'Paramètres du site', Icons.tune_outlined),

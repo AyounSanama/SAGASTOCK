@@ -11,6 +11,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
+/** Vérifie l'étape « Organisation ». */
 class OrganizationConfigurationTest extends TestCase
 {
     use RefreshDatabase;

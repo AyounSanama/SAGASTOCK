@@ -8,7 +8,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** Mode sombre hors périmètre V1 : bouton masqué, code conservé derrière un réglage. */
+/** Mode sombre ouvert le 21/12/2026 ; un réglage permet encore de le cacher partout. */
 class DarkModeHiddenInV1Test extends TestCase
 {
     use RefreshDatabase;
@@ -22,17 +22,19 @@ class DarkModeHiddenInV1Test extends TestCase
         return $user;
     }
 
-    public function test_the_theme_toggle_is_hidden_in_v1(): void
+    public function test_everything_stays_light_when_the_feature_is_turned_off(): void
     {
-        $this->actingAs($this->user())->get('/profile')->assertOk()
+        config(['pharmacare_v1.features.dark_mode' => false]);
+        $user = $this->user();
+        $user->update(['theme_preference' => 'dark']);
+
+        $this->actingAs($user)->get('/profile')->assertOk()
             ->assertDontSee('data-theme-toggle', false)
-            ->assertSee('window.PC_DARK_MODE = false', false);
+            ->assertSee('window.PC_THEME = "light"', false);
     }
 
-    public function test_the_toggle_comes_back_when_the_feature_is_enabled(): void
+    public function test_the_toggle_is_visible_by_default(): void
     {
-        config(['pharmacare_v1.features.dark_mode' => true]);
-
         $this->actingAs($this->user())->get('/profile')->assertOk()->assertSee('data-theme-toggle', false);
     }
 }

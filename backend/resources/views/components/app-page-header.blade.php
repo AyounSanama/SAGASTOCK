@@ -1,3 +1,4 @@
+{{-- Le titre de la page et ses boutons. --}}
 @props(['title', 'description' => null])
 <header {{ $attributes->class('app-page-header') }}>
     <div class="app-page-header__copy">

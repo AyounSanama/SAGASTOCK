@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+/** L'état d'une étape de l'assistant : pas ouverte, en cours, faite… */
 enum ConfigurationStepState: string
 {
     case NotStarted = 'not_started';
@@ -9,6 +10,7 @@ enum ConfigurationStepState: string
     case Valid = 'valid';
     case NeedsCorrection = 'needs_correction';
 
+    /** Le nom affiché à l’écran. */
     public function label(): string
     {
         return match ($this) {

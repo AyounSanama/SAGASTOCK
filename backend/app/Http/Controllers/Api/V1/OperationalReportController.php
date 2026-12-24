@@ -13,10 +13,12 @@ use App\Services\UserScopeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+/** Le rapport d'activité. */
 class OperationalReportController extends Controller
 {
     public function __construct(private readonly UserScopeService $scopes) {}
 
+    /** Rend les chiffres du rapport. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         abort_unless($request->user()->hasPermission('reports.view'), 403);
@@ -45,7 +47,7 @@ class OperationalReportController extends Controller
             ],
             'dispensations' => [
                 'total' => Dispensation::whereIn('site_id', $siteIds)->count(),
-                'this_month' => Dispensation::whereIn('site_id', $siteIds)->whereBetween('dispensed_at', [now()->startOfMonth(), now()->endOfMonth()])->count(),
+                'this_month' => Dispensation::whereIn('site_id', $siteIds)->whereBetween('dispensed_at', [\App\Support\LocalTime::now()->startOfMonth()->utc(), \App\Support\LocalTime::now()->endOfMonth()->utc()])->count(),
             ],
         ]);
     }

@@ -7,8 +7,9 @@ use App\Models\Batch;
 use App\Models\Organization;
 use App\Models\Receipt;
 use App\Models\Site;
-use App\Notifications\OperationalNotification;
+use App\Services\SiteProductScope;
 use App\Services\AuditService;
+use App\Services\OperationalNotifier;
 use App\Services\ModuleActivationService;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
@@ -18,7 +19,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use App\Support\FormFields;
 
+/** Les réceptions : les produits qui arrivent. */
 class ReceiptController extends Controller
 {
     public function __construct(
@@ -28,6 +31,7 @@ class ReceiptController extends Controller
         private AuditService $audit,
     ) {}
 
+    /** Trouve l’organisation de la personne, puis montre les réceptions. */
     public function home(Request $request): View
     {
         $organization = $this->scopes->organizations($request->user())
@@ -38,6 +42,7 @@ class ReceiptController extends Controller
         return $this->index($request, $organization);
     }
 
+    /** Montre les réceptions. */
     public function index(Request $request, Organization $organization): View
     {
         $this->access($request, $organization, 'stocks.view');
@@ -49,9 +54,8 @@ class ReceiptController extends Controller
             ->when($request->input('status'), fn ($query, $status) => $query->where('status', $status))
             ->when($request->string('search')->toString(), function ($query, $search) {
                 $query->where(fn ($nested) => $nested
-                    ->where('reference', 'like', "%{$search}%")
-                    ->orWhere('order_reference', 'like', "%{$search}%")
-                    ->orWhereHas('supplier', fn ($supplier) => $supplier->where('name', 'like', "%{$search}%")));
+                    ->whereContains(['reference', 'order_reference'], $search)
+                    ->orWhereHas('supplier', fn ($supplier) => $supplier->whereContains(['name'], $search)));
             })
             ->latest('received_on')
             ->paginate(20)
@@ -73,11 +77,13 @@ class ReceiptController extends Controller
             'stats' => $stats,
             'sites' => Site::with('healthFacility:id,name')->whereIn('id', $siteIds)->orderBy('name')->get(),
             'suppliers' => $organization->suppliers()->where('is_active', true)->orderBy('name')->get(),
-            'products' => $organization->products()->where('is_active', true)->orderBy('name')->get(),
+            // Seulement les médicaments de la Liste standard (décision du porteur, 22/12/2026).
+            'products' => app(SiteProductScope::class)->allowed($organization, $siteIds)->where('is_active', true)->orderBy('name')->get(),
             'canManage' => $request->user()->hasPermission('receipts.manage'),
         ]);
     }
 
+    /** Crée une réception, après avoir vérifié les informations. */
     public function store(Request $request, Organization $organization): RedirectResponse
     {
         $this->access($request, $organization, 'receipts.manage');
@@ -85,18 +91,18 @@ class ReceiptController extends Controller
             'site_id' => ['required', 'uuid'],
             'supplier_id' => ['nullable', 'uuid'],
             'reference' => ['required', 'alpha_dash', 'max:60', Rule::unique('receipts')->where('organization_id', $organization->id)],
-            'order_reference' => ['nullable', 'string', 'max:100'],
-            'received_on' => ['required', 'date', 'before_or_equal:today'],
+            'order_reference' => FormFields::label(100, 'nullable'),
+            'received_on' => FormFields::pastDate(),
             'notes' => ['nullable', 'string', 'max:2000'],
-            'items' => ['required', 'array', 'min:1'],
+            'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.product_id' => ['required', 'uuid'],
-            'items.*.batch_number' => ['required', 'string', 'max:100'],
-            'items.*.expires_on' => ['required', 'date', 'after:today'],
-            'items.*.quantity_ordered' => ['nullable', 'numeric', 'gte:0'],
-            'items.*.quantity_received' => ['required', 'numeric', 'gt:0'],
-            'items.*.quantity_accepted' => ['required', 'numeric', 'gte:0'],
-            'items.*.quantity_rejected' => ['nullable', 'numeric', 'gte:0'],
-            'items.*.unit_cost' => ['nullable', 'numeric', 'gte:0'],
+            'items.*.batch_number' => FormFields::label(100),
+            'items.*.expires_on' => FormFields::expiry(future: true),
+            'items.*.quantity_ordered' => FormFields::number('nullable', zero: true),
+            'items.*.quantity_received' => FormFields::number(),
+            'items.*.quantity_accepted' => FormFields::number(zero: true),
+            'items.*.quantity_rejected' => FormFields::number('nullable', zero: true),
+            'items.*.unit_cost' => FormFields::number('nullable', zero: true),
             'items.*.discrepancy_reason' => ['nullable', 'string', 'max:1000'],
         ]);
         $site = $this->site($request, $organization, $data['site_id']);
@@ -113,6 +119,11 @@ class ReceiptController extends Controller
             ]);
             foreach ($data['items'] as $index => $row) {
                 $product = $organization->products()->where('is_active', true)->findOrFail($row['product_id']);
+                // Une réception n'accepte que les médicaments de la Liste standard
+                // de la FOSA (décision du porteur, 22/12/2026).
+                if (! app(SiteProductScope::class)->canEnter($organization, $site->id, $product->id)) {
+                    throw ValidationException::withMessages(["items.{$index}.product_id" => 'Ce médicament n’est pas dans la Liste standard de cette FOSA : ajoutez-le d’abord à la Liste standard.']);
+                }
                 $received = (float) $row['quantity_received'];
                 $accepted = (float) $row['quantity_accepted'];
                 $rejected = (float) ($row['quantity_rejected'] ?? 0);
@@ -160,6 +171,7 @@ class ReceiptController extends Controller
             ->with('status', 'Réception enregistrée comme brouillon. Vérifiez le rapport avant validation.');
     }
 
+    /** Dit oui à la réception : le stock monte. */
     public function validateReceipt(Request $request, Organization $organization, Receipt $receipt): RedirectResponse
     {
         $this->access($request, $organization, 'receipts.manage');
@@ -191,16 +203,12 @@ class ReceiptController extends Controller
             ]);
         });
         $this->audit->record($request, 'receipt.validated', $receipt);
-        $request->user()->notify(new OperationalNotification([
-            'title' => 'Réception validée',
-            'message' => "La réception {$receipt->reference} a crédité le stock.",
-            'category' => 'receipt',
-            'action_path' => '/receipts',
-        ]));
+        app(OperationalNotifier::class)->receiptValidated($receipt);
 
         return back()->with('status', 'Réception validée : les quantités acceptées ont été ajoutées au stock.');
     }
 
+    /** Montre une réception. */
     public function show(Request $request, Organization $organization, Receipt $receipt): View
     {
         $this->access($request, $organization, 'stocks.view');
@@ -223,6 +231,7 @@ class ReceiptController extends Controller
         ]);
     }
 
+    /** Vérifie le droit, et que l’organisation est bien à la personne. */
     private function access(Request $request, Organization $organization, string $permission): void
     {
         abort_unless($request->user()->hasPermission($permission), 403);
@@ -230,6 +239,7 @@ class ReceiptController extends Controller
         abort_unless($this->modules->isEnabled('receipts', $organization->id) && $this->modules->isEnabled('stocks', $organization->id), 403, 'Le module Réceptions est désactivé.');
     }
 
+    /** Les identifiants des sites que la personne peut voir. */
     private function siteIds(Request $request, Organization $organization)
     {
         return $this->scopes->sites($request->user())
@@ -237,6 +247,7 @@ class ReceiptController extends Controller
             ->pluck('id');
     }
 
+    /** Retrouve un site, seulement si la personne peut le voir. */
     private function site(Request $request, Organization $organization, string $id): Site
     {
         return $this->scopes->sites($request->user())->whereKey($id)
@@ -244,6 +255,7 @@ class ReceiptController extends Controller
             ->firstOrFail();
     }
 
+    /** Vérifie que la réception est dans un site de la personne. */
     private function receiptAccess(Request $request, Organization $organization, Receipt $receipt): void
     {
         abort_unless($receipt->organization_id === $organization->id && $this->siteIds($request, $organization)->contains($receipt->site_id), 404);

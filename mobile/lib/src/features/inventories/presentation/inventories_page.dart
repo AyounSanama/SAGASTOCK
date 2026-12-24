@@ -1,33 +1,62 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../../core/security/form_fields.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_date_field.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../data/inventory_service.dart';
+import '../../../core/access/application_access.dart';
+import '../../auth/data/auth_service.dart';
+import '../../stocks/presentation/stocks_page.dart' show frenchQuantity;
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_step_chip.dart';
 
+/// La page des inventaires.
 class InventoriesPage extends StatefulWidget {
-  const InventoriesPage({super.key});
+  const InventoriesPage({super.key, this.service});
+
+  /// Pour les tests seulement : un faux service, sans réseau.
+  @visibleForTesting
+  final InventoryService? service;
   @override
   State<InventoriesPage> createState() => _InventoriesPageState();
 }
 
+/// Ce que « InventoriesPage » retient pendant qu'on s'en sert.
 class _InventoriesPageState extends State<InventoriesPage> {
-  final service = InventoryService();
+  late final service = widget.service ?? InventoryService();
   List<Map<String, dynamic>> organizations = [], inventories = [], sites = [];
   String? organizationId;
   bool loading = true;
   int pending = 0;
   String? error;
+
+  /// Vrai si la personne peut créer et compter un inventaire. L'Utilisateur
+  /// du Site regarde seulement (niveau 7 de la feuille de route : à ouvrir).
+  /// L'Admin Projet ne compte pas : il valide (voir « canValidate »).
+  bool canManage = false;
+
+  /// Vrai si la personne valide ou refuse les inventaires soumis
+  /// (l'Admin Projet, décision du porteur du 22/12/2026).
+  bool canValidate = false;
   @override
   void initState() {
     super.initState();
     _init();
   }
 
+  /// Prépare l'écran.
   Future<void> _init() async {
     try {
+      final user = await AuthService().cachedUser();
+      final projectAdmin =
+          '${user?['role'] ?? ''}'.toLowerCase() == 'project_admin';
+      canManage =
+          !projectAdmin && ApplicationAccess.allows(user, 'inventories.manage');
+      canValidate = ApplicationAccess.allows(user, 'inventories.validate');
       organizations = await service.organizations();
       organizationId = organizations.isEmpty
           ? null
@@ -40,13 +69,18 @@ class _InventoriesPageState extends State<InventoriesPage> {
     }
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     if (organizationId == null) return;
     if (mounted) setState(() => loading = true);
     try {
       final r = await Future.wait([
         service.inventories(organizationId!),
-        service.sites(organizationId!),
+        // La liste des sites ne sert qu'à créer : le serveur la refuse à qui
+        // ne peut pas créer, et ce refus cachait toute la page (22/12/2026).
+        canManage
+            ? service.sites(organizationId!)
+            : Future.value(<Map<String, dynamic>>[]),
         service.pendingCount(),
       ]);
       inventories = r[0] as List<Map<String, dynamic>>;
@@ -62,12 +96,22 @@ class _InventoriesPageState extends State<InventoriesPage> {
     }
   }
 
-  void msg(String text) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  /// Montre un petit message (seulement si l'écran est encore ouvert).
+  void msg(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Le message quand l'action est gardée sur le téléphone, faute d'Internet.
+  static const offlineMessage =
+      'Enregistré sur le téléphone, sera synchronisé.';
+
+  /// Fait l'action, puis recharge.
+  /// [fn] rend vrai si le serveur a reçu l'action, faux si elle attend sur le téléphone.
   Future<void> action(Future<bool> Function() fn, String success) async {
     try {
       final online = await fn();
-      msg(online ? success : 'Action enregistrée hors connexion.');
+      msg(online ? success : offlineMessage);
       await _load();
     } on DioException catch (e) {
       msg(
@@ -78,6 +122,7 @@ class _InventoriesPageState extends State<InventoriesPage> {
     }
   }
 
+  /// Crée.
   Future<void> create() async {
     final data = await showAppFormSheet<Map<String, dynamic>>(
       context: context,
@@ -86,13 +131,18 @@ class _InventoriesPageState extends State<InventoriesPage> {
       builder: (_) => InventoryCreateForm(sites: sites),
     );
     if (data != null && organizationId != null) {
+      // Le site choisi, pour l'afficher sur la fiche gardée hors connexion.
+      final site = sites
+          .where((s) => '${s['id']}' == '${data['site_id']}')
+          .firstOrNull;
       await action(
-        () => service.create(organizationId!, data),
+        () => service.create(organizationId!, data, site: site),
         'Inventaire créé.',
       );
     }
   }
 
+  /// Compte.
   Future<void> count(
     Map<String, dynamic> inv,
     Map<String, dynamic> line,
@@ -112,6 +162,7 @@ class _InventoriesPageState extends State<InventoriesPage> {
     }
   }
 
+  /// Ouvre l'inventaire.
   Future<void> openWorkflow(Map<String, dynamic> inventory) async {
     final result = await Navigator.of(context).push<_InventoryWorkflowResult>(
       MaterialPageRoute(
@@ -121,15 +172,23 @@ class _InventoriesPageState extends State<InventoriesPage> {
     if (result == null || organizationId == null) return;
     await action(
       () async {
-        await service.count(
-          organizationId!,
-          '${inventory['id']}',
-          result.lines,
-        );
-        if (result.submit) {
-          await service.submit(organizationId!, '${inventory['id']}');
+        // Vrai seulement si le serveur a tout reçu ; faux si c'est gardé sur le téléphone.
+        var online = true;
+        if (result.lines.isNotEmpty) {
+          online = await service.count(
+            organizationId!,
+            '${inventory['id']}',
+            result.lines,
+          );
         }
-        return true;
+        if (result.submit) {
+          final submitted = await service.submit(
+            organizationId!,
+            '${inventory['id']}',
+          );
+          online = online && submitted;
+        }
+        return online;
       },
       result.submit
           ? 'Inventaire soumis.'
@@ -141,34 +200,38 @@ class _InventoriesPageState extends State<InventoriesPage> {
   Widget build(BuildContext context) => Scaffold(
     drawer: const AppNavigationDrawer(),
     appBar: AppBar(title: const Text('Inventaires physiques')),
-    floatingActionButton: AppFab(
-      tooltip: 'Nouvel inventaire',
-      onPressed: organizationId == null ? null : create,
-    ),
+    floatingActionButton: !canManage
+        ? null
+        : AppFab(
+            tooltip: 'Nouvel inventaire',
+            onPressed: organizationId == null ? null : create,
+          ),
     body: Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: DropdownButtonFormField<String>(
-            initialValue: organizationId,
-            decoration: const InputDecoration(
-              labelText: 'Organisation',
-              prefixIcon: Icon(Icons.apartment_outlined),
+        // Une seule organisation : on ne la répète pas (règle du porteur).
+        if (organizations.length > 1)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: AppSelectField<String>(
+              initialValue: organizationId,
+              decoration: const InputDecoration(
+                labelText: 'Organisation',
+                prefixIcon: Icon(Icons.apartment_outlined),
+              ),
+              items: organizations
+                  .map(
+                    (o) => DropdownMenuItem(
+                      value: '${o['id']}',
+                      child: Text('${o['name']}'),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (v) {
+                organizationId = v;
+                _load();
+              },
             ),
-            items: organizations
-                .map(
-                  (o) => DropdownMenuItem(
-                    value: '${o['id']}',
-                    child: Text('${o['name']}'),
-                  ),
-                )
-                .toList(),
-            onChanged: (v) {
-              organizationId = v;
-              _load();
-            },
           ),
-        ),
         if (pending > 0)
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -182,7 +245,7 @@ class _InventoriesPageState extends State<InventoriesPage> {
         if (error != null)
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Text(error!, style: const TextStyle(color: AppTheme.red)),
+            child: Text(error!, style: TextStyle(color: AppTheme.red)),
           ),
         Expanded(
           child: loading
@@ -201,9 +264,15 @@ class _InventoriesPageState extends State<InventoriesPage> {
       ],
     ),
   );
+
+  /// La carte d'un inventaire.
   Widget card(Map<String, dynamic> inv) {
     final lines = (inv['lines'] as List? ?? []).cast<Map<String, dynamic>>(),
-        status = '${inv['status']}';
+        status = '${inv['status']}',
+        // Une action attend déjà d'être envoyée : on ne la remet pas en file.
+        waiting = InventoryService.hasPendingAction(
+          inv,
+        );
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -221,48 +290,158 @@ class _InventoriesPageState extends State<InventoriesPage> {
                     ),
                   ),
                 ),
-                Chip(label: Text(status)),
+                Chip(label: Text(inventoryStatusLabel(status))),
               ],
             ),
             Text(
-              '${inv['site']?['name'] ?? ''} · ${inv['period_date']}',
-              style: const TextStyle(color: AppTheme.muted),
+              '${inv['site']?['name'] ?? ''} · ${frenchDateText(inv['period_date'])}',
+              style: TextStyle(color: AppTheme.muted),
             ),
             if (status == 'counting')
               Text(
                 '${lines.length} lot(s) à compter',
-                style: const TextStyle(color: AppTheme.muted),
+                style: TextStyle(color: AppTheme.muted),
+              ),
+            if (waiting)
+              Text(
+                'En attente de synchronisation',
+                key: const ValueKey('inventory-pending-sync'),
+                style: TextStyle(
+                  color: AppTheme.orange,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             const SizedBox(height: 8),
-            if (status == 'draft')
+            if (status == 'draft' && canManage)
               AppButton.primary(
                 label: 'Démarrer et geler le stock',
                 icon: Icons.lock_outline,
                 expanded: true,
-                onPressed: () => action(
-                  () => service.start(organizationId!, '${inv['id']}'),
-                  'Comptage démarré.',
-                ),
+                onPressed: waiting
+                    ? null
+                    : () => action(
+                        () => service.start(organizationId!, '${inv['id']}'),
+                        'Comptage démarré.',
+                      ),
               ),
-            if (status == 'counting')
+            if (status == 'counting' && !waiting && canManage)
               AppButton.primary(
                 label: 'Continuer l’inventaire',
                 expanded: true,
                 onPressed: () => openWorkflow(inv),
+              ),
+            if (status == 'submitted' && canValidate) ...[
+              // Ce qui a été compté, lot par lot, pour décider en connaissance.
+              for (final line in lines) _gapLine(line),
+              if (inv['rejection_reason'] != null)
+                Text('${inv['rejection_reason']}'),
+              const SizedBox(height: 8),
+              if (!waiting)
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppButton.secondary(
+                        label: 'Refuser',
+                        icon: Icons.close_rounded,
+                        onPressed: () => _refuse(inv),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: AppButton.validate(
+                        label: 'Valider',
+                        onPressed: () => _approve(inv),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+            if (status == 'rejected' && inv['rejection_reason'] != null)
+              Text(
+                'Motif du refus : ${inv['rejection_reason']}',
+                style: TextStyle(color: AppTheme.red),
               ),
           ],
         ),
       ),
     );
   }
+
+  /// Une ligne d'écart : lot, quantité attendue, quantité comptée, écart.
+  Widget _gapLine(Map<String, dynamic> line) {
+    final theoretical = num.tryParse('${line['theoretical_quantity']}') ?? 0;
+    final counted = num.tryParse('${line['physical_quantity'] ?? ''}');
+    final gap = counted == null ? null : counted - theoretical;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        '${line['product']?['name'] ?? 'Produit'} · lot ${line['batch']?['batch_number'] ?? '—'} : '
+        'attendu ${frenchQuantity(theoretical)}, compté ${counted == null ? '—' : frenchQuantity(counted)}'
+        '${gap == null || gap == 0 ? '' : ' (écart ${gap > 0 ? '+' : ''}${frenchQuantity(gap)})'}'
+        '${(line['justification'] ?? '').toString().isEmpty ? '' : ' — ${line['justification']}'}',
+        style: TextStyle(
+          color: gap == null || gap == 0 ? AppTheme.muted : AppTheme.red,
+        ),
+      ),
+    );
+  }
+
+  /// Valide, après confirmation : le stock prend les quantités comptées et
+  /// n'est plus gelé.
+  Future<void> _approve(Map<String, dynamic> inv) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Valider l’inventaire ?'),
+        content: Text(
+          'Le stock de ${inv['site']?['name'] ?? 'la FOSA'} prendra les quantités comptées, '
+          'et les écarts seront enregistrés. Le stock ne sera plus gelé.',
+        ),
+        actions: [
+          AppButton.cancel(onPressed: () => Navigator.pop(context, false)),
+          AppButton.validate(
+            label: 'Valider',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || organizationId == null) return;
+    await action(
+      () => service.decide(organizationId!, '${inv['id']}', approve: true),
+      'Inventaire validé. Le stock est à jour et n’est plus gelé.',
+    );
+  }
+
+  /// Refuse, avec un motif obligatoire (5 signes au moins) : la FOSA recompte.
+  Future<void> _refuse(Map<String, dynamic> inv) async {
+    final reason = await showAppFormSheet<String>(
+      context: context,
+      title: 'Refuser l’inventaire',
+      description: 'Expliquez à la FOSA ce qu’il faut revoir.',
+      builder: (_) => const _RefusalForm(),
+    );
+    if (reason == null || organizationId == null) return;
+    await action(
+      () => service.decide(
+        organizationId!,
+        '${inv['id']}',
+        approve: false,
+        reason: reason,
+      ),
+      'Inventaire refusé. La FOSA verra le motif.',
+    );
+  }
 }
 
+/// Ce que rend l'écran de comptage quand il se ferme.
 class _InventoryWorkflowResult {
   const _InventoryWorkflowResult(this.lines, {required this.submit});
   final List<Map<String, dynamic>> lines;
   final bool submit;
 }
 
+/// Faire un inventaire, étape par étape.
 class _InventoryWorkflow extends StatefulWidget {
   const _InventoryWorkflow({required this.inventory});
   final Map<String, dynamic> inventory;
@@ -270,6 +449,7 @@ class _InventoryWorkflow extends StatefulWidget {
   State<_InventoryWorkflow> createState() => _InventoryWorkflowState();
 }
 
+/// Ce que « _InventoryWorkflow » retient pendant qu'on s'en sert.
 class _InventoryWorkflowState extends State<_InventoryWorkflow> {
   final _pages = PageController();
   late final List<Map<String, dynamic>> _lines;
@@ -308,13 +488,15 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
     super.dispose();
   }
 
+  /// La quantité comptée.
   double? _physical(Map<String, dynamic> line) =>
-      double.tryParse(_quantities['${line['id']}']!.text.replaceAll(',', '.'));
+      FormFields.parse(_quantities['${line['id']}']!.text);
+
+  /// La quantité écrite dans le stock.
   double _theoretical(Map<String, dynamic> line) =>
       double.tryParse('${line['theoretical_quantity']}') ?? 0;
-  bool _countComplete() =>
-      _lines.isNotEmpty &&
-      _lines.every((line) => _physical(line) != null && _physical(line)! >= 0);
+
+  /// Prépare ce qu'il faut envoyer.
   List<Map<String, dynamic>> _payload() => _lines
       .map(
         (line) => {
@@ -325,30 +507,41 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
         },
       )
       .toList();
+
+  /// Dit si tout est bien rempli. Sinon, la phrase nomme le lot à corriger.
   bool _valid(int step) {
     if (step < 1) return true;
-    if (!_countComplete()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Terminez le comptage de tous les lots avant de continuer.',
-          ),
-        ),
-      );
-      return false;
-    }
     for (final line in _lines) {
-      if ((_physical(line)! - _theoretical(line)).abs() > .0001 &&
-          _reasons['${line['id']}']!.text.trim().length < 5) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Chaque écart doit être justifié.')),
-        );
+      final id = '${line['id']}';
+      final wrongCount = _countedQuantity(_quantities[id]!.text);
+      final gap = wrongCount == null
+          ? (_physical(line)! - _theoretical(line)).abs()
+          : 0;
+      final wrongReason = gap > .0001
+          ? FormFields.reason(_reasons[id]!.text)
+          : null;
+      final problem = wrongCount != null
+          ? 'quantité comptée. $wrongCount'
+          : wrongReason != null
+          ? 'écart. $wrongReason'
+          : null;
+      if (problem != null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                'Lot ${line['batch']?['batch_number'] ?? ''}, $problem',
+              ),
+            ),
+          );
         return false;
       }
     }
     return true;
   }
 
+  /// Change d'étape.
   Future<void> _go(int target) async {
     if (target > _step && !_valid(_step)) return;
     await _pages.animateToPage(
@@ -366,7 +559,7 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
         SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.all(10), child: Row(children: List.generate(4, (index) => Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text('${index + 1}. ${labels[index]}'), selected: _step == index, onSelected: (_) => _go(index))))),
         Expanded(child: PageView(controller: _pages, onPageChanged: (index) async { if (index > _step && !_valid(_step)) { await _pages.animateToPage(_step, duration: const Duration(milliseconds: 220), curve: Curves.easeOut); return; } setState(() => _step = index); }, children: [
           _page(Column(children: [
-            _InventorySummaryLine('Référence', '${widget.inventory['reference']}'), _InventorySummaryLine('Date', '${widget.inventory['period_date']}'),
+            _InventorySummaryLine('Référence', '${widget.inventory['reference']}'), _InventorySummaryLine('Date', frenchDateText(widget.inventory['period_date'])),
             _InventorySummaryLine('FOSA / Point', '${widget.inventory['site']?['name'] ?? ''}'), _InventorySummaryLine('Statut', 'Comptage en cours'),
           ])),
           _page(Column(children: [for (final line in _lines) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -406,10 +599,11 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
                   4,
                   (index) => Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text('${index + 1}. ${labels[index]}'),
-                      selected: _step == index,
-                      onSelected: (_) => _go(index),
+                    child: AppStepChip(
+                      index: index,
+                      label: labels[index],
+                      current: _step,
+                      onTap: () => _go(index),
                     ),
                   ),
                 ),
@@ -439,7 +633,7 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
                         ),
                         _InventorySummaryLine(
                           'Date',
-                          '${widget.inventory['period_date']}',
+                          frenchDateText(widget.inventory['period_date']),
                         ),
                         _InventorySummaryLine(
                           'FOSA / Point',
@@ -454,12 +648,16 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
                   ),
                   _page(
                     Column(
-                      children: [for (final line in _lines) _countCard(line)],
+                      children: [
+                        if (_lines.isEmpty) const _NoBatchNotice(),
+                        for (final line in _lines) _countCard(line),
+                      ],
                     ),
                   ),
                   _page(
                     Column(
                       children: [
+                        if (_lines.isEmpty) const _NoBatchNotice(),
                         for (final line in _lines) _differenceCard(line),
                       ],
                     ),
@@ -525,8 +723,11 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
     );
   }
 
+  /// Le contenu de la page.
   Widget _page(Widget child) =>
       SingleChildScrollView(padding: const EdgeInsets.all(16), child: child);
+
+  /// La carte où l'on écrit la quantité.
   Widget _countCard(Map<String, dynamic> line) => Card(
     child: Padding(
       padding: const EdgeInsets.all(12),
@@ -538,14 +739,17 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           Text(
-            'Lot ${line['batch']?['batch_number'] ?? ''} · Exp. ${line['batch']?['expires_on'] ?? '—'}',
+            'Lot ${line['batch']?['batch_number'] ?? ''} · Exp. ${frenchDateText(line['batch']?['expires_on'])}',
           ),
           const SizedBox(height: 8),
-          Text('Stock théorique : ${line['theoretical_quantity']}'),
+          Text('Stock théorique : ${frenchQuantity(_theoretical(line))}'),
           const SizedBox(height: 8),
-          TextField(
+          TextFormField(
             controller: _quantities['${line['id']}'],
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            // La case devient rouge dès que le nombre est faux.
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            validator: _countedQuantity,
             decoration: const InputDecoration(labelText: 'Quantité comptée *'),
           ),
           const SizedBox(height: 8),
@@ -559,6 +763,8 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
       ),
     ),
   );
+
+  /// La carte d'un écart.
   Widget _differenceCard(Map<String, dynamic> line) {
     final physical = _physical(line);
     final gap = physical == null ? null : physical - _theoretical(line);
@@ -568,10 +774,10 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
           '${line['product']?['name']} · lot ${line['batch']?['batch_number']}',
         ),
         subtitle: Text(
-          'Théorique ${_theoretical(line)} · Compté ${physical ?? '—'}',
+          'Théorique ${frenchQuantity(_theoretical(line))} · Compté ${physical == null ? '—' : frenchQuantity(physical)}',
         ),
         trailing: Text(
-          gap == null ? '—' : '${gap > 0 ? '+' : ''}${gap.toStringAsFixed(2)}',
+          gap == null ? '—' : '${gap > 0 ? '+' : ''}${frenchQuantity(gap)}',
           style: TextStyle(
             fontWeight: FontWeight.w900,
             color: gap == 0 ? AppColors.successText : AppColors.dangerText,
@@ -581,6 +787,7 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
     );
   }
 
+  /// Le résumé.
   Widget _summary() {
     var positive = 0, negative = 0, equal = 0;
     double theoretical = 0, physical = 0;
@@ -598,13 +805,13 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
     }
     return Column(
       children: [
-        _InventorySummaryLine('Date', '${widget.inventory['period_date']}'),
-        _InventorySummaryLine('Produits / lots', '${_lines.length}'),
         _InventorySummaryLine(
-          'Stock théorique',
-          theoretical.toStringAsFixed(2),
+          'Date',
+          frenchDateText(widget.inventory['period_date']),
         ),
-        _InventorySummaryLine('Stock compté', physical.toStringAsFixed(2)),
+        _InventorySummaryLine('Produits / lots', '${_lines.length}'),
+        _InventorySummaryLine('Stock théorique', frenchQuantity(theoretical)),
+        _InventorySummaryLine('Stock compté', frenchQuantity(physical)),
         _InventorySummaryLine('Écarts positifs', '$positive'),
         _InventorySummaryLine('Écarts négatifs', '$negative'),
         _InventorySummaryLine('Sans écart', '$equal'),
@@ -613,6 +820,7 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
   }
 }
 
+/// Une ligne du résumé.
 class _InventorySummaryLine extends StatelessWidget {
   const _InventorySummaryLine(this.label, this.value);
   final String label, value;
@@ -622,7 +830,7 @@ class _InventorySummaryLine extends StatelessWidget {
     child: Row(
       children: [
         Expanded(
-          child: Text(label, style: const TextStyle(color: AppTheme.muted)),
+          child: Text(label, style: TextStyle(color: AppTheme.muted)),
         ),
         Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
       ],
@@ -630,6 +838,7 @@ class _InventorySummaryLine extends StatelessWidget {
   );
 }
 
+/// Le formulaire pour commencer un inventaire.
 class InventoryCreateForm extends StatefulWidget {
   const InventoryCreateForm({super.key, required this.sites});
   final List<Map<String, dynamic>> sites;
@@ -637,6 +846,7 @@ class InventoryCreateForm extends StatefulWidget {
   State<InventoryCreateForm> createState() => _InventoryCreateFormState();
 }
 
+/// Ce que « InventoryCreateForm » retient pendant qu'on s'en sert.
 class _InventoryCreateFormState extends State<InventoryCreateForm> {
   final key = GlobalKey<FormState>(),
       reference = TextEditingController(
@@ -661,7 +871,7 @@ class _InventoryCreateFormState extends State<InventoryCreateForm> {
       }
     },
     children: [
-      DropdownButtonFormField<String>(
+      AppSelectField<String>(
         decoration: const InputDecoration(labelText: 'Site'),
         items: widget.sites
             .map(
@@ -677,9 +887,9 @@ class _InventoryCreateFormState extends State<InventoryCreateForm> {
       TextFormField(
         controller: reference,
         decoration: const InputDecoration(labelText: 'Référence'),
-        validator: _required,
+        validator: (value) => FormFields.label(value, max: 80),
       ),
-      DropdownButtonFormField<String>(
+      AppSelectField<String>(
         initialValue: type,
         decoration: const InputDecoration(labelText: 'Type'),
         items: const [
@@ -688,15 +898,21 @@ class _InventoryCreateFormState extends State<InventoryCreateForm> {
         ],
         onChanged: (v) => type = v ?? 'monthly',
       ),
-      TextFormField(
-        controller: period,
-        decoration: const InputDecoration(labelText: 'Période (AAAA-MM-JJ)'),
-        validator: _required,
+      // La date se choisit au calendrier, affichée en JJ/MM/AAAA (avant : à
+      // taper en « AAAA-MM-JJ » ; vu le 22/12/2026).
+      AppDateField(
+        label: 'Date du comptage',
+        value: period.text,
+        required: true,
+        firstDate: DateTime(DateTime.now().year - 1),
+        lastDate: DateTime.now(),
+        onChanged: (v) => period.text = v,
       ),
     ],
   );
 }
 
+/// Le formulaire pour compter.
 class InventoryCountForm extends StatefulWidget {
   const InventoryCountForm({super.key, required this.line});
   final Map<String, dynamic> line;
@@ -704,22 +920,27 @@ class InventoryCountForm extends StatefulWidget {
   State<InventoryCountForm> createState() => _InventoryCountFormState();
 }
 
+/// Ce que « InventoryCountForm » retient pendant qu'on s'en sert.
 class _InventoryCountFormState extends State<InventoryCountForm> {
   final key = GlobalKey<FormState>(),
       quantity = TextEditingController(),
       justification = TextEditingController();
+
+  /// Le message qui explique pourquoi on ne peut pas encore enregistrer (nul = rien à dire).
+  String? _blockedMessage;
   @override
   Widget build(BuildContext c) => _Body(
     keyForm: key,
+    message: _blockedMessage,
     onSave: () {
       if (!key.currentState!.validate()) return;
-      final physical = double.parse(quantity.text.replaceAll(',', '.')),
-          theoretical = double.parse('${widget.line['theoretical_quantity']}');
+      final physical = FormFields.parse(quantity.text)!,
+          theoretical =
+              double.tryParse('${widget.line['theoretical_quantity']}') ?? 0;
       if ((physical - theoretical).abs() > .0001 &&
-          justification.text.trim().length < 5) {
-        ScaffoldMessenger.of(c).showSnackBar(
-          const SnackBar(content: Text('Justifiez précisément l’écart.')),
-        );
+          FormFields.reason(justification.text) != null) {
+        // Écrit dans la fenêtre : un message en bas resterait caché derrière.
+        setState(() => _blockedMessage = 'Justifiez précisément l’écart.');
         return;
       }
       Navigator.pop(c, {
@@ -733,7 +954,7 @@ class _InventoryCountFormState extends State<InventoryCountForm> {
         controller: quantity,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: const InputDecoration(labelText: 'Quantité physique'),
-        validator: _required,
+        validator: _countedQuantity,
       ),
       TextFormField(
         controller: justification,
@@ -747,23 +968,44 @@ class _InventoryCountFormState extends State<InventoryCountForm> {
   );
 }
 
+/// Le contenu de la page.
 class _Body extends StatelessWidget {
   const _Body({
     required this.keyForm,
     required this.children,
     required this.onSave,
+    this.message,
   });
   final GlobalKey<FormState> keyForm;
   final List<Widget> children;
   final VoidCallback onSave;
+
+  /// Un message rouge montré juste au-dessus des boutons (nul = rien).
+  final String? message;
   @override
   Widget build(BuildContext c) => SingleChildScrollView(
     padding: const EdgeInsets.all(20),
     child: Form(
       key: keyForm,
+      onChanged: AppChangesScope.onChanged(c),
       child: Column(
         children: [
           for (final w in children) ...[w, const SizedBox(height: 12)],
+          // Le message est dans la fenêtre, donc toujours visible.
+          if (message != null) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                message!,
+                key: const ValueKey('form-blocked-message'),
+                style: TextStyle(
+                  color: AppTheme.red,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               Expanded(
@@ -779,10 +1021,26 @@ class _Body extends StatelessWidget {
   );
 }
 
-String? _required(String? v) =>
-    v == null || v.trim().isEmpty ? 'Champ obligatoire.' : null;
+/// Vérifie la quantité comptée : un nombre, zéro ou plus (la virgule est acceptée).
+String? _countedQuantity(String? v) => FormFields.number(v, zero: true);
 
+/// Le petit mot quand l'inventaire n'a aucun lot à compter.
+class _NoBatchNotice extends StatelessWidget {
+  const _NoBatchNotice();
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 24),
+    child: Text(
+      'Aucun lot à compter',
+      key: const ValueKey('inventory-no-batch'),
+      style: TextStyle(color: AppTheme.muted, fontWeight: FontWeight.w700),
+    ),
+  );
+}
+
+/// Un bouton qui n'a qu'une image.
 abstract final class AppIconButton {
+  /// Ouvre la modification.
   static Widget edit({
     required String tooltip,
     required VoidCallback onPressed,
@@ -791,5 +1049,79 @@ abstract final class AppIconButton {
     tooltip: tooltip,
     color: AppActionColor.orange,
     onPressed: onPressed,
+  );
+}
+
+/// Le nom français de l'état d'un inventaire (le serveur envoie « draft »…).
+String inventoryStatusLabel(String status) => switch (status) {
+  'draft' => 'Brouillon',
+  'counting' => 'Comptage en cours',
+  'submitted' => 'Soumis',
+  'validated' => 'Validé',
+  'approved' => 'Approuvé',
+  'rejected' => 'Refusé',
+  'cancelled' => 'Annulé',
+  _ => status,
+};
+
+/// Le motif d'un refus d'inventaire.
+class _RefusalForm extends StatefulWidget {
+  const _RefusalForm();
+
+  @override
+  State<_RefusalForm> createState() => _RefusalFormState();
+}
+
+/// Ce que « _RefusalForm » retient pendant qu'on s'en sert.
+class _RefusalFormState extends State<_RefusalForm> {
+  final _key = GlobalKey<FormState>();
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.all(20),
+    child: Form(
+      key: _key,
+      onChanged: AppChangesScope.onChanged(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            controller: _reason,
+            maxLines: 3,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            decoration: const InputDecoration(labelText: 'Motif du refus *'),
+            validator: FormFields.reason,
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton.cancel(
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton.validate(
+                  label: 'Refuser',
+                  onPressed: () {
+                    if (_key.currentState!.validate()) {
+                      Navigator.pop(context, _reason.text.trim());
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
   );
 }

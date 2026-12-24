@@ -12,6 +12,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+/** Vérifie l'accueil de la configuration. */
 class ConfigurationHomeNavigationTest extends TestCase
 {
     use RefreshDatabase;

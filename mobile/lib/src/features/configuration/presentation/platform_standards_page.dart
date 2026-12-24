@@ -1,33 +1,44 @@
 import 'package:flutter/material.dart';
+import '../../../core/widgets/app_date_field.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/connectivity/connectivity_service.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_kpi_card.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../data/platform_configuration_service.dart';
 
+/// Les parties de la page.
 enum PlatformStandardsSection { home, assistance, history }
 
+/// La page « Standards & Référentiels » de l'Admin Sago.
 class PlatformStandardsPage extends StatefulWidget {
   const PlatformStandardsPage({
     super.key,
     this.section = PlatformStandardsSection.home,
+    this.service,
   });
   final PlatformStandardsSection section;
+
+  /// Donné seulement par les tests.
+  final PlatformConfigurationService? service;
   @override
   State<PlatformStandardsPage> createState() => _PlatformStandardsPageState();
 }
 
+/// Ce que « PlatformStandardsPage » retient pendant qu'on s'en sert.
 class _PlatformStandardsPageState extends State<PlatformStandardsPage> {
-  final _service = PlatformConfigurationService();
+  late final _service = widget.service ?? PlatformConfigurationService();
   Map<String, dynamic> _home = {};
   List<Map<String, dynamic>> _items = [];
   bool _loading = true;
   String? _error;
+  HistoryPage _history = (items: const [], page: 1, hasMore: false);
+  bool _loadingMore = false;
   bool _offline = false;
 
   @override
@@ -36,6 +47,7 @@ class _PlatformStandardsPageState extends State<PlatformStandardsPage> {
     _load();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -48,7 +60,7 @@ class _PlatformStandardsPageState extends State<PlatformStandardsPage> {
       } else if (widget.section == PlatformStandardsSection.assistance) {
         _items = await _service.organizations();
       } else {
-        _items = await _service.history();
+        _history = await _service.history();
       }
     } catch (_) {
       _error = 'Impossible de charger les données. Vérifiez la connexion.';
@@ -56,6 +68,26 @@ class _PlatformStandardsPageState extends State<PlatformStandardsPage> {
     if (mounted) setState(() => _loading = false);
   }
 
+  /// « Voir plus » : ajoute les changements suivants à la liste.
+  Future<void> _loadMore() async {
+    setState(() => _loadingMore = true);
+    try {
+      _history = await _service.moreHistory(_history);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Impossible de charger la suite. Vérifiez la connexion, puis réessayez.',
+            ),
+          ),
+        );
+      }
+    }
+    if (mounted) setState(() => _loadingMore = false);
+  }
+
+  /// Le titre de la page.
   String get _title => switch (widget.section) {
     PlatformStandardsSection.home => 'Standards & Référentiels',
     PlatformStandardsSection.assistance => 'Assistance aux organisations',
@@ -78,7 +110,7 @@ class _PlatformStandardsPageState extends State<PlatformStandardsPage> {
                 color: AppTheme.orange.withValues(alpha: .1),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Row(
+              child: Row(
                 children: [
                   Icon(Icons.cloud_off_outlined, color: AppTheme.orange),
                   SizedBox(width: 9),
@@ -108,14 +140,20 @@ class _PlatformStandardsPageState extends State<PlatformStandardsPage> {
                 if (mounted) setState(() {});
               },
             )
-          else
-            _History(items: _items),
+          else ...[
+            _History(items: _history.items),
+            if (_loadingMore)
+              const Center(child: CircularProgressIndicator())
+            else if (_history.hasMore)
+              AppButton.text(label: 'Voir plus', onPressed: _loadMore),
+          ],
         ],
       ),
     ),
   );
 }
 
+/// L'accueil de cette page.
 class _Home extends StatelessWidget {
   const _Home({required this.data});
   final Map<String, dynamic> data;
@@ -130,7 +168,7 @@ class _Home extends StatelessWidget {
           style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'Assistance et traçabilité des configurations.',
           style: TextStyle(color: AppTheme.muted),
         ),
@@ -189,6 +227,7 @@ class _Home extends StatelessWidget {
   }
 }
 
+/// Une carte avec un bouton.
 class _ActionCard extends StatelessWidget {
   const _ActionCard({
     required this.icon,
@@ -228,7 +267,7 @@ class _ActionCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     text,
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                    style: TextStyle(color: AppTheme.muted, fontSize: 12),
                   ),
                 ],
               ),
@@ -241,6 +280,7 @@ class _ActionCard extends StatelessWidget {
   );
 }
 
+/// La liste des organisations à aider.
 class _Assistance extends StatelessWidget {
   const _Assistance({required this.items, required this.onSearch});
   final List<Map<String, dynamic>> items;
@@ -249,17 +289,19 @@ class _Assistance extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Text(
+      Text(
         'Périmètre protégé',
         style: TextStyle(fontWeight: FontWeight.w800, color: AppTheme.purple),
       ),
-      const Text(
+      Text(
         'Aucune donnée métier n’est accessible.',
         style: TextStyle(color: AppTheme.muted, fontSize: 12),
       ),
       const SizedBox(height: 14),
       AppSearchField(
         hint: 'Rechercher une organisation…',
+        source: 'organizations',
+        options: () => items.map((org) => '${org['name']}'),
         onSubmitted: onSearch,
       ),
       const SizedBox(height: 14),
@@ -291,7 +333,7 @@ class _Assistance extends StatelessWidget {
                   const SizedBox(height: 5),
                   Text(
                     '${org['access_type'] == 'multi_country' ? 'Multipays' : 'Unipays'} · ${org['code']}',
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                    style: TextStyle(color: AppTheme.muted, fontSize: 12),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -321,6 +363,7 @@ class _Assistance extends StatelessWidget {
   );
 }
 
+/// La liste des changements déjà faits.
 class _History extends StatelessWidget {
   const _History({required this.items});
   final List<Map<String, dynamic>> items;
@@ -355,12 +398,12 @@ class _History extends StatelessWidget {
                   const SizedBox(height: 5),
                   Text(
                     '${item['category_label']} · ${item['version']}',
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                    style: TextStyle(color: AppTheme.muted, fontSize: 12),
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    '${item['author']} · ${item['created_at'] ?? ''}',
-                    style: const TextStyle(fontSize: 11),
+                    '${item['author']} · ${frenchDateText(item['created_at'])}',
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ],
               ),
@@ -371,6 +414,7 @@ class _History extends StatelessWidget {
   );
 }
 
+/// L'état, écrit dans une pastille.
 class _Status extends StatelessWidget {
   const _Status({required this.active});
   final bool active;
@@ -386,12 +430,13 @@ class _Status extends StatelessWidget {
       style: TextStyle(
         color: active ? AppTheme.green : AppTheme.gray,
         fontWeight: FontWeight.w700,
-        fontSize: 11,
+        fontSize: 12,
       ),
     ),
   );
 }
 
+/// Dit si les appareils ont reçu les réglages.
 class _SyncStatus extends StatelessWidget {
   const _SyncStatus({required this.status});
   final String status;
@@ -417,7 +462,7 @@ class _SyncStatus extends StatelessWidget {
         label,
         style: TextStyle(
           color: color,
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -425,6 +470,7 @@ class _SyncStatus extends StatelessWidget {
   }
 }
 
+/// Le message quand la page ne se charge pas.
 class _Error extends StatelessWidget {
   const _Error({required this.message, required this.retry});
   final String message;
@@ -433,7 +479,7 @@ class _Error extends StatelessWidget {
   Widget build(BuildContext context) => AppCard(
     child: Column(
       children: [
-        const Icon(Icons.cloud_off, color: AppTheme.red),
+        Icon(Icons.cloud_off, color: AppTheme.red),
         const SizedBox(height: 8),
         Text(message),
         TextButton(onPressed: retry, child: const Text('Réessayer')),

@@ -27,26 +27,27 @@ class V1ModuleAvailabilityTest extends TestCase
         $project = $this->actor('project_admin', 'project');
 
         $coordinationItems = collect($navigation->items($coordination));
-        $this->assertSame(['dashboard', 'missions', 'projects', 'standard-lists', 'profile'], $coordinationItems->pluck('key')->all());
-        $this->assertSame(['Tableau de bord', 'Ma Coordination', 'Configuration des projets', 'Liste standard du projet', 'Mon profil'], $coordinationItems->pluck('label')->all());
+        $this->assertSame(['dashboard', 'missions', 'projects', 'standard-lists', 'reports', 'profile'], $coordinationItems->pluck('key')->all());
+        $this->assertSame(['Tableau de bord', 'Ma Coordination', 'Configuration des projets', 'Liste standard du projet', 'Rapports', 'Mon profil'], $coordinationItems->pluck('label')->all());
         $this->assertSame('/projects', $coordinationItems->firstWhere('key', 'projects')['path']);
 
         $projectItems = collect($navigation->items($project));
-        $this->assertSame(['dashboard', 'projects', 'facilities', 'users', 'standard-lists', 'profile'], $projectItems->pluck('key')->all());
-        $this->assertSame(['Tableau de bord', 'Projet & FOSA', 'FOSA', 'Équipe FOSA', 'Liste standard', 'Mon profil'], $projectItems->pluck('label')->all());
+        // « inventories » ajouté le 22/12/2026 : l'Admin Projet valide les inventaires.
+        $this->assertSame(['dashboard', 'projects', 'facilities', 'users', 'standard-lists', 'inventories', 'reports', 'profile'], $projectItems->pluck('key')->all());
+        $this->assertSame(['Tableau de bord', 'Projet & FOSA', 'FOSA', 'Équipe FOSA', 'Liste standard', 'Inventaires', 'Rapports', 'Mon profil'], $projectItems->pluck('label')->all());
         // Menu V1 (Q-3) : 4 entrées ; FOSA et Comptes deviennent des onglets de « Projet & FOSA ».
-        $this->assertSame(['dashboard', 'projects', 'standard-lists', 'profile'], $projectItems->where('menu', true)->pluck('key')->values()->all());
+        $this->assertSame(['dashboard', 'projects', 'standard-lists', 'inventories', 'reports', 'profile'], $projectItems->where('menu', true)->pluck('key')->values()->all());
     }
 
     public function test_hidden_v1_modules_are_refused_without_being_removed(): void
     {
         $coordination = $this->actor('coordination_admin', 'mission');
-        foreach (['/health-facilities', '/dispensing-sites', '/users', '/products', '/stocks', '/receipts', '/dispensations', '/inventories', '/orders', '/reports', '/synchronization'] as $path) {
+        foreach (['/health-facilities', '/dispensing-sites', '/users', '/products', '/stocks', '/receipts', '/dispensations', '/inventories', '/orders', '/synchronization'] as $path) {
             $this->actingAs($coordination)->get($path)->assertForbidden();
         }
 
         $project = $this->actor('project_admin', 'project');
-        foreach (['/missions', '/products', '/stocks', '/receipts', '/dispensations', '/inventories', '/orders', '/reports', '/synchronization'] as $path) {
+        foreach (['/missions', '/products', '/stocks', '/receipts', '/dispensations', '/inventories', '/orders', '/synchronization'] as $path) {
             $this->actingAs($project)->get($path)->assertForbidden();
         }
 
@@ -54,11 +55,25 @@ class V1ModuleAvailabilityTest extends TestCase
         $this->assertTrue(app('router')->has('modules.reports'));
     }
 
+    /** FOSA : la carte « Produits autorisés » reste, sans lien ; les autres cartes s'ouvrent. */
+    public function test_every_dashboard_card_link_opens_for_the_facility(): void
+    {
+        foreach (['site_admin', 'site_user'] as $role) {
+            $user = $this->actor($role, 'site');
+            $html = $this->actingAs($user)->get('/dashboard')->assertOk()->assertSee('Produits autorisés')->assertDontSee('href="/products"', false)->getContent();
+            preg_match_all('/<a\s+href="([^"]+)"\s+class="app-kpi-card/', $html, $links);
+            $this->assertNotEmpty($links[1]);
+            foreach (array_unique($links[1]) as $link) {
+                $this->assertNotSame(403, $this->get($link)->status(), $link);
+            }
+        }
+    }
+
     public function test_hidden_v1_api_modules_are_refused_even_when_rbac_permission_exists(): void
     {
         $coordination = $this->actor('coordination_admin', 'mission');
         Sanctum::actingAs($coordination);
-        foreach (['/api/v1/users', '/api/v1/organizations/'.$coordination->id.'/stocks'] as $path) {
+        foreach (['/api/v1/users', '/api/v1/organizations/'.$coordination->id.'/stocks/balances'] as $path) {
             $this->getJson($path)
                 ->assertForbidden()
                 ->assertJsonPath('code', 'module_not_available_v1');
@@ -69,7 +84,7 @@ class V1ModuleAvailabilityTest extends TestCase
 
         $project = $this->actor('project_admin', 'project');
         Sanctum::actingAs($project);
-        $this->getJson('/api/v1/missions')
+        $this->getJson('/api/v1/organizations/'.$project->id.'/missions')
             ->assertForbidden()
             ->assertJsonPath('code', 'module_not_available_v1');
     }

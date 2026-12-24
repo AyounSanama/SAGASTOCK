@@ -1,13 +1,19 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/security/form_fields.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../data/receipt_service.dart';
+import '../../../core/access/application_access.dart';
+import '../../auth/data/auth_service.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_step_chip.dart';
 
+/// La page des réceptions.
 class ReceiptsPage extends StatefulWidget {
   const ReceiptsPage({super.key});
 
@@ -15,6 +21,7 @@ class ReceiptsPage extends StatefulWidget {
   State<ReceiptsPage> createState() => _ReceiptsPageState();
 }
 
+/// Ce que « ReceiptsPage » retient pendant qu'on s'en sert.
 class _ReceiptsPageState extends State<ReceiptsPage> {
   final _service = ReceiptService();
   List<Map<String, dynamic>> _organizations = [];
@@ -24,12 +31,19 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
   String? _error;
   int _pending = 0;
 
+  /// La personne connectée (pour savoir si elle peut créer une réception).
+  Map<String, dynamic>? _user;
+
   @override
   void initState() {
     super.initState();
+    AuthService().cachedUser().then((user) {
+      if (mounted) setState(() => _user = user);
+    });
     _loadOrganizations();
   }
 
+  /// Charge les organisations.
   Future<void> _loadOrganizations() async {
     try {
       final organizations = await _service.organizations();
@@ -52,6 +66,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     }
   }
 
+  /// Charge les réceptions.
   Future<void> _loadReceipts() async {
     final organizationId = _organizationId;
     if (organizationId == null) return;
@@ -82,6 +97,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     }
   }
 
+  /// Ouvre la création.
   Future<void> _openCreate() async {
     final organizationId = _organizationId;
     if (organizationId == null) return;
@@ -93,7 +109,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
         title: 'Nouvelle réception',
         description:
             'Enregistrez les produits et les lots reçus. Le stock sera crédité après validation.',
-        builder: (context) => _ReceiptForm(
+        builder: (context) => ReceiptWizard(
           sites: options['sites']!,
           suppliers: options['suppliers']!,
           products: options['products']!,
@@ -126,6 +142,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     }
   }
 
+  /// Dit oui, après confirmation.
   Future<void> _validate(Map<String, dynamic> receipt) async {
     final organizationId = _organizationId;
     if (organizationId == null) return;
@@ -150,18 +167,29 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     );
     if (confirmed != true) return;
     try {
-      await _service.validate(organizationId, '${receipt['id']}');
+      final online = await _service.validate(
+        organizationId,
+        '${receipt['id']}',
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Réception validée et stock mis à jour.')),
+        SnackBar(
+          content: Text(
+            online
+                ? 'Réception validée et stock mis à jour.'
+                : 'Validation enregistrée, en attente de synchronisation. Le stock sera mis à jour au retour du réseau.',
+          ),
+        ),
       );
       await _loadReceipts();
-    } on DioException {
+    } on DioException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'La validation nécessite une connexion au serveur. Le brouillon est conservé.',
+              error.response?.statusCode == 403
+                  ? 'Vous n’avez pas la permission de valider cette réception.'
+                  : 'Le serveur a refusé la validation. Le brouillon est conservé.',
             ),
           ),
         );
@@ -177,40 +205,46 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     return Scaffold(
       drawer: const AppNavigationDrawer(),
       appBar: AppBar(title: const Text('Réceptions')),
-      floatingActionButton: AppFab(
-        tooltip: 'Nouvelle réception',
-        onPressed: _organizationId == null ? null : _openCreate,
-      ),
+      // Seul qui peut gérer les réceptions voit ce bouton (pas l'Utilisateur
+      // du Site, que le serveur refuserait ; vu le 22/12/2026).
+      floatingActionButton: !ApplicationAccess.allows(_user, 'receipts.manage')
+          ? null
+          : AppFab(
+              tooltip: 'Nouvelle réception',
+              onPressed: _organizationId == null ? null : _openCreate,
+            ),
       body: RefreshIndicator(
         onRefresh: _loadReceipts,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            DropdownButtonFormField<String>(
-              initialValue: _organizationId,
-              decoration: const InputDecoration(
-                labelText: 'Organisation',
-                prefixIcon: Icon(Icons.business_outlined),
+            // Une seule organisation : on ne la répète pas (règle du porteur).
+            if (_organizations.length > 1)
+              AppSelectField<String>(
+                initialValue: _organizationId,
+                decoration: const InputDecoration(
+                  labelText: 'Organisation',
+                  prefixIcon: Icon(Icons.business_outlined),
+                ),
+                items: _organizations
+                    .map(
+                      (item) => DropdownMenuItem(
+                        value: '${item['id']}',
+                        child: Text('${item['name']}'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  setState(() => _organizationId = value);
+                  _loadReceipts();
+                },
               ),
-              items: _organizations
-                  .map(
-                    (item) => DropdownMenuItem(
-                      value: '${item['id']}',
-                      child: Text('${item['name']}'),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) {
-                setState(() => _organizationId = value);
-                _loadReceipts();
-              },
-            ),
             if (_pending > 0) ...[
               const SizedBox(height: 12),
               Card(
                 color: AppTheme.orange.withValues(alpha: .07),
                 child: ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.cloud_upload_outlined,
                     color: AppTheme.orange,
                   ),
@@ -257,7 +291,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                 ),
               )
             else if (_receipts.isEmpty)
-              const Card(
+              Card(
                 child: Padding(
                   padding: EdgeInsets.all(24),
                   child: Column(
@@ -277,7 +311,11 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
               for (final receipt in _receipts)
                 _ReceiptCard(
                   receipt: receipt,
-                  onValidate: receipt['status'] == 'draft'
+                  // Une réception qui attend déjà le réseau (créée ou
+                  // validée sans Internet) ne se valide pas une 2e fois.
+                  onValidate:
+                      receipt['status'] == 'draft' &&
+                          !ReceiptService.hasPendingAction(receipt)
                       ? () => _validate(receipt)
                       : null,
                 ),
@@ -289,6 +327,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
   }
 }
 
+/// Le résumé.
 class _Summary extends StatelessWidget {
   const _Summary({
     required this.label,
@@ -327,7 +366,7 @@ class _Summary extends StatelessWidget {
                 ),
                 Text(
                   label,
-                  style: const TextStyle(fontSize: 11, color: AppTheme.muted),
+                  style: TextStyle(fontSize: 12, color: AppTheme.muted),
                 ),
               ],
             ),
@@ -338,6 +377,7 @@ class _Summary extends StatelessWidget {
   }
 }
 
+/// La carte d'une réception.
 class _ReceiptCard extends StatelessWidget {
   const _ReceiptCard({required this.receipt, this.onValidate});
 
@@ -378,12 +418,16 @@ class _ReceiptCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    validated ? 'Validée' : 'Brouillon',
+                    ReceiptService.hasPendingAction(receipt)
+                        ? 'En attente de synchronisation'
+                        : validated
+                        ? 'Validée'
+                        : 'Brouillon',
                     style: TextStyle(
                       color: validated
                           ? AppColors.successText
                           : AppColors.neutralText,
-                      fontSize: 10,
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -392,13 +436,14 @@ class _ReceiptCard extends StatelessWidget {
             ),
             const SizedBox(height: 9),
             Text(
-              '${receipt['site']?['name'] ?? 'Site'} · ${receipt['received_on'] ?? ''}',
-              style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+              // La date à la française (« 22/12/2026 »), pas le format du serveur.
+              '${receipt['site']?['name'] ?? 'Site'} · ${DateTime.tryParse('${receipt['received_on'] ?? ''}') == null ? '' : _frenchDate(DateTime.parse('${receipt['received_on']}'))}',
+              style: TextStyle(color: AppTheme.muted, fontSize: 12),
             ),
             const SizedBox(height: 3),
             Text(
               '${items.length} ligne(s) · ${receipt['supplier']?['name'] ?? 'Origine non renseignée'}',
-              style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+              style: TextStyle(color: AppTheme.muted, fontSize: 12),
             ),
             if (onValidate != null) ...[
               const SizedBox(height: 12),
@@ -416,15 +461,22 @@ class _ReceiptCard extends StatelessWidget {
   }
 }
 
+/// Ce que rend le formulaire quand il se ferme.
 class _ReceiptResult {
   const _ReceiptResult(this.online);
   final bool online;
 }
 
-typedef _ReceiptSubmit = Future<bool> Function(Map<String, dynamic> data);
+/// Ce qui envoie la réception. Rend vrai si le serveur l'a reçue,
+/// faux si elle attend sur le téléphone (hors connexion).
+typedef ReceiptSubmit = Future<bool> Function(Map<String, dynamic> data);
 
-class _ReceiptForm extends StatefulWidget {
-  const _ReceiptForm({
+/// Le formulaire d'une réception, étape par étape.
+/// Public seulement pour que le test puisse l'ouvrir sans serveur.
+@visibleForTesting
+class ReceiptWizard extends StatefulWidget {
+  const ReceiptWizard({
+    super.key,
     required this.sites,
     required this.suppliers,
     required this.products,
@@ -434,13 +486,14 @@ class _ReceiptForm extends StatefulWidget {
   final List<Map<String, dynamic>> sites;
   final List<Map<String, dynamic>> suppliers;
   final List<Map<String, dynamic>> products;
-  final _ReceiptSubmit onSubmit;
+  final ReceiptSubmit onSubmit;
 
   @override
-  State<_ReceiptForm> createState() => _ReceiptFormState();
+  State<ReceiptWizard> createState() => _ReceiptWizardState();
 }
 
-class _ReceiptFormState extends State<_ReceiptForm> {
+/// Ce que « ReceiptWizard » retient pendant qu'on s'en sert.
+class _ReceiptWizardState extends State<ReceiptWizard> {
   final _informationKey = GlobalKey<FormState>();
   final _productsKey = GlobalKey<FormState>();
   final _lotsKey = GlobalKey<FormState>();
@@ -456,7 +509,10 @@ class _ReceiptFormState extends State<_ReceiptForm> {
   String? _supplierId;
   DateTime _receivedOn = DateTime.now();
   bool _saving = false;
-  String? _error;
+
+  /// Pourquoi on ne peut pas avancer ou enregistrer. Écrit dans la fenêtre,
+  /// juste au-dessus des boutons (avant, le message restait caché derrière).
+  String? _blockedMessage;
 
   @override
   void dispose() {
@@ -470,29 +526,31 @@ class _ReceiptFormState extends State<_ReceiptForm> {
     super.dispose();
   }
 
+  /// Vérifie, puis enregistre.
+  /// Défaut corrigé le 22/12/2026 : à l'étape « Résumé », les formulaires des
+  /// étapes 1 à 3 ne sont plus à l'écran. On vérifie donc les valeurs gardées
+  /// (site, produits, lots…) et non plus les formulaires absents.
   Future<void> _save() async {
-    if (!(_informationKey.currentState?.validate() ?? false) ||
-        !(_productsKey.currentState?.validate() ?? false) ||
-        !(_lotsKey.currentState?.validate() ?? false)) {
-      return;
-    }
-    for (var index = 0; index < _lines.length; index++) {
-      final line = _lines[index];
-      final received = line.number(line.received.text);
-      final accepted = line.number(line.accepted.text);
-      final rejected = line.number(line.rejected.text);
-      if ((accepted + rejected - received).abs() > .0001) {
-        setState(() {
-          _error =
-              'Ligne ${index + 1} : la quantité acceptée et la quantité rejetée doivent correspondre à la quantité reçue.';
-        });
-        return;
+    if (_saving) return;
+    final problem = _firstProblem();
+    if (problem != null) {
+      // On ramène la personne sur l'étape à compléter et on dit pourquoi.
+      setState(() => _blockedMessage = problem.message);
+      if (problem.step != _step) {
+        await _pages.animateToPage(
+          problem.step,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOut,
+        );
+        if (mounted) setState(() => _blockedMessage = problem.message);
       }
+      return;
     }
     setState(() {
       _saving = true;
-      _error = null;
+      _blockedMessage = null;
     });
+    String? failure;
     try {
       final online = await widget.onSubmit({
         'site_id': _siteId,
@@ -500,22 +558,139 @@ class _ReceiptFormState extends State<_ReceiptForm> {
         'reference': _reference.text.trim(),
         if (_orderReference.text.trim().isNotEmpty)
           'order_reference': _orderReference.text.trim(),
-        'received_on': _date(_receivedOn),
+        'received_on': _isoDate(_receivedOn),
         if (_notes.text.trim().isNotEmpty) 'notes': _notes.text.trim(),
         'items': _lines.map((line) => line.toJson()).toList(),
       });
       if (mounted) Navigator.pop(context, _ReceiptResult(online));
     } on DioException catch (error) {
-      final errors = error.response?.data is Map
-          ? (error.response?.data as Map)['errors']
-          : null;
-      setState(() {
-        _saving = false;
-        _error = errors is Map && errors.isNotEmpty
-            ? '${(errors.values.first as List).first}'
-            : 'La réception n’a pas pu être enregistrée.';
-      });
+      failure = _serverMessage(error.response?.data);
+    } catch (_) {
+      // Toute autre panne : on le dit, sans bloquer les boutons.
+      failure = 'La réception n’a pas pu être enregistrée.';
+    } finally {
+      // Toujours remettre les boutons en marche, quoi qu'il arrive.
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          if (failure != null) _blockedMessage = failure;
+        });
+      }
     }
+  }
+
+  /// Lit le message d'erreur du serveur sans planter, quelle que soit
+  /// sa forme (liste, texte ou rien du tout).
+  static String _serverMessage(Object? data) {
+    const fallback = 'La réception n’a pas pu être enregistrée.';
+    if (data is! Map) return fallback;
+    final errors = data['errors'];
+    if (errors is Map && errors.isNotEmpty) {
+      final first = errors.values.first;
+      if (first is List && first.isNotEmpty) return '${first.first}';
+      if (first is String && first.trim().isNotEmpty) return first;
+    }
+    final message = data['message'];
+    if (message is String && message.trim().isNotEmpty) return message;
+    return fallback;
+  }
+
+  /// Cherche le premier oubli, étape par étape. Rend l'étape à corriger et
+  /// la phrase à afficher, ou rien si tout est bon. Avec [onlyStep], ne
+  /// regarde que cette étape-là.
+  ({int step, String message})? _firstProblem({int? onlyStep}) {
+    bool check(int step) => onlyStep == null || onlyStep == step;
+    if (check(0)) {
+      if (_siteId == null) {
+        return (step: 0, message: 'Choisissez le point de dispensation.');
+      }
+      if (_reference.text.trim().isEmpty) {
+        return (step: 0, message: 'La référence de réception est obligatoire.');
+      }
+      if (FormFields.label(_reference.text, max: 80) != null) {
+        return (step: 0, message: 'La référence de réception est incorrecte.');
+      }
+      if (FormFields.label(_orderReference.text, optional: true) != null) {
+        return (step: 0, message: 'La référence du bon est incorrecte.');
+      }
+    }
+    if (check(1)) {
+      for (var index = 0; index < _lines.length; index++) {
+        final line = _lines[index];
+        final name = 'Produit ${index + 1}';
+        if (line.productId == null) {
+          return (step: 1, message: '$name : choisissez le produit.');
+        }
+        if (!_isNumber(line.ordered.text, allowZero: true)) {
+          return (step: 1, message: '$name : quantité commandée invalide.');
+        }
+        if (!_isNumber(line.received.text)) {
+          return (
+            step: 1,
+            message: (line.number(line.received.text) > 0)
+                ? '$name : quantité livrée invalide.'
+                : '$name : la quantité livrée doit être plus grande que 0.',
+          );
+        }
+      }
+    }
+    if (check(2)) {
+      for (var index = 0; index < _lines.length; index++) {
+        final line = _lines[index];
+        final name = 'Lot du produit ${index + 1}';
+        if (line.batch.text.trim().isEmpty) {
+          return (step: 2, message: '$name : le numéro de lot manque.');
+        }
+        if (FormFields.label(line.batch.text) != null) {
+          return (step: 2, message: '$name : numéro de lot incorrect.');
+        }
+        final expiry = line.expiresOn;
+        if (expiry == null || !expiry.isAfter(DateTime.now())) {
+          return (
+            step: 2,
+            message: '$name : choisissez une date de péremption future.',
+          );
+        }
+        if (!_isNumber(line.accepted.text, allowZero: true) ||
+            !_isNumber(line.rejected.text, allowZero: true)) {
+          return (
+            step: 2,
+            message:
+                '$name : quantités acceptée et rejetée à remplir (0 ou plus).',
+          );
+        }
+        if (line.cost.text.trim().isNotEmpty &&
+            !_isNumber(line.cost.text, allowZero: true)) {
+          return (step: 2, message: '$name : coût unitaire invalide.');
+        }
+        final received = line.number(line.received.text);
+        final accepted = line.number(line.accepted.text);
+        final rejected = line.number(line.rejected.text);
+        if ((accepted + rejected - received).abs() > .0001) {
+          return (
+            step: 2,
+            message:
+                '$name : acceptée + rejetée doit être égal à la quantité livrée.',
+          );
+        }
+        final hasGap =
+            (line.number(line.ordered.text) - received).abs() > .0001 ||
+            rejected > 0;
+        if (hasGap && FormFields.reason(line.reason.text) != null) {
+          return (
+            step: 2,
+            message:
+                '$name : justifiez l’écart ou le rejet (5 lettres au moins).',
+          );
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Dit si le texte est un nombre correct (plus grand que 0, ou 0 permis).
+  static bool _isNumber(String value, {bool allowZero = false}) {
+    return FormFields.number(value, zero: allowZero) == null;
   }
 
   @override
@@ -533,10 +708,11 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                 labels.length,
                 (index) => Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text('${index + 1}. ${labels[index]}'),
-                    selected: _step == index,
-                    onSelected: (_) => _goTo(index),
+                  child: AppStepChip(
+                    index: index,
+                    label: labels[index],
+                    current: _step,
+                    onTap: () => _goTo(index),
                   ),
                 ),
               ),
@@ -555,15 +731,21 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                   );
                   return;
                 }
-                setState(() => _step = index);
+                setState(() {
+                  // Le message ne s'efface que si on change vraiment d'étape
+                  // (pas quand on revient sur l'étape refusée).
+                  if (index != _step) _blockedMessage = null;
+                  _step = index;
+                });
               },
               children: [
                 _body(
                   Form(
                     key: _informationKey,
+                    onChanged: AppChangesScope.onChanged(context),
                     child: Column(
                       children: [
-                        DropdownButtonFormField<String>(
+                        AppSelectField<String>(
                           initialValue: _siteId,
                           decoration: const InputDecoration(
                             labelText: 'Point de dispensation destinataire *',
@@ -580,13 +762,16 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                                 ),
                               )
                               .toList(),
-                          onChanged: (value) => _siteId = value,
+                          onChanged: (value) => setState(() {
+                            _siteId = value;
+                            _blockedMessage = null;
+                          }),
                           validator: (value) => value == null
                               ? 'Sélectionnez un point de dispensation.'
                               : null,
                         ),
                         const SizedBox(height: 12),
-                        DropdownButtonFormField<String>(
+                        AppSelectField<String>(
                           initialValue: _supplierId,
                           decoration: const InputDecoration(
                             labelText: 'Fournisseur / origine',
@@ -611,7 +796,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                           validator: (value) =>
                               value == null || value.trim().isEmpty
                               ? 'La référence est obligatoire.'
-                              : null,
+                              : FormFields.label(value, max: 80),
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
@@ -619,6 +804,8 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                           decoration: const InputDecoration(
                             labelText: 'Référence du bon de commande',
                           ),
+                          validator: (value) =>
+                              FormFields.label(value, optional: true),
                         ),
                         const SizedBox(height: 12),
                         InkWell(
@@ -628,7 +815,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                               labelText: 'Date de réception',
                               prefixIcon: Icon(Icons.calendar_today_outlined),
                             ),
-                            child: Text(_date(_receivedOn)),
+                            child: Text(_frenchDate(_receivedOn)),
                           ),
                         ),
                       ],
@@ -638,6 +825,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                 _body(
                   Form(
                     key: _productsKey,
+                    onChanged: AppChangesScope.onChanged(context),
                     child: Column(
                       children: [
                         Row(
@@ -669,6 +857,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                 _body(
                   Form(
                     key: _lotsKey,
+                    onChanged: AppChangesScope.onChanged(context),
                     child: Column(
                       children: [
                         const Align(
@@ -699,7 +888,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                                 ?.toString() ??
                             'Non renseignée',
                       ),
-                      _ReceiptSummaryLine('Date', _date(_receivedOn)),
+                      _ReceiptSummaryLine('Date', _frenchDate(_receivedOn)),
                       _ReceiptSummaryLine('Référence', _reference.text),
                       _ReceiptSummaryLine(
                         'Commande liée',
@@ -720,7 +909,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                                   'Produit ${index + 1}',
                             ),
                             subtitle: Text(
-                              'Lot ${_lines[index].batch.text} · reçu ${_lines[index].received.text} · accepté ${_lines[index].accepted.text}\nPéremption ${_lines[index].expiry.text}',
+                              'Lot ${_lines[index].batch.text} · reçu ${_lines[index].received.text} · accepté ${_lines[index].accepted.text}\nPéremption ${_lines[index].expiresOn == null ? '—' : _frenchDate(_lines[index].expiresOn!)}',
                             ),
                           ),
                         ),
@@ -732,20 +921,26 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                           labelText: 'Observations',
                         ),
                       ),
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Text(
-                            _error!,
-                            style: const TextStyle(color: AppTheme.red),
-                          ),
-                        ),
                     ],
                   ),
                 ),
               ],
             ),
           ),
+          // Pourquoi on ne passe pas : écrit dans la fenêtre,
+          // juste au-dessus des boutons.
+          if (_blockedMessage != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Text(
+                _blockedMessage!,
+                key: const ValueKey('receipt-blocked-message'),
+                style: TextStyle(
+                  color: AppTheme.red,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
             child: Row(
@@ -771,7 +966,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                       : AppButton.primary(
                           label: 'Suivant',
                           icon: Icons.arrow_forward_rounded,
-                          onPressed: () => _goTo(_step + 1),
+                          onPressed: _saving ? null : () => _goTo(_step + 1),
                         ),
                 ),
               ],
@@ -782,11 +977,13 @@ class _ReceiptFormState extends State<_ReceiptForm> {
     );
   }
 
+  /// Le contenu de l'étape.
   Widget _body(Widget child) => SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
     child: child,
   );
 
+  /// La carte d'un produit.
   Widget _productCard(int index) {
     final line = _lines[index];
     return Card(
@@ -812,7 +1009,9 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                   ),
               ],
             ),
-            DropdownButtonFormField<String>(
+            // Un peu d'air : « Produit 1 » chevauchait le titre du champ.
+            const SizedBox(height: 12),
+            AppSelectField<String>(
               initialValue: line.productId,
               decoration: const InputDecoration(labelText: 'Produit *'),
               items: widget.products
@@ -826,7 +1025,10 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                     ),
                   )
                   .toList(),
-              onChanged: (value) => line.productId = value,
+              onChanged: (value) => setState(() {
+                line.productId = value;
+                _blockedMessage = null;
+              }),
               validator: (value) =>
                   value == null ? 'Sélectionnez un produit.' : null,
             ),
@@ -845,11 +1047,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                   child: _numberField(
                     line.received,
                     'Livrée',
-                    onChanged: (value) {
-                      if (line.accepted.text.isEmpty) {
-                        line.accepted.text = value;
-                      }
-                    },
+                    onChanged: line.followReceived,
                   ),
                 ),
               ],
@@ -860,6 +1058,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
     );
   }
 
+  /// La carte d'un lot.
   Widget _lotCard(int index) {
     final line = _lines[index];
     return Card(
@@ -880,22 +1079,34 @@ class _ReceiptFormState extends State<_ReceiptForm> {
               decoration: const InputDecoration(labelText: 'Numéro de lot *'),
               validator: (value) => value == null || value.trim().isEmpty
                   ? 'Numéro obligatoire.'
-                  : null,
+                  : FormFields.label(value),
             ),
             const SizedBox(height: 10),
-            TextFormField(
-              controller: line.expiry,
-              keyboardType: TextInputType.datetime,
-              decoration: const InputDecoration(
-                labelText: 'Date de péremption *',
-                hintText: 'AAAA-MM-JJ',
+            // La date se choisit dans un calendrier (plus besoin de taper
+            // AAAA-MM-JJ). Affichée en JJ/MM/AAAA, envoyée en AAAA-MM-JJ.
+            FormField<DateTime>(
+              key: ObjectKey(line),
+              initialValue: line.expiresOn,
+              validator: (value) =>
+                  value == null || !value.isAfter(DateTime.now())
+                  ? 'Date future obligatoire.'
+                  : null,
+              builder: (field) => InkWell(
+                key: ValueKey('receipt-expiry-$index'),
+                onTap: _saving ? null : () => _pickExpiry(line, field),
+                child: InputDecorator(
+                  isEmpty: field.value == null,
+                  decoration: InputDecoration(
+                    labelText: 'Date de péremption *',
+                    hintText: 'JJ/MM/AAAA',
+                    prefixIcon: const Icon(Icons.event_outlined),
+                    errorText: field.errorText,
+                  ),
+                  child: Text(
+                    field.value == null ? '' : _frenchDate(field.value!),
+                  ),
+                ),
               ),
-              validator: (value) {
-                final date = DateTime.tryParse(value ?? '');
-                return date == null || !date.isAfter(DateTime.now())
-                    ? 'Date future obligatoire.'
-                    : null;
-              },
             ),
             const SizedBox(height: 10),
             Row(
@@ -918,7 +1129,12 @@ class _ReceiptFormState extends State<_ReceiptForm> {
               ],
             ),
             const SizedBox(height: 10),
-            _numberField(line.cost, 'Coût unitaire', allowZero: true),
+            _numberField(
+              line.cost,
+              'Coût unitaire',
+              allowZero: true,
+              optional: true,
+            ),
             const SizedBox(height: 10),
             TextFormField(
               controller: line.reason,
@@ -934,7 +1150,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
                             .abs() >
                         .0001 ||
                     line.number(line.rejected.text) > 0;
-                return hasGap && (value == null || value.trim().length < 5)
+                return hasGap && FormFields.reason(value) != null
                     ? 'Justifiez l’écart ou le rejet.'
                     : null;
               },
@@ -945,57 +1161,70 @@ class _ReceiptFormState extends State<_ReceiptForm> {
     );
   }
 
+  /// Dit si l'étape est bien remplie. Sinon, écrit pourquoi au-dessus
+  /// des boutons et entoure de rouge les cases à corriger.
   bool _validStep(int step) {
-    final valid = switch (step) {
-      0 => _informationKey.currentState?.validate() ?? false,
-      1 => _productsKey.currentState?.validate() ?? false,
-      2 => _lotsKey.currentState?.validate() ?? false,
-      _ => true,
+    final form = switch (step) {
+      0 => _informationKey.currentState,
+      1 => _productsKey.currentState,
+      2 => _lotsKey.currentState,
+      _ => null,
     };
-    if (!valid || step != 2) return valid;
-    for (final line in _lines) {
-      if ((line.number(line.accepted.text) +
-                  line.number(line.rejected.text) -
-                  line.number(line.received.text))
-              .abs() >
-          .0001) {
-        setState(
-          () => _error =
-              'La somme acceptée + rejetée doit correspondre à la quantité livrée.',
-        );
-        return false;
-      }
+    // Met en rouge les cases de l'étape affichée (si elle est à l'écran).
+    final formValid = form?.validate() ?? true;
+    final problem = _firstProblem(onlyStep: step);
+    if (problem == null && formValid) {
+      setState(() => _blockedMessage = null);
+      return true;
     }
-    setState(() => _error = null);
-    return true;
+    setState(
+      () =>
+          _blockedMessage = problem?.message ?? 'Vérifiez les champs en rouge.',
+    );
+    return false;
   }
 
+  /// Une case pour un nombre.
   Widget _numberField(
     TextEditingController controller,
     String label, {
     bool allowZero = false,
+    bool optional = false,
     ValueChanged<String>? onChanged,
   }) => TextFormField(
     controller: controller,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     decoration: InputDecoration(labelText: label),
     onChanged: onChanged,
-    validator: (value) {
-      final number = double.tryParse((value ?? '').replaceAll(',', '.'));
-      if (number == null || (allowZero ? number < 0 : number <= 0)) {
-        return allowZero ? '≥ 0 requis' : '> 0 requis';
-      }
-      return null;
-    },
+    // Une case facultative (le coût) peut rester vide.
+    validator: (value) =>
+        FormFields.number(value, zero: allowZero, optional: optional),
   );
 
+  /// Change d'étape. Pour avancer de plusieurs étapes d'un coup (par les
+  /// onglets du haut), chaque étape sautée doit être remplie : sinon on
+  /// s'arrête sur la première incomplète et on dit pourquoi.
   Future<void> _goTo(int target) async {
-    if (target > _step && !_validStep(_step)) return;
+    String? stopMessage;
+    if (target > _step) {
+      if (!_validStep(_step)) return;
+      for (var step = _step + 1; step < target; step++) {
+        final problem = _firstProblem(onlyStep: step);
+        if (problem != null) {
+          target = step;
+          stopMessage = problem.message;
+          break;
+        }
+      }
+    }
     await _pages.animateToPage(
       target,
       duration: const Duration(milliseconds: 240),
       curve: Curves.easeOut,
     );
+    if (stopMessage != null && mounted) {
+      setState(() => _blockedMessage = stopMessage);
+    }
   }
 
   /*
@@ -1006,7 +1235,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            DropdownButtonFormField<String>(
+            AppSelectField<String>(
               decoration: const InputDecoration(
                 labelText: 'Site destinataire',
                 prefixIcon: Icon(Icons.location_on_outlined),
@@ -1023,7 +1252,7 @@ class _ReceiptFormState extends State<_ReceiptForm> {
               validator: (value) => value == null ? 'Sélectionnez un site.' : null,
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
+            AppSelectField<String>(
               decoration: const InputDecoration(
                 labelText: 'Fournisseur / origine',
                 prefixIcon: Icon(Icons.local_shipping_outlined),
@@ -1128,9 +1357,29 @@ class _ReceiptFormState extends State<_ReceiptForm> {
   }
 
 */
-  static String _date(DateTime value) =>
-      '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
+  /// Ouvre le calendrier pour la date de péremption d'un lot.
+  Future<void> _pickExpiry(
+    _ReceiptLine line,
+    FormFieldState<DateTime> field,
+  ) async {
+    final today = DateTime.now();
+    final tomorrow = DateTime(today.year, today.month, today.day + 1);
+    final selected = await showDatePicker(
+      context: context,
+      initialDate:
+          line.expiresOn ?? DateTime(today.year + 1, today.month, today.day),
+      firstDate: tomorrow,
+      lastDate: DateTime(today.year + 30),
+      helpText: 'Date de péremption',
+    );
+    if (selected == null || !mounted) return;
+    line.expiresOn = selected;
+    field.didChange(selected);
+    setState(() => _blockedMessage = null);
+  }
+
+  /// Choisit la date d'arrivée.
   Future<void> _pickReceivedDate() async {
     final selected = await showDatePicker(
       context: context,
@@ -1145,21 +1394,47 @@ class _ReceiptFormState extends State<_ReceiptForm> {
   }
 }
 
+/// Écrit une date pour le serveur : AAAA-MM-JJ.
+String _isoDate(DateTime value) =>
+    '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
+
+/// Écrit une date pour la personne : JJ/MM/AAAA.
+String _frenchDate(DateTime value) =>
+    '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year.toString().padLeft(4, '0')}';
+
+/// Une ligne de réception : un lot et sa quantité.
 class _ReceiptLine {
   final batch = TextEditingController();
-  final expiry = TextEditingController();
+
+  /// La date de péremption choisie dans le calendrier.
+  DateTime? expiresOn;
   final ordered = TextEditingController(text: '0');
   final received = TextEditingController();
   final accepted = TextEditingController();
   final rejected = TextEditingController(text: '0');
+
+  /// Ce que la quantité acceptée valait quand on l'a recopiée pour la dernière fois.
+  String _copiedAccepted = '';
+
+  /// « Acceptée » suit « Livrée » tant que la personne ne l'a pas changée
+  /// elle-même. Avant, seul le premier chiffre était recopié : 20 livrés
+  /// donnaient « Acceptée : 2 » (vu au téléphone le 22/12/2026).
+  void followReceived(String value) {
+    if (accepted.text.isEmpty || accepted.text == _copiedAccepted) {
+      accepted.text = value;
+      _copiedAccepted = value;
+    }
+  }
+
   final cost = TextEditingController();
   final reason = TextEditingController();
   String? productId;
 
+  /// Prépare la ligne pour le serveur.
   Map<String, dynamic> toJson() => {
     'product_id': productId,
     'batch_number': batch.text.trim(),
-    'expires_on': expiry.text.trim(),
+    'expires_on': expiresOn == null ? null : _isoDate(expiresOn!),
     'quantity_ordered': number(ordered.text),
     'quantity_received': number(received.text),
     'quantity_accepted': number(accepted.text),
@@ -1168,12 +1443,13 @@ class _ReceiptLine {
     if (reason.text.trim().isNotEmpty) 'discrepancy_reason': reason.text.trim(),
   };
 
+  /// Lit un nombre.
   double number(String value) =>
       double.tryParse(value.replaceAll(',', '.')) ?? 0;
 
+  /// Libère les cases quand la ligne disparaît.
   void dispose() {
     batch.dispose();
-    expiry.dispose();
     ordered.dispose();
     received.dispose();
     accepted.dispose();
@@ -1183,6 +1459,7 @@ class _ReceiptLine {
   }
 }
 
+/// Une ligne du résumé.
 class _ReceiptSummaryLine extends StatelessWidget {
   const _ReceiptSummaryLine(this.label, this.value);
   final String label, value;
@@ -1193,7 +1470,7 @@ class _ReceiptSummaryLine extends StatelessWidget {
       children: [
         SizedBox(
           width: 120,
-          child: Text(label, style: const TextStyle(color: AppTheme.muted)),
+          child: Text(label, style: TextStyle(color: AppTheme.muted)),
         ),
         Expanded(
           child: Text(
@@ -1207,6 +1484,7 @@ class _ReceiptSummaryLine extends StatelessWidget {
 }
 
 /* Legacy line card retained temporarily as migration reference.
+/// La carte d'une ligne de réception.
 class _ReceiptLineCard extends StatelessWidget {
   const _ReceiptLineCard({
     super.key,
@@ -1247,7 +1525,7 @@ class _ReceiptLineCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
+            AppSelectField<String>(
               decoration: const InputDecoration(
                 labelText: 'Médicament / produit',
               ),
@@ -1304,10 +1582,7 @@ class _ReceiptLineCard extends StatelessWidget {
                   child: _numberField(
                     line.received,
                     'Reçue',
-                    onChanged: (value) {
-                      if (line.accepted.text.isEmpty)
-                        line.accepted.text = value;
-                    },
+                    onChanged: line.followReceived,
                   ),
                 ),
               ],
@@ -1360,6 +1635,7 @@ class _ReceiptLineCard extends StatelessWidget {
     );
   }
 
+  /// Une case pour un nombre.
   static Widget _numberField(
     TextEditingController controller,
     String label, {

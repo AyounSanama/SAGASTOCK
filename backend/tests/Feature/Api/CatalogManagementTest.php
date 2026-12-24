@@ -71,8 +71,10 @@ class CatalogManagementTest extends TestCase
         $kit = $this->postJson("/api/v1/organizations/{$organization->id}/catalog/kits", [
             'code' => 'KIT_URGENCE', 'name' => 'Kit urgence', 'items' => [['product_id' => $product['id'], 'quantity' => 20]],
         ])->assertCreated()->json('kit');
+        // Une Coordination ne crée une liste standard que pour un de ses projets.
+        $project = \App\Models\Project::create(['organization_id' => $organization->id, 'mission_id' => Mission::where('organization_id', $organization->id)->value('id'), 'code' => 'P-LISTE', 'name' => 'Projet']);
         $list = $this->postJson("/api/v1/organizations/{$organization->id}/catalog/lists", [
-            'code' => 'LISTE_ESS', 'name' => 'Liste essentielle', 'scope_type' => 'organization', 'scope_id' => $organization->id,
+            'code' => 'LISTE_ESS', 'name' => 'Liste essentielle', 'scope_type' => 'project', 'scope_id' => $project->id,
             'allow_outside_list' => false, 'items' => [['product_id' => $product['id'], 'minimum_quantity' => 10, 'maximum_quantity' => 100]],
         ])->assertCreated()->json('list');
         $versionId = $list['versions'][0]['id'];

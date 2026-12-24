@@ -66,7 +66,7 @@ class ProjectMedicalConfigurationTest extends TestCase
         Sanctum::actingAs($this->coordination);
 
         $this->putJson("/api/v1/projects/{$this->project->id}/medical-configuration", [
-            'care_level_ids' => [$this->careLevel('SSP'), $this->careLevel('SSP-PEC-MALNUT')],
+            'care_level_ids' => [$this->careLevel('SSP'), $this->careLevel('PEC-MALNUT')],
             'target_population_ids' => [$adults->id, $children->id],
             'pathologies' => [
                 ['pathology_id' => $malaria->id, 'target_population_ids' => [$adults->id, $children->id]],
@@ -137,5 +137,52 @@ class ProjectMedicalConfigurationTest extends TestCase
 
         $this->getJson('/api/v1/projects/medical-references')
             ->assertOk()->assertJsonFragment(['name' => 'Femmes enceintes'])->assertJsonFragment(['name' => 'Tuberculose']);
+    }
+
+    public function test_each_care_level_keeps_its_own_populations_and_pathologies(): void
+    {
+        $adults = $this->reference('target_population', 'ADULT', 'Adultes');
+        $children = $this->reference('target_population', 'U5', 'Enfants < 5 ans');
+        $malaria = $this->reference('pathology', 'PALU', 'Paludisme');
+        [$primary, $labo] = [$this->careLevel('SSP'), $this->careLevel('PROG-LABO')];
+        $url = route('projects.medical-configuration.update', $this->project);
+
+        // Le formulaire du site : le Laboratoire n'a que les adultes, le Primaire a les deux.
+        $this->actingAs($this->coordination)->put($url, ['levels' => [
+            'none' => ['selected' => ''],
+            $primary => ['selected' => '1', 'target_population_ids' => [$adults->id, $children->id], 'pathologies' => [$malaria->id => [$children->id]]],
+            $labo => ['selected' => '1', 'target_population_ids' => [$adults->id]],
+            // Rempli puis décoché : il ne compte pas.
+            $this->careLevel('SSS') => ['target_population_ids' => [$adults->id]],
+        ]])->assertSessionHasNoErrors();
+
+        Sanctum::actingAs($this->coordination);
+        $api = "/api/v1/projects/{$this->project->id}/medical-configuration";
+        $levels = collect($this->getJson($api)->assertOk()->json('configuration.levels'));
+        $this->assertSame(['Soins de santé primaire', 'Programme Laboratoire'], $levels->pluck('name')->all());
+        $this->assertEqualsCanonicalizing([$adults->id, $children->id], $levels[0]['target_population_ids']);
+        $this->assertSame([['pathology_id' => $malaria->id, 'target_population_ids' => [$children->id]]], $levels[0]['pathologies']);
+        $this->assertSame([$adults->id], $levels[1]['target_population_ids']);
+        $this->assertSame([], $levels[1]['pathologies']);
+
+        // Un ancien téléphone n'écrase pas ce détail.
+        $this->putJson($api, ['care_level_ids' => [$primary], 'target_population_ids' => [$adults->id]])
+            ->assertUnprocessable()->assertJsonValidationErrors('care_level_ids');
+        $this->assertDatabaseCount('project_care_level_populations', 3);
+
+        // Une population cochée ailleurs ne suffit pas.
+        $this->putJson($api, ['levels' => [
+            ['care_level_id' => $primary, 'target_population_ids' => [$children->id]],
+            ['care_level_id' => $labo, 'target_population_ids' => [$adults->id], 'pathologies' => [['pathology_id' => $malaria->id, 'target_population_ids' => [$children->id]]]],
+        ]])->assertUnprocessable()->assertJsonValidationErrors('levels.1.pathologies.0.target_population_ids');
+    }
+
+    public function test_clear_messages_when_nothing_or_no_population_is_ticked(): void
+    {
+        $url = route('projects.medical-configuration.update', $this->project);
+        $this->actingAs($this->coordination)->put($url, ['levels' => ['none' => ['selected' => '']]])
+            ->assertSessionHasErrors(['levels' => 'Cochez au moins un niveau de soins.']);
+        $this->put($url, ['levels' => [$this->careLevel('SSP') => ['selected' => '1']]])
+            ->assertSessionHasErrors(['levels.0.target_population_ids' => 'Cochez au moins une population cible pour chaque niveau de soins choisi.']);
     }
 }

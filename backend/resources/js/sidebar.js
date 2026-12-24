@@ -1,3 +1,4 @@
+/* Ouvre, ferme et réduit le menu. */
 
     document.addEventListener('DOMContentLoaded', () => {
         const body = document.body,

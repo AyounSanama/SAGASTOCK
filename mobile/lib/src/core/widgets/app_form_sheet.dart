@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_tokens.dart';
 
-/// Create/Edit window, centered on desktop, tablet and mobile.
+/// La fenêtre pour créer ou modifier, au centre de l'écran sur tous les appareils.
 Future<T?> showAppFormSheet<T>({
   required BuildContext context,
   required String title,
@@ -9,27 +9,32 @@ Future<T?> showAppFormSheet<T>({
   required WidgetBuilder builder,
   WidgetBuilder? footerBuilder,
   double maxWidth = AppSizes.formSheetMaxWidth,
-}) => Navigator.of(context, rootNavigator: true).push<T>(
+}) => _open(
+  context,
   _FormSheetRoute<T>(
     context: context,
-    builder: (context) => PharmaCareCenteredFormSheet(
-      title: Text(title),
-      description: description,
-      maxWidth: maxWidth,
-      footer: footerBuilder?.call(context),
-      child: builder(context),
+    builder: (context) => _withMessages(
+      (context) => PharmaCareCenteredFormSheet(
+        title: Text(title),
+        description: description,
+        maxWidth: maxWidth,
+        footer: footerBuilder?.call(context),
+        // Retient si quelque chose a été saisi, pour demander avant de fermer.
+        child: AppChangesScope(child: builder(context)),
+      ),
     ),
   ),
 );
 
-/// Preserves legacy builders and their state during progressive migration.
+/// Ouvre un ancien formulaire dans la nouvelle fenêtre, sans perdre sa saisie.
 Future<T?> showAppDialogAsFormSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
-}) => Navigator.of(context, rootNavigator: true).push<T>(
+}) => _open(
+  context,
   _FormSheetRoute<T>(
     context: context,
-    builder: (context) {
+    builder: (context) => _withMessages((context) {
       final dialog = builder(context);
       if (dialog is! AlertDialog) return dialog;
       return PharmaCareCenteredFormSheet(
@@ -47,10 +52,37 @@ Future<T?> showAppDialogAsFormSheet<T>({
           child: dialog.content ?? const SizedBox.shrink(),
         ),
       );
-    },
+    }),
   ),
 );
 
+/// Montre les petits messages DEVANT la fenêtre, juste au-dessus des boutons.
+/// Avant, ils passaient derrière : un refus du serveur restait invisible
+/// (défaut vu au téléphone le 23/12/2026).
+Widget _withMessages(WidgetBuilder builder) => ScaffoldMessenger(
+  child: Stack(
+    children: [
+      Positioned.fill(child: Builder(builder: builder)),
+      // Cette couche ne sert qu'à montrer : les touches la traversent.
+      const Positioned.fill(
+        bottom: 150,
+        child: IgnorePointer(
+          child: Scaffold(backgroundColor: Colors.transparent),
+        ),
+      ),
+    ],
+  ),
+);
+
+/// Ouvre la fenêtre, et ne rend la main qu'une fois qu'elle a disparu.
+/// Sinon ses cases seraient jetées pendant qu'elle se ferme, et l'écran planterait.
+Future<T?> _open<T>(BuildContext context, _FormSheetRoute<T> route) async {
+  final result = await Navigator.of(context, rootNavigator: true).push(route);
+  await route.completed;
+  return result;
+}
+
+/// La fenêtre où l'on remplit un formulaire.
 class PharmaCareCenteredFormSheet extends StatelessWidget {
   const PharmaCareCenteredFormSheet({
     required this.title,
@@ -128,7 +160,39 @@ class PharmaCareCenteredFormSheet extends StatelessWidget {
   );
 }
 
-/// Live draft/busy checks shared by X, Escape, back, backdrop and cancel.
+/// Retient si la personne a saisi quelque chose dans la fenêtre.
+///
+/// Chaque formulaire le signale (`Form(onChanged: AppChangesScope.onChanged(context))`).
+/// Ensuite, fermer par la croix, Annuler, retour ou clic à côté demande
+/// « Abandonner les modifications ? » au lieu de tout perdre sans prévenir
+/// (défaut vu sur le téléphone le 22/12/2026 : réception, patient, ordonnance…).
+class AppChangesScope extends StatefulWidget {
+  const AppChangesScope({required this.child, super.key});
+  final Widget child;
+
+  /// Note qu'une saisie a eu lieu dans la fenêtre qui contient « context ».
+  static void markChanged(BuildContext context) =>
+      context.findAncestorStateOfType<_AppChangesScopeState>()?._changed = true;
+
+  /// La même chose, prête à donner à `Form(onChanged: …)`.
+  static VoidCallback onChanged(BuildContext context) =>
+      () => markChanged(context);
+
+  @override
+  State<AppChangesScope> createState() => _AppChangesScopeState();
+}
+
+/// Ce que « AppChangesScope » retient pendant qu'on s'en sert.
+class _AppChangesScopeState extends State<AppChangesScope> {
+  bool _changed = false;
+
+  @override
+  Widget build(BuildContext context) =>
+      AppFormSheetGuard(isDirty: () => _changed, child: widget.child);
+}
+
+/// Vérifie s'il y a une saisie ou un envoi en cours, quelle que soit la façon de fermer :
+/// croix, Échap, retour, clic à côté ou Annuler.
 class AppFormSheetGuard extends StatefulWidget {
   const AppFormSheetGuard({
     required this.isDirty,
@@ -143,6 +207,7 @@ class AppFormSheetGuard extends StatefulWidget {
   State<AppFormSheetGuard> createState() => _AppFormSheetGuardState();
 }
 
+/// Ce que « AppFormSheetGuard » retient pendant qu'on s'en sert.
 class _AppFormSheetGuardState extends State<AppFormSheetGuard> {
   _FormSheetRoute<dynamic>? _route;
   @override
@@ -165,12 +230,15 @@ class _AppFormSheetGuardState extends State<AppFormSheetGuard> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// La façon dont la fenêtre s'ouvre et se ferme.
 class _FormSheetRoute<T> extends DialogRoute<T> {
   _FormSheetRoute({required super.context, required super.builder})
     : super(barrierColor: AppColors.backdrop, barrierDismissible: true);
   final guards = <_AppFormSheetGuardState>{};
   bool _confirming = false;
   bool _discard = false;
+
+  /// La fenêtre se ferme.
   @override
   bool didPop(T? result) {
     if (result == null && !_discard) {
@@ -183,6 +251,7 @@ class _FormSheetRoute<T> extends DialogRoute<T> {
     return super.didPop(result);
   }
 
+  /// Demande avant de perdre ce qui est écrit.
   Future<void> _confirmDiscard() async {
     _confirming = true;
     await Future<void>.delayed(Duration.zero);

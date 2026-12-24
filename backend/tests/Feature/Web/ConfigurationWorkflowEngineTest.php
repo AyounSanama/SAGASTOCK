@@ -15,6 +15,7 @@ use App\Services\ConfigurationWorkflowService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+/** Vérifie les étapes de l'assistant. */
 class ConfigurationWorkflowEngineTest extends TestCase
 {
     use RefreshDatabase;
@@ -68,7 +69,7 @@ class ConfigurationWorkflowEngineTest extends TestCase
         $actor->roles()->attach(Role::where('code', 'coordination_admin')->firstOrFail(), ['scope_type' => 'mission', 'scope_id' => $mission->id]);
         $this->actingAs($actor)->post(route('organizations.projects.store', $organization), ['order_period_months' => 1, 'delivery_lead_time_months' => 1, 'safety_stock_months' => 1, 
             'mission_id' => $mission->id, 'code' => 'NEW', 'name' => 'Nouveau projet',
-            'admin' => ['first_name' => 'Admin', 'last_name' => 'Projet', 'email' => 'new-project@example.test', 'password' => 'PharmaCare!2026', 'password_confirmation' => 'PharmaCare!2026'],
+            'admin' => ['first_name' => 'Admin', 'last_name' => 'Projet', 'email' => 'new-project@example.test', 'password' => 'Tabouret!2026', 'password_confirmation' => 'Tabouret!2026'],
         ])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseCount('projects', 2);
         $this->assertSame('Projet existant', $existing->fresh()->name);

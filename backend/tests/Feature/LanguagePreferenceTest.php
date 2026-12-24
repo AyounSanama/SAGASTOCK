@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie le choix de la langue. */
 class LanguagePreferenceTest extends TestCase
 {
     use RefreshDatabase;

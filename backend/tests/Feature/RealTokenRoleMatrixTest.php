@@ -103,7 +103,7 @@ class RealTokenRoleMatrixTest extends TestCase
         $headers = $this->bearer('project_admin', 'project', $this->project->id);
 
         $this->getJson("/api/v1/projects/{$this->project->id}", $headers)->assertOk();
-        $this->getJson('/api/v1/missions', $headers)->assertForbidden()->assertJsonPath('code', 'module_not_available_v1');
+        $this->getJson("/api/v1/organizations/{$this->organization->id}/missions", $headers)->assertForbidden()->assertJsonPath('code', 'module_not_available_v1');
         $this->postJson("/api/v1/organizations/{$this->organization->id}/catalog/products", ['code' => 'X', 'name' => 'X'], $headers)
             ->assertForbidden()->assertJsonPath('code', 'module_not_available_v1');
     }

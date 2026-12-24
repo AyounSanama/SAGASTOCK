@@ -13,10 +13,12 @@ use App\Services\GovernanceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+/** Le tableau de bord de la personne connectée. */
 class DashboardController extends Controller
 {
     public function __construct(private readonly DashboardService $dashboard) {}
 
+    /** Montre le tableau de bord. */
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();

@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
+/** Remplit une base neuve : rôles, droits et premières références. */
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
@@ -207,8 +208,8 @@ class DatabaseSeeder extends Seeder
 
         $strictMatrix = [
             'sago_admin' => ['dashboard.view', 'configuration.view', 'configuration.platform.manage', 'organizations.view', 'organizations.manage', 'platform_standards.view', 'platform_standards.manage', 'standards.assign', 'audit.view', 'activity_logs.view'],
-            'coordination_admin' => ['dashboard.view', 'missions.view', 'missions.manage', 'standard_lists.view', 'catalog.view', 'products.view', 'stocks.view', 'receipts.view', 'receipts.manage', 'dispensing.view', 'dispensing.manage', 'patients.view', 'patients.manage', 'prescriptions.view', 'prescriptions.manage', 'prescriptions.validate', 'dispensations.view', 'dispensations.manage', 'inventories.view', 'inventories.manage', 'inventories.validate', 'orders.view', 'orders.manage', 'orders.approve', 'reports.view', 'reports.export', 'synchronization.view', 'users.view', 'users.manage', 'activity_logs.view'],
-            'project_admin' => ['dashboard.view', 'project.view', 'standard_lists.view', 'catalog.view', 'products.view', 'products.manage', 'stocks.view', 'receipts.view', 'receipts.manage', 'dispensing.view', 'dispensing.manage', 'patients.view', 'patients.manage', 'prescriptions.view', 'prescriptions.manage', 'prescriptions.validate', 'dispensations.view', 'dispensations.manage', 'inventories.view', 'inventories.manage', 'orders.view', 'orders.manage', 'reports.view', 'reports.export', 'synchronization.view', 'health_facilities.view', 'health_facilities.manage', 'dispensing_sites.view', 'dispensing_sites.manage', 'users.view', 'users.create_site_admin', 'users.update_site_admin', 'users.suspend_site_admin', 'project_settings.view', 'activity_logs.view'],
+            'coordination_admin' => ['dashboard.view', 'missions.view', 'missions.manage', 'standard_lists.view', 'catalog.view', 'products.view', 'products.manage', 'stocks.view', 'receipts.view', 'receipts.manage', 'dispensing.view', 'dispensing.manage', 'patients.view', 'patients.manage', 'prescriptions.view', 'prescriptions.manage', 'prescriptions.validate', 'dispensations.view', 'dispensations.manage', 'inventories.view', 'inventories.manage', 'inventories.validate', 'orders.view', 'orders.manage', 'orders.approve', 'reports.view', 'reports.export', 'synchronization.view', 'users.view', 'users.manage', 'activity_logs.view'],
+            'project_admin' => ['dashboard.view', 'project.view', 'standard_lists.view', 'catalog.view', 'products.view', 'stocks.view', 'receipts.view', 'receipts.manage', 'dispensing.view', 'dispensing.manage', 'patients.view', 'patients.manage', 'prescriptions.view', 'prescriptions.manage', 'prescriptions.validate', 'dispensations.view', 'dispensations.manage', 'inventories.view', 'inventories.manage', 'orders.view', 'orders.manage', 'reports.view', 'reports.export', 'synchronization.view', 'health_facilities.view', 'health_facilities.manage', 'dispensing_sites.view', 'dispensing_sites.manage', 'users.view', 'users.create_site_admin', 'users.update_site_admin', 'users.suspend_site_admin', 'project_settings.view', 'activity_logs.view'],
             'site_admin' => ['dashboard.view', 'standard_lists.view', 'catalog.view', 'products.view', 'stocks.view', 'stocks.manage', 'receipts.view', 'receipts.manage', 'dispensing.view', 'dispensing.manage', 'patients.view', 'patients.manage', 'prescriptions.view', 'prescriptions.manage', 'dispensations.view', 'dispensations.manage', 'inventories.view', 'inventories.manage', 'orders.view', 'orders.manage', 'orders.prepare', 'reports.view', 'reports.export_local', 'synchronization.view', 'synchronization.manage', 'site_settings.view', 'activity_logs.view_local'],
             'site_user' => ['dashboard.view', 'standard_lists.view', 'catalog.view', 'products.view', 'stocks.view', 'receipts.view', 'dispensing.view', 'patients.view', 'prescriptions.view', 'prescriptions.manage', 'dispensations.view', 'dispensations.manage', 'inventories.view', 'orders.view', 'reports.view', 'synchronization.view', 'activity_logs.view_local'],
         ];
@@ -227,11 +228,15 @@ class DatabaseSeeder extends Seeder
         $strictMatrix['project_admin'] = array_values(array_unique([
             ...array_diff($strictMatrix['project_admin'], ['project.view']),
             'projects.view',
+            // L'Admin Projet valide les inventaires de ses FOSA (porteur, 22/12/2026).
+            'inventories.validate',
         ]));
         $strictMatrix['project_admin'] = array_values(array_diff(
             $strictMatrix['project_admin'],
             ['projects.manage', 'funding.manage', 'standard_lists.manage', 'project_settings.manage'],
         ));
+        // L'Admin FOSA gère les lots et corrige son stock (porteur, 24/12/2026).
+        array_push($strictMatrix['site_admin'], 'batches.manage', 'stocks.adjust');
         foreach ($strictMatrix as $roleCode => $codes) {
             Role::where('code', $roleCode)->first()?->permissions()
                 ->sync(

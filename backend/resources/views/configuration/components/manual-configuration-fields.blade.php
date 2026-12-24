@@ -1,3 +1,4 @@
+{{-- Les cases de réglages, selon leur famille. --}}
 @php($values = (array) ($category['current']?->configuration['definition'] ?? []))
 @if($key === 'general')
     <label class="oa-field"><span>Langue principale *</span><select name="settings[default_language]" required>@foreach($languages as $code=>$label)<option value="{{ $code }}" @selected(($values['default_language'] ?? $organization->default_language ?? 'fr') === $code)>{{ $label }}</option>@endforeach</select></label>

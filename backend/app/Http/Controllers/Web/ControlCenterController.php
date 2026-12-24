@@ -10,12 +10,14 @@ use App\Services\UserScopeService;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
+/** La page « centre de contrôle ». */
 class ControlCenterController extends Controller
 {
     public function __construct(
         private readonly UserScopeService $scopes,
     ) {}
 
+    /** Montre le centre de contrôle. */
     public function show(Request $request): View
     {
         $progress = $request->filled(ConfigurationWorkflowService::REQUEST_KEY)

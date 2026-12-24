@@ -7,8 +7,10 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/** Évite les doublons : la même demande envoyée deux fois ne compte qu'une fois. */
 class EnsureIdempotentApiRequest
 {
+    /** Si la demande a déjà été faite, rend la même réponse sans recommencer. */
     public function handle(Request $request, Closure $next): Response
     {
         if (! in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
@@ -35,6 +37,12 @@ class EnsureIdempotentApiRequest
             ->where('key', $key)
             ->first();
 
+        // Un refus n'a rien enregistré : on l'oublie, la personne peut corriger et renvoyer (vu le 23/12/2026).
+        if ($stored && $stored->response_status >= 400) {
+            $stored->delete();
+            $stored = null;
+        }
+
         if ($stored) {
             abort_unless(
                 $stored->method === $request->method() &&
@@ -53,10 +61,15 @@ class EnsureIdempotentApiRequest
         }
 
         $response = $next($request);
-        if ($response->getStatusCode() < 500) {
-            ApiIdempotencyKey::query()->create([
+        // On ne garde que les réussites : ce sont elles qui ne doivent pas être faites deux fois.
+        if ($response->getStatusCode() < 400) {
+            // On jette les copies périmées (plus de 30 jours) : on ne garde rien pour rien.
+            ApiIdempotencyKey::query()->where('expires_at', '<', now())->delete();
+            // Deux envois au même instant : le second ne casse rien, la première réponse reste.
+            ApiIdempotencyKey::query()->createOrFirst([
                 'user_id' => $user->id,
                 'key' => $key,
+            ], [
                 'method' => $request->method(),
                 'path' => '/'.$request->path(),
                 'request_hash' => $requestHash,
@@ -71,6 +84,7 @@ class EnsureIdempotentApiRequest
         return $response;
     }
 
+    /** Une empreinte des droits : s’ils changent, l’ancienne réponse ne sert plus. */
     private function authorizationHash($user): string
     {
         $roles = $user->roles()->with('permissions:id,code')->get()->map(fn ($role) => [

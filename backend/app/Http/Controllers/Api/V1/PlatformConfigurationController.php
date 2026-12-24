@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\ValidatesPlatformSettings;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\OrganizationEffectiveConfiguration;
@@ -12,8 +13,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+/** L'aide de l'Admin Sago aux organisations, pour le téléphone. */
 class PlatformConfigurationController extends Controller
 {
+    use ValidatesPlatformSettings;
     private const CATEGORIES = [
         'general' => 'Général',
         'access' => 'Accès & rôles',
@@ -27,6 +30,7 @@ class PlatformConfigurationController extends Controller
         private readonly AuditService $audit,
     ) {}
 
+    /** Rend les chiffres de la page d’accueil. */
     public function home(): JsonResponse
     {
         $total = OrganizationEffectiveConfiguration::where('status', 'active')->count();
@@ -45,6 +49,7 @@ class PlatformConfigurationController extends Controller
         ]);
     }
 
+    /** Montre les organisations à aider. */
     public function organizations(Request $request): JsonResponse
     {
         $query = Organization::with([
@@ -54,7 +59,7 @@ class PlatformConfigurationController extends Controller
         ]);
         if ($request->filled('search')) {
             $term = trim((string) $request->input('search'));
-            $query->where(fn ($q) => $q->where('name', 'like', "%{$term}%")->orWhere('code', 'like', "%{$term}%"));
+            $query->whereContains(['name', 'code'], $term);
         }
         if (in_array($request->input('access_type'), ['single_country', 'multi_country'], true)) {
             $query->where('geographic_access_type', $request->input('access_type'));
@@ -63,7 +68,7 @@ class PlatformConfigurationController extends Controller
             $query->where('is_active', $request->input('status') === 'active');
         }
 
-        return response()->json(['data' => $query->orderBy('name')->paginate(20)->through(fn ($org) => [
+        return response()->json(['data' => $query->orderBy('name')->orderBy('id')->paginate(20)->through(fn ($org) => [
             'id' => $org->id,
             'name' => $org->name,
             'code' => $org->code,
@@ -75,6 +80,7 @@ class PlatformConfigurationController extends Controller
         ])]);
     }
 
+    /** Montre une organisation et ses réglages. */
     public function organization(Organization $organization): JsonResponse
     {
         $organization->load([
@@ -101,6 +107,7 @@ class PlatformConfigurationController extends Controller
         ]);
     }
 
+    /** Montre les changements déjà faits. */
     public function history(Request $request): JsonResponse
     {
         $query = $this->historyQuery();
@@ -111,6 +118,7 @@ class PlatformConfigurationController extends Controller
         return response()->json(['data' => $query->paginate(20)->through(fn ($item) => $this->historyResource($item))]);
     }
 
+    /** Montre ce qui va changer, sans rien enregistrer. */
     public function preview(Request $request, Organization $organization): JsonResponse
     {
         $data = $request->validate(['category' => ['required', Rule::in(PlatformStandardAssignmentService::MANUAL_CATEGORIES)]]);
@@ -120,6 +128,7 @@ class PlatformConfigurationController extends Controller
         return response()->json(['preview' => $this->assignments->previewManual($organization, $data['category'], $settings)]);
     }
 
+    /** Applique les réglages à l’organisation. */
     public function apply(Request $request, Organization $organization): JsonResponse
     {
         $data = $request->validate(['category' => ['required', Rule::in(PlatformStandardAssignmentService::MANUAL_CATEGORIES)]]);
@@ -139,52 +148,13 @@ class PlatformConfigurationController extends Controller
         return response()->json(['message' => 'Configuration appliquée et mise en attente de synchronisation.', 'configuration' => $effective->fresh()], 201);
     }
 
-    private function validatedSettings(Request $request, string $category): array
-    {
-        $rules = match ($category) {
-            'general' => [
-                'settings.default_language' => ['required', 'string', 'max:10'],
-                'settings.additional_languages' => ['nullable', 'array'],
-                'settings.additional_languages.*' => ['string', 'max:10'],
-                'settings.timezone' => ['required', 'timezone:all'],
-                'settings.locale' => ['required', Rule::in(['fr_FR', 'en_US', 'es_ES', 'pt_PT'])],
-                'settings.date_format' => ['required', Rule::in(['d/m/Y', 'Y-m-d', 'm/d/Y'])],
-                'settings.time_format' => ['required', Rule::in(['H:i', 'h:i A'])],
-            ],
-            'access' => [
-                'settings.allowed_profiles' => ['required', 'array', 'min:1'],
-                'settings.allowed_profiles.*' => [Rule::in(['ADMIN_COORDINATION', 'ADMIN_PROJECT', 'ADMIN_SITE'])],
-            ],
-            'security' => [
-                'settings.session_duration_minutes' => ['required', 'integer', 'min:5', 'max:1440'],
-                'settings.logout_after_inactivity' => ['required', 'boolean'],
-                'settings.maximum_login_attempts' => ['required', 'integer', 'min:1', 'max:20'],
-                'settings.temporary_lock_minutes' => ['required', 'integer', 'min:1', 'max:1440'],
-                'settings.authentication_policy' => ['required', Rule::in(['standard', 'strict'])],
-            ],
-            'synchronization' => [
-                'settings.automatic_sync' => ['required', 'boolean'],
-                'settings.sync_on_reconnect' => ['required', 'boolean'],
-                'settings.offline_enabled' => ['required', 'boolean'],
-                'settings.configuration_download' => ['required', Rule::in(['automatic', 'manual'])],
-                'settings.sync_interval_minutes' => ['required', 'integer', 'min:5', 'max:1440'],
-            ],
-            'platform' => [
-                'settings.notifications_enabled' => ['required', 'boolean'],
-                'settings.maintenance_messages' => ['required', 'boolean'],
-                'settings.default_page_size' => ['required', 'integer', Rule::in([10, 25, 50])],
-                'settings.support_contact_visible' => ['required', 'boolean'],
-            ],
-        };
-
-        return (array) $request->validate($rules)['settings'];
-    }
-
+    /** La liste des changements, avec les noms utiles. */
     private function historyQuery(): Builder
     {
-        return OrganizationEffectiveConfiguration::with(['organization:id,name,geographic_access_type', 'appliedBy:id,name'])->latest('effective_at');
+        return OrganizationEffectiveConfiguration::with(['organization:id,name,geographic_access_type', 'appliedBy:id,name'])->latest('effective_at')->orderBy('id');
     }
 
+    /** Prépare une ligne de l’historique pour le téléphone. */
     private function historyResource($item): array
     {
         return [

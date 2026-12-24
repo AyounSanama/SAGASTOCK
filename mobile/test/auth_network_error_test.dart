@@ -1,3 +1,4 @@
+// Vérifie les messages quand le serveur ne répond pas.
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -20,7 +21,9 @@ void main() {
 
     expect(exception.host, '192.168.137.234:8000');
     expect(message, contains('Connexion au serveur impossible'));
-    expect(message, contains('port 8000'));
+    // Message pour un utilisateur, sans détail technique (22/12/2026).
+    expect(message, contains('connexion Internet'));
+    expect(message, isNot(contains('8000')));
   });
 
   test('le login affiche le motif fonctionnel retourné par Laravel', () {

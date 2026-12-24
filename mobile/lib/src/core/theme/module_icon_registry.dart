@@ -30,6 +30,7 @@ abstract final class ModuleIconRegistry {
     'profile': Icons.person_outline,
   };
 
+  /// Donne l'image du module.
   static IconData resolve(String? key) =>
       _icons[key] ?? Icons.extension_outlined;
 }

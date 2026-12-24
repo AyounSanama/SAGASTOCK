@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+/** Les parcours possibles de l'assistant de configuration. */
 enum ConfigurationFlowType: string
 {
     case InitialConfiguration = 'initial-configuration';
@@ -11,6 +12,7 @@ enum ConfigurationFlowType: string
     case NewSite = 'new-site';
     case NewUser = 'new-user';
 
+    /** La première étape de ce parcours. */
     public function startStep(): int
     {
         return match ($this) {
@@ -23,6 +25,7 @@ enum ConfigurationFlowType: string
         };
     }
 
+    /** Les étapes déjà faites quand le parcours commence. */
     public function initiallyCompletedSteps(): array
     {
         return $this->startStep() === 1
@@ -30,6 +33,7 @@ enum ConfigurationFlowType: string
             : range(1, $this->startStep() - 1);
     }
 
+    /** Le nom affiché à l’écran. */
     public function label(): string
     {
         return match ($this) {

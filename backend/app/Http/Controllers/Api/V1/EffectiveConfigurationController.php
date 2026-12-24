@@ -12,10 +12,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
+/** Les réglages qui s'appliquent vraiment à une organisation. */
 class EffectiveConfigurationController extends Controller
 {
     public function __construct(private readonly UserScopeService $scopes) {}
 
+    /** Montre les réglages en service. */
     public function index(Request $request): JsonResponse
     {
         if (app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::SAGO_ADMIN) abort(403);
@@ -37,6 +39,7 @@ class EffectiveConfigurationController extends Controller
         ]);
     }
 
+    /** Note que l’appareil a bien reçu les réglages. */
     public function acknowledge(Request $request): JsonResponse
     {
         if (app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::SAGO_ADMIN) abort(403);

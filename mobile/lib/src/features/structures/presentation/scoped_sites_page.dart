@@ -1,19 +1,25 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/security/form_fields.dart';
+import '../../../core/security/account_fields.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/structure_service.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_search_field.dart';
 
+/// Les sites que la personne peut voir.
 class ScopedSitesPage extends StatefulWidget {
   const ScopedSitesPage({super.key});
   @override
   State<ScopedSitesPage> createState() => _ScopedSitesPageState();
 }
 
+/// Ce que « ScopedSitesPage » retient pendant qu'on s'en sert.
 class _ScopedSitesPageState extends State<ScopedSitesPage> {
   final _service = StructureService();
   final _search = TextEditingController();
@@ -43,6 +49,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
     super.dispose();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -92,6 +99,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
     }
   }
 
+  /// Les sites qui correspondent à la recherche.
   List<Map<String, dynamic>> get _visibleSites {
     final query = _search.text.trim().toLowerCase();
     return (_archived ? _archivedSites : _sites)
@@ -109,6 +117,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
         .toList(growable: false);
   }
 
+  /// La FOSA du site.
   Map<String, dynamic>? _facility(String id) {
     for (final facility in _facilities) {
       if ('${facility['id']}' == id) return facility;
@@ -116,6 +125,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
     return null;
   }
 
+  /// Ouvre le formulaire.
   Future<void> _openForm([Map<String, dynamic>? site]) async {
     if (_facilities.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -134,6 +144,19 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
     String? pharmacyId = site?['pharmacy_id']?.toString();
     String siteType = '${site?['site_type'] ?? 'dispensing'}';
     bool active = site?['is_active'] != false, saving = false;
+    // Ce qui est écrit, pour savoir si quelque chose a changé.
+    String draft() => [
+      code.text,
+      name.text,
+      location.text,
+      facilityId,
+      departmentId,
+      pharmacyId,
+      siteType,
+      active,
+    ].join('|');
+    // Retenu au premier affichage, après le tri des listes.
+    String? initialDraft;
     final result = await showAppFormSheet<String>(
       context: context,
       title: editing ? 'Modifier le site' : 'Nouveau site de dispensation',
@@ -156,200 +179,220 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
           if (!pharmacies.any((item) => '${item['id']}' == pharmacyId)) {
             pharmacyId = null;
           }
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Form(
-              key: key,
-              child: Column(
-                children: [
-                  DropdownButtonFormField<String>(
-                    initialValue: facilityId,
-                    decoration: const InputDecoration(
-                      labelText: 'Formation sanitaire *',
-                      prefixIcon: Icon(Icons.local_hospital_outlined),
-                    ),
-                    items: _facilities
-                        .map(
-                          (item) => DropdownMenuItem(
-                            value: '${item['id']}',
-                            child: Text('${item['name']}'),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: editing
-                        ? null
-                        : (value) => setSheetState(() {
-                            facilityId = value ?? facilityId;
-                            departmentId = null;
-                            pharmacyId = null;
-                          }),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: code,
-                          decoration: const InputDecoration(
-                            labelText: 'Code *',
-                          ),
-                          validator: _required,
-                        ),
+          initialDraft ??= draft();
+          // La garde demande avant de perdre la saisie.
+          return AppFormSheetGuard(
+            isDirty: () => draft() != initialDraft,
+            isBusy: saving,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Form(
+                key: key,
+                child: Column(
+                  children: [
+                    AppSelectField<String>(
+                      initialValue: facilityId,
+                      decoration: const InputDecoration(
+                        labelText: 'Formation sanitaire *',
+                        prefixIcon: Icon(Icons.local_hospital_outlined),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: siteType,
-                          decoration: const InputDecoration(
-                            labelText: 'Type *',
+                      items: _facilities
+                          .map(
+                            (item) => DropdownMenuItem(
+                              value: '${item['id']}',
+                              child: Text('${item['name']}'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: editing
+                          ? null
+                          : (value) => setSheetState(() {
+                              facilityId = value ?? facilityId;
+                              departmentId = null;
+                              pharmacyId = null;
+                            }),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: code,
+                            decoration: const InputDecoration(
+                              labelText: 'Code *',
+                            ),
+                            validator: FormFields.code,
                           ),
-                          items: _types.entries
-                              .map(
-                                (entry) => DropdownMenuItem(
-                                  value: entry.key,
-                                  child: Text(entry.value),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: AppSelectField<String>(
+                            initialValue: siteType,
+                            decoration: const InputDecoration(
+                              labelText: 'Type *',
+                            ),
+                            items: _types.entries
+                                .map(
+                                  (entry) => DropdownMenuItem(
+                                    value: entry.key,
+                                    child: Text(entry.value),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (value) => siteType = value ?? siteType,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: name,
+                      decoration: const InputDecoration(labelText: 'Nom *'),
+                      validator: (value) => AccountFields.name(value, max: 160),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppSelectField<String?>(
+                            initialValue: departmentId,
+                            decoration: const InputDecoration(
+                              labelText: 'Département',
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('Aucun'),
+                              ),
+                              for (final item in departments)
+                                DropdownMenuItem<String?>(
+                                  value: '${item['id']}',
+                                  child: Text('${item['name']}'),
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (value) => siteType = value ?? siteType,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Nom *'),
-                    validator: _required,
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String?>(
-                          initialValue: departmentId,
-                          decoration: const InputDecoration(
-                            labelText: 'Département',
+                            ],
+                            onChanged: (value) => departmentId = value,
                           ),
-                          items: [
-                            const DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text('Aucun'),
-                            ),
-                            for (final item in departments)
-                              DropdownMenuItem<String?>(
-                                value: '${item['id']}',
-                                child: Text('${item['name']}'),
-                              ),
-                          ],
-                          onChanged: (value) => departmentId = value,
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String?>(
-                          initialValue: pharmacyId,
-                          decoration: const InputDecoration(
-                            labelText: 'Pharmacie',
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: AppSelectField<String?>(
+                            initialValue: pharmacyId,
+                            decoration: const InputDecoration(
+                              labelText: 'Pharmacie',
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('Aucune'),
+                              ),
+                              for (final item in pharmacies)
+                                DropdownMenuItem<String?>(
+                                  value: '${item['id']}',
+                                  child: Text('${item['name']}'),
+                                ),
+                            ],
+                            onChanged: (value) => pharmacyId = value,
                           ),
-                          items: [
-                            const DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text('Aucune'),
-                            ),
-                            for (final item in pharmacies)
-                              DropdownMenuItem<String?>(
-                                value: '${item['id']}',
-                                child: Text('${item['name']}'),
-                              ),
-                          ],
-                          onChanged: (value) => pharmacyId = value,
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: location,
-                    decoration: const InputDecoration(
-                      labelText: 'Localisation',
-                      prefixIcon: Icon(Icons.location_on_outlined),
+                      ],
                     ),
-                  ),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Site actif'),
-                    value: active,
-                    onChanged: saving
-                        ? null
-                        : (value) => setSheetState(() => active = value),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: AppButton.cancel(
-                          onPressed: saving
-                              ? null
-                              : () => Navigator.pop(sheetContext),
-                        ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: location,
+                      decoration: const InputDecoration(
+                        labelText: 'Localisation',
+                        prefixIcon: Icon(Icons.location_on_outlined),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: AppButton.save(
-                          label: editing ? 'Enregistrer' : 'Créer le site',
-                          loading: saving,
-                          onPressed: saving
-                              ? null
-                              : () async {
-                                  if (!(key.currentState?.validate() ??
-                                      false)) {
-                                    return;
-                                  }
-                                  setSheetState(() => saving = true);
-                                  try {
-                                    final synced = await _service.saveChild(
-                                      organizationId: _organizationId!,
-                                      facilityId: facilityId,
-                                      kind: 'site',
-                                      childId: site?['id']?.toString(),
-                                      data: {
-                                        'code': code.text.trim(),
-                                        'name': name.text.trim(),
-                                        'site_type': siteType,
-                                        'department_id': departmentId,
-                                        'pharmacy_id': pharmacyId,
-                                        'location': location.text.trim(),
-                                        'is_active': active,
-                                      },
-                                    );
-                                    if (sheetContext.mounted) {
-                                      Navigator.pop(
+                    ),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Site actif'),
+                      value: active,
+                      onChanged: saving
+                          ? null
+                          : (value) => setSheetState(() => active = value),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppButton.cancel(
+                            onPressed: saving
+                                ? null
+                                : () => Navigator.pop(sheetContext),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: AppButton.save(
+                            label: editing ? 'Enregistrer' : 'Créer le site',
+                            loading: saving,
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    if (!(key.currentState?.validate() ??
+                                        false)) {
+                                      return;
+                                    }
+                                    setSheetState(() => saving = true);
+                                    try {
+                                      final synced = await _service.saveChild(
+                                        organizationId: _organizationId!,
+                                        facilityId: facilityId,
+                                        kind: 'site',
+                                        childId: site?['id']?.toString(),
+                                        current: site,
+                                        data: {
+                                          'code': code.text.trim(),
+                                          'name': name.text.trim(),
+                                          'site_type': siteType,
+                                          'department_id': departmentId,
+                                          'pharmacy_id': pharmacyId,
+                                          'location': location.text.trim(),
+                                          'is_active': active,
+                                        },
+                                      );
+                                      if (sheetContext.mounted) {
+                                        Navigator.pop(
+                                          sheetContext,
+                                          synced ? 'saved' : 'pending',
+                                        );
+                                      }
+                                    } on DioException catch (error) {
+                                      if (!sheetContext.mounted) return;
+                                      setSheetState(() => saving = false);
+                                      ScaffoldMessenger.of(
                                         sheetContext,
-                                        synced ? 'saved' : 'pending',
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            error.response?.statusCode == 422
+                                                ? 'Vérifiez les relations et l’unicité du code.'
+                                                : 'Enregistrement impossible.',
+                                          ),
+                                        ),
+                                      );
+                                    } catch (_) {
+                                      // Toute autre panne : le bouton revient.
+                                      if (!sheetContext.mounted) return;
+                                      setSheetState(() => saving = false);
+                                      ScaffoldMessenger.of(
+                                        sheetContext,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Enregistrement impossible. Réessayez.',
+                                          ),
+                                        ),
                                       );
                                     }
-                                  } on DioException catch (error) {
-                                    if (!sheetContext.mounted) return;
-                                    setSheetState(() => saving = false);
-                                    ScaffoldMessenger.of(
-                                      sheetContext,
-                                    ).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          error.response?.statusCode == 422
-                                              ? 'Vérifiez les relations et l’unicité du code.'
-                                              : 'Enregistrement impossible.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
+                                  },
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -375,9 +418,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
     );
   }
 
-  String? _required(String? value) =>
-      value?.trim().isEmpty == true ? 'Champ obligatoire' : null;
-
+  /// Archive ou ressort, après confirmation.
   Future<void> _archiveOrRestore(Map<String, dynamic> site) async {
     final restoring = _archived;
     final facilityId = '${site['health_facility_id']}';
@@ -406,19 +447,36 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
       ),
     );
     if (confirmed != true) return;
-    final synced = restoring
-        ? await _service.restoreChild(
-            organizationId: _organizationId!,
-            facilityId: facilityId,
-            kind: 'site',
-            childId: '${site['id']}',
-          )
-        : await _service.archiveChild(
-            organizationId: _organizationId!,
-            facilityId: facilityId,
-            kind: 'site',
-            childId: '${site['id']}',
-          );
+    final bool synced;
+    try {
+      synced = restoring
+          ? await _service.restoreChild(
+              organizationId: _organizationId!,
+              facilityId: facilityId,
+              kind: 'site',
+              childId: '${site['id']}',
+            )
+          : await _service.archiveChild(
+              organizationId: _organizationId!,
+              facilityId: facilityId,
+              kind: 'site',
+              childId: '${site['id']}',
+            );
+    } catch (_) {
+      // Échec : on le dit au lieu de ne rien montrer.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              restoring
+                  ? 'Le site n’a pas pu être restauré. Réessayez.'
+                  : 'Le site n’a pas pu être archivé. Réessayez.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
     if (synced) {
       await _load();
     } else if (mounted) {
@@ -467,7 +525,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
                 context,
               ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
             ),
-            const Text(
+            Text(
               'Gérez les sites de stockage et de dispensation de votre organisation.',
               style: TextStyle(color: AppTheme.muted),
             ),
@@ -476,19 +534,20 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
                 margin: const EdgeInsets.only(top: 12),
                 padding: const EdgeInsets.all(10),
                 color: AppTheme.blue.withValues(alpha: .08),
-                child: const Text(
+                child: Text(
                   'Mode hors connexion — les modifications seront synchronisées automatiquement.',
                   style: TextStyle(color: AppTheme.blue),
                 ),
               ),
             const SizedBox(height: 16),
-            TextField(
+            AppSearchField(
               controller: _search,
+              hint: 'Rechercher un site…',
+              options: () => [
+                ..._sites,
+                ..._archivedSites,
+              ].map((item) => '${item['name']}'),
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'Rechercher un site…',
-                prefixIcon: Icon(Icons.search_rounded),
-              ),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -588,7 +647,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
                             '${(site['health_facility'] as Map?)?['name'] ?? _facility('${site['health_facility_id']}')?['name'] ?? 'Formation sanitaire'}',
                           ),
                           if (site['_sync_status'] == 'pending')
-                            const Text(
+                            Text(
                               'En attente de synchronisation',
                               style: TextStyle(
                                 color: AppTheme.orange,

@@ -1,6 +1,7 @@
+/// Les réglages de départ : l'adresse du serveur et les temps d'attente.
 abstract final class AppConfig {
-  /// Environments are selected at build time. API_BASE_URL always has the
-  /// highest priority, which keeps local builds usable when the LAN IP changes.
+  /// L'environnement est choisi quand on fabrique l'application.
+  /// API_BASE_URL passe toujours en premier : pratique si l'adresse du PC change.
   static const environment = String.fromEnvironment(
     'APP_ENV',
     defaultValue: 'development',
@@ -28,52 +29,39 @@ abstract final class AppConfig {
     'FEATURE_CLINICAL_VALIDATION',
   );
 
-  /// Adresse saisie sur l'écran « Paramètres serveur » (tests uniquement),
-  /// chargée au démarrage par `ServerSettings.load()`.
-  static String? _runtimeBaseUrl;
-
-  /// L'adresse modifiable à l'exécution est interdite en production.
-  static bool get runtimeOverrideAllowed => environment != 'production';
-
-  static String? get runtimeBaseUrl => _runtimeBaseUrl;
-
-  static void setRuntimeBaseUrl(String? url) {
-    _runtimeBaseUrl = runtimeOverrideAllowed && (url?.isNotEmpty ?? false)
-        ? url
-        : null;
-  }
+  /// TEMPORAIRE recette 22/12/2026 : à retirer après la recette.
+  /// Construit avec `--dart-define=SKIP_PIN=true`, l'application d'essai ne
+  /// demande plus le code PIN. Sans ce réglage, le PIN est toujours demandé.
+  /// Jamais en production, même si le réglage est donné par erreur.
+  static const skipPin =
+      bool.fromEnvironment('SKIP_PIN') && environment != 'production';
 
   /// Délais réseau. Production : 5 s (connexion) / 12 s (réponse).
   /// Versions de test : 10 s / 60 s, car le serveur de démonstration sur le PC
   /// peut mettre près de 50 s à répondre au premier appel quand le PC est chargé.
   static Duration get connectTimeout => connectTimeoutFor(environment);
 
+  /// Combien de temps on attend la réponse.
   static Duration get receiveTimeout => receiveTimeoutFor(environment);
 
+  /// Combien de temps on essaie de joindre le serveur.
   static Duration connectTimeoutFor(String environment) =>
       Duration(seconds: environment == 'production' ? 5 : 10);
 
+  /// Combien de temps on attend la réponse.
   static Duration receiveTimeoutFor(String environment) =>
       Duration(seconds: environment == 'production' ? 12 : 60);
 
-  /// Adresse fixée à la compilation (--dart-define), sans réglage d'exécution.
-  static String get buildBaseUrl => _resolve(null);
-
-  static String get apiBaseUrl => _resolve(_runtimeBaseUrl);
-
-  static String _resolve(String? runtime) {
-    final configured =
-        runtime ??
-        (_overrideBaseUrl.isNotEmpty
-            ? _overrideBaseUrl
-            : switch (environment) {
-                'development' => _developmentBaseUrl,
-                'staging' => _stagingBaseUrl,
-                'production' => _productionBaseUrl,
-                _ => throw StateError(
-                  'Environnement API inconnu : $environment',
-                ),
-              });
+  /// L'adresse du serveur, choisie seulement au moment de fabriquer l'application.
+  static String get apiBaseUrl {
+    final configured = (_overrideBaseUrl.isNotEmpty
+        ? _overrideBaseUrl
+        : switch (environment) {
+            'development' => _developmentBaseUrl,
+            'staging' => _stagingBaseUrl,
+            'production' => _productionBaseUrl,
+            _ => throw StateError('Environnement API inconnu : $environment'),
+          });
     return validateBaseUrl(configured, environment: environment);
   }
 

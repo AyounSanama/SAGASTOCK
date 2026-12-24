@@ -13,12 +13,12 @@ use Illuminate\Support\Str;
 class UserFactory extends Factory
 {
     /**
-     * The current password being used by the factory.
+     * Le mot de passe d'essai, calculé une seule fois.
      */
     protected static ?string $password;
 
     /**
-     * Define the model's default state.
+     * Un utilisateur inventé, pour les tests.
      *
      * @return array<string, mixed>
      */
@@ -39,7 +39,7 @@ class UserFactory extends Factory
     }
 
     /**
-     * Indicate that the model's email address should be unverified.
+     * Le même, avec une adresse e-mail pas encore vérifiée.
      */
     public function unverified(): static
     {

@@ -6,10 +6,14 @@ import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/access/application_access.dart';
 import '../../auth/data/auth_service.dart';
+import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
+import '../../../core/widgets/app_search_field.dart';
 
+/// Ce que la page montre : les bailleurs ou les programmes.
 enum FundingSection { donors, programs }
 
+/// La page des bailleurs et programmes de la personne.
 class ScopedFundingPage extends StatefulWidget {
   const ScopedFundingPage({super.key, this.embedded = false, this.section});
 
@@ -20,6 +24,7 @@ class ScopedFundingPage extends StatefulWidget {
   State<ScopedFundingPage> createState() => _ScopedFundingPageState();
 }
 
+/// Ce que « ScopedFundingPage » retient pendant qu'on s'en sert.
 class _ScopedFundingPageState extends State<ScopedFundingPage> {
   final _service = OrganizationService();
   final _search = TextEditingController();
@@ -42,6 +47,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
     super.dispose();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -71,6 +77,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
     }
   }
 
+  /// Ouvre la création.
   Future<void> _create({
     required bool donor,
     Map<String, dynamic>? item,
@@ -80,6 +87,9 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
     final name = TextEditingController(text: '${item?['name'] ?? ''}');
     final key = GlobalKey<FormState>();
     var saving = false;
+    // Vrai quand l'enregistrement attend le réseau (gardé sur le téléphone).
+    var queued = false;
+    final initialCode = code.text, initialName = name.text;
     final saved = await showAppFormSheet<bool>(
       context: context,
       title: editing
@@ -92,92 +102,117 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
       description:
           'Ce référentiel sera disponible dans les projets de votre coordination.',
       builder: (sheetContext) => StatefulBuilder(
-        builder: (_, setSheetState) => SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Form(
-            key: key,
-            child: Column(
-              children: [
-                TextFormField(
-                  controller: code,
-                  decoration: const InputDecoration(labelText: 'Code *'),
-                  validator: _required,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Nom *'),
-                  validator: _required,
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppButton.cancel(
-                        onPressed: saving
-                            ? null
-                            : () => Navigator.pop(sheetContext, false),
+        // La garde demande avant de perdre la saisie.
+        builder: (_, setSheetState) => AppFormSheetGuard(
+          isDirty: () => code.text != initialCode || name.text != initialName,
+          isBusy: saving,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Form(
+              key: key,
+              child: Column(
+                children: [
+                  TextFormField(
+                    controller: code,
+                    decoration: const InputDecoration(labelText: 'Code *'),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: name,
+                    decoration: const InputDecoration(labelText: 'Nom *'),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton.cancel(
+                          onPressed: saving
+                              ? null
+                              // Sans résultat : la garde peut demander confirmation.
+                              : () => Navigator.pop(sheetContext),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: AppButton.add(
-                        label: 'Ajouter',
-                        loading: saving,
-                        onPressed: saving
-                            ? null
-                            : () async {
-                                if (!(key.currentState?.validate() ?? false)) {
-                                  return;
-                                }
-                                setSheetState(() => saving = true);
-                                try {
-                                  if (editing && donor) {
-                                    await _service.updateDonor(
-                                      organizationId: _organizationId!,
-                                      donorId: '${item['id']}',
-                                      code: code.text.trim(),
-                                      name: name.text.trim(),
-                                    );
-                                  } else if (editing) {
-                                    await _service.updateProgram(
-                                      organizationId: _organizationId!,
-                                      programId: '${item['id']}',
-                                      code: code.text.trim(),
-                                      name: name.text.trim(),
-                                    );
-                                  } else if (donor) {
-                                    await _service.createDonor(
-                                      organizationId: _organizationId!,
-                                      code: code.text.trim(),
-                                      name: name.text.trim(),
-                                    );
-                                  } else {
-                                    await _service.createProgram(
-                                      organizationId: _organizationId!,
-                                      code: code.text.trim(),
-                                      name: name.text.trim(),
-                                    );
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: AppButton.add(
+                          label: editing ? 'Enregistrer' : 'Ajouter',
+                          loading: saving,
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  if (!(key.currentState?.validate() ??
+                                      false)) {
+                                    return;
                                   }
-                                  if (sheetContext.mounted) {
-                                    Navigator.pop(sheetContext, true);
+                                  setSheetState(() => saving = true);
+                                  try {
+                                    final bool online;
+                                    if (editing && donor) {
+                                      online = await _service.updateDonor(
+                                        organizationId: _organizationId!,
+                                        donorId: '${item['id']}',
+                                        code: code.text.trim(),
+                                        name: name.text.trim(),
+                                      );
+                                    } else if (editing) {
+                                      online = await _service.updateProgram(
+                                        organizationId: _organizationId!,
+                                        programId: '${item['id']}',
+                                        code: code.text.trim(),
+                                        name: name.text.trim(),
+                                      );
+                                    } else if (donor) {
+                                      online = await _service.createDonor(
+                                        organizationId: _organizationId!,
+                                        code: code.text.trim(),
+                                        name: name.text.trim(),
+                                      );
+                                    } else {
+                                      online = await _service.createProgram(
+                                        organizationId: _organizationId!,
+                                        code: code.text.trim(),
+                                        name: name.text.trim(),
+                                      );
+                                    }
+                                    queued = !online;
+                                    if (sheetContext.mounted) {
+                                      Navigator.pop(sheetContext, true);
+                                    }
+                                  } on DioException catch (error) {
+                                    if (sheetContext.mounted) {
+                                      setSheetState(() => saving = false);
+                                      ScaffoldMessenger.of(
+                                        sheetContext,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(_message(error)),
+                                        ),
+                                      );
+                                    }
+                                  } catch (_) {
+                                    // Toute autre panne : le bouton revient.
+                                    if (sheetContext.mounted) {
+                                      setSheetState(() => saving = false);
+                                      ScaffoldMessenger.of(
+                                        sheetContext,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Enregistrement impossible. Réessayez.',
+                                          ),
+                                        ),
+                                      );
+                                    }
                                   }
-                                } on DioException catch (error) {
-                                  if (sheetContext.mounted) {
-                                    setSheetState(() => saving = false);
-                                    ScaffoldMessenger.of(
-                                      sheetContext,
-                                    ).showSnackBar(
-                                      SnackBar(content: Text(_message(error))),
-                                    );
-                                  }
-                                }
-                              },
+                                },
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -192,7 +227,9 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              editing
+              queued
+                  ? pendingSyncMessage
+                  : editing
                   ? 'Modification enregistrée.'
                   : donor
                   ? 'Bailleur créé avec succès.'
@@ -204,6 +241,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
     }
   }
 
+  /// Une phrase simple, ou un petit message.
   String _message(DioException error) {
     final status = error.response?.statusCode;
     final errors = error.response?.data is Map
@@ -223,6 +261,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
     return 'L’enregistrement a échoué. Vérifiez les informations saisies.';
   }
 
+  /// Archive ou ressort, après confirmation.
   Future<void> _changeState(
     Map<String, dynamic> item, {
     required bool donor,
@@ -253,14 +292,15 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
     );
     if (confirmed != true) return;
     try {
+      final bool online;
       if (restore) {
-        await _service.restoreFundingReference(
+        online = await _service.restoreFundingReference(
           organizationId: _organizationId!,
           referenceId: '${item['id']}',
           donor: donor,
         );
       } else {
-        await _service.archiveFundingReference(
+        online = await _service.archiveFundingReference(
           organizationId: _organizationId!,
           referenceId: '${item['id']}',
           donor: donor,
@@ -270,7 +310,13 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(restore ? 'Élément restauré.' : 'Élément archivé.'),
+            content: Text(
+              !online
+                  ? pendingSyncMessage
+                  : restore
+                  ? 'Élément restauré.'
+                  : 'Élément archivé.',
+            ),
           ),
         );
       }
@@ -283,6 +329,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
     }
   }
 
+  /// Rappelle qu'une case est obligatoire.
   static String? _required(String? value) =>
       value?.trim().isEmpty == true ? 'Champ obligatoire' : null;
 
@@ -330,13 +377,21 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
             'Gérez les référentiels utilisés par les projets de votre coordination.',
           ),
           const SizedBox(height: 18),
-          TextField(
+          AppSearchField(
             controller: _search,
+            hint: 'Rechercher…',
+            options: () => [
+              for (final key in const [
+                'donors',
+                'programs',
+                'archived_donors',
+                'archived_programs',
+              ])
+                ...((_setup[key] as List?) ?? const []).map(
+                  (item) => '${(item as Map)['name']}',
+                ),
+            ],
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              hintText: 'Rechercher…',
-              prefixIcon: Icon(Icons.search_rounded),
-            ),
           ),
           const SizedBox(height: 12),
           if (_canManage)
@@ -396,6 +451,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
   }
 }
 
+/// Une liste de bailleurs ou de programmes.
 class _ReferenceSection extends StatelessWidget {
   const _ReferenceSection({
     required this.title,
@@ -439,7 +495,10 @@ class _ReferenceSection extends StatelessWidget {
           if (items.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 18),
-              child: Text('Aucun ${title.toLowerCase()} disponible.'),
+              // Au singulier : « Aucun bailleur disponible. »
+              child: Text(
+                'Aucun ${title.toLowerCase().replaceAll(RegExp(r's$'), '')} disponible.',
+              ),
             )
           else
             for (final raw in items)

@@ -5,9 +5,7 @@ namespace Tests\Feature\Api;
 use App\Models\Batch;
 use App\Models\HealthFacility;
 use App\Models\Organization;
-use App\Models\Permission;
 use App\Models\Product;
-use App\Models\Role;
 use App\Models\Site;
 use App\Models\StockMovement;
 use App\Models\User;
@@ -16,6 +14,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\Support\OfficialModuleActor;
 use Tests\TestCase;
 
+/** Vérifie les entrées, les sorties et les quantités. */
 class StockManagementTest extends TestCase
 {
     use OfficialModuleActor;
@@ -143,7 +142,7 @@ class StockManagementTest extends TestCase
             'site_id' => $d['source']->id, 'batch_id' => $d['early']->id, 'movement_type' => 'receipt', 'quantity' => 25,
         ])->assertRedirect()->assertSessionHas('status');
         $this->actingAs($user)->get("/organizations/{$d['organization']->id}/stocks")
-            ->assertOk()->assertSee('Paracétamol')->assertSee('25.0000');
+            ->assertOk()->assertSee('Paracétamol')->assertSee('25')->assertDontSee('25.0000');
         $this->actingAs($user)->post("/organizations/{$d['organization']->id}/stocks/movements", [
             'site_id' => $d['source']->id, 'batch_id' => $d['early']->id,
             'movement_type' => 'loss', 'quantity' => 1,

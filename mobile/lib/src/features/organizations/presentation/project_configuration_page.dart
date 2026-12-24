@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../auth/data/auth_service.dart';
 import 'scoped_funding_page.dart';
 import 'scoped_projects_page.dart';
-import 'my_project_page.dart';
+import 'project_space_page.dart';
 
 /// Conteneur V1 de l'Admin Coordination : les trois sections sœurs utilisent
 /// les écrans, repositories et formulaires existants.
@@ -17,6 +17,7 @@ class ProjectConfigurationPage extends StatefulWidget {
       _ProjectConfigurationPageState();
 }
 
+/// Ce que « ProjectConfigurationPage » retient pendant qu'on s'en sert.
 class _ProjectConfigurationPageState extends State<ProjectConfigurationPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
@@ -29,6 +30,7 @@ class _ProjectConfigurationPageState extends State<ProjectConfigurationPage>
     _loadRole();
   }
 
+  /// Lit le rôle de la personne.
   Future<void> _loadRole() async {
     final user = await AuthService().cachedUser();
     if (mounted) {
@@ -48,7 +50,7 @@ class _ProjectConfigurationPageState extends State<ProjectConfigurationPage>
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (_role == 'project_admin') {
-      return const MyProjectPage();
+      return const ProjectSpacePage();
     }
     return Scaffold(
       appBar: AppBar(

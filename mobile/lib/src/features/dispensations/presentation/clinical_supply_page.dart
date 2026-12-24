@@ -1,20 +1,29 @@
+import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/security/form_fields.dart';
+import '../../../core/security/account_fields.dart';
 import '../../../core/config/app_config.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'dart:typed_data';
 import '../../../core/files/private_attachment_store.dart';
+import '../../../core/access/application_access.dart';
 import '../../../core/access/session_scope.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_date_field.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../data/clinical_supply_service.dart';
+import '../data/dispensation_draft.dart';
+import '../../stocks/presentation/stocks_page.dart' show frenchQuantity;
 import '../../auth/data/auth_service.dart';
+import '../../../core/widgets/app_select_field.dart';
 
+/// La page des patients, ordonnances et remises.
 class ClinicalSupplyPage extends StatefulWidget {
   const ClinicalSupplyPage({super.key, this.initialTab = 0});
   final int initialTab;
@@ -22,6 +31,7 @@ class ClinicalSupplyPage extends StatefulWidget {
   State<ClinicalSupplyPage> createState() => _ClinicalSupplyPageState();
 }
 
+/// Ce que « ClinicalSupplyPage » retient pendant qu'on s'en sert.
 class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     with SingleTickerProviderStateMixin {
   final service = ClinicalSupplyService();
@@ -30,6 +40,9 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
       prescriptions = [],
       dispensations = [];
   String? organizationId;
+
+  /// La personne connectée (pour savoir ce qu'elle a le droit de créer).
+  Map<String, dynamic>? user;
   bool loading = true;
   String? error;
   int pending = 0;
@@ -41,6 +54,10 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
       vsync: this,
       initialIndex: widget.initialTab,
     );
+    // Le bouton « Ajouter » change selon l'onglet : on redessine.
+    tabs.addListener(() {
+      if (!tabs.indexIsChanging && mounted) setState(() {});
+    });
     _init();
   }
 
@@ -50,15 +67,29 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     super.dispose();
   }
 
+  /// Prépare l'écran.
   Future<void> _init() async {
     try {
-      organizationId = SessionScope.organizationId(
-        await AuthService().cachedUser(),
-      );
+      user = await AuthService().cachedUser();
+      organizationId = SessionScope.organizationId(user);
       if (organizationId!.isEmpty) {
         throw StateError('missing organization scope');
       }
       await _load();
+      // Une remise était en cours quand Android a fermé l'application
+      // (pendant la photo) : on la rouvre tout de suite.
+      final draft = await DispensationDraft().read();
+      if (draft != null &&
+          draft['organization_id'] == organizationId &&
+          _canAdd(2)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) addDispensationFlow();
+        });
+      } else if (draft != null) {
+        // Remise d'une autre organisation, ou sans le droit : on l'oublie,
+        // sinon l'accueil renverrait ici à chaque fois.
+        await DispensationDraft().clear();
+      }
     } catch (_) {
       error = 'Chargement impossible.';
     } finally {
@@ -66,6 +97,7 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     }
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     if (organizationId == null) return;
     if (mounted) setState(() => loading = true);
@@ -90,23 +122,17 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     }
   }
 
+  /// Montre un petit message.
   void message(String text) {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     }
   }
 
-  String apiError(DioException e) {
-    final d = e.response?.data;
-    if (d is Map && d['errors'] is Map) {
-      final value = (d['errors'] as Map).values.first;
-      return value is List ? '${value.first}' : '$value';
-    }
-    return d is Map && d['message'] != null
-        ? '${d['message']}'
-        : 'Opération impossible.';
-  }
+  /// Une phrase simple pour cette erreur.
+  String apiError(DioException e) => apiErrorText(e);
 
+  /// Fait l'action, ou la met en attente.
   Future<void> execute(
     Future<Object?> Function() action,
     String success,
@@ -124,6 +150,7 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     }
   }
 
+  /// Ouvre la validation d'une ordonnance.
   Future<void> validateClinical(Map<String, dynamic> prescription) async {
     final data = await showAppFormSheet<Map<String, dynamic>>(
       context: context,
@@ -146,67 +173,98 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     }
   }
 
+  /// Dit si la personne peut créer ce que montre cet onglet.
+  bool _canAdd(int tab) => ApplicationAccess.allows(user, switch (tab) {
+    0 => 'patients.manage',
+    1 => 'prescriptions.manage',
+    _ => 'dispensations.manage',
+  });
+
+  /// Ouvre le formulaire d'un patient.
   Future<void> addPatient() async {
-    final data = await showAppFormSheet<Map<String, dynamic>>(
-      context: context,
-      title: 'Nouveau patient',
-      description: 'Créez un dossier patient rattaché à cette organisation.',
-      builder: (_) => const PatientForm(),
-    );
-    if (data != null && organizationId != null) {
-      await execute(
-        () => service.createPatient(organizationId!, data),
-        'Patient enregistré.',
+    if (organizationId == null) return;
+    Map<String, dynamic>? previous;
+    String? serverError;
+    // On rouvre le formulaire tant que le serveur refuse, avec la saisie et son
+    // message : avant, tout était perdu sans explication (vu le 22/12/2026).
+    while (true) {
+      if (!mounted) return;
+      final typed = previous, errorText = serverError;
+      final data = await showAppFormSheet<Map<String, dynamic>>(
+        context: context,
+        title: 'Nouveau patient',
+        description: 'Créez un dossier patient rattaché à cette organisation.',
+        builder: (_) => PatientForm(initial: typed, serverError: errorText),
       );
+      if (data == null) return;
+      final form = jsonCopy(data);
+      try {
+        final synced = await service.createPatient(organizationId!, data);
+        message(
+          synced == false
+              ? 'Action conservée hors connexion et à synchroniser.'
+              : 'Patient enregistré.',
+        );
+        await _load();
+        return;
+      } on DioException catch (e) {
+        previous = form;
+        serverError = apiErrorText(e);
+      } catch (_) {
+        previous = form;
+        serverError = 'Enregistrement impossible. Réessayez.';
+      }
     }
   }
 
+  /// Ouvre le formulaire d'une ordonnance.
   Future<void> addPrescription() async {
     if (organizationId == null) return;
     try {
       final options = await service.options(organizationId!);
-      if (!mounted) return;
-      final data = await showAppFormSheet<Map<String, dynamic>>(
-        context: context,
-        title: 'Nouvelle ordonnance',
-        description: 'Renseignez le patient, le prescripteur et le traitement.',
-        builder: (_) => PrescriptionForm(options: options),
-      );
-      if (data != null) {
-        await execute(
-          () => service.createPrescription(organizationId!, data),
-          'Ordonnance enregistrée.',
+      Map<String, dynamic>? previous;
+      String? serverError;
+      // Comme pour le patient : si le serveur refuse, on rouvre la fenêtre avec
+      // la saisie et son message, au lieu de tout perdre.
+      while (true) {
+        if (!mounted) return;
+        final typed = previous, errorText = serverError;
+        final data = await showAppFormSheet<Map<String, dynamic>>(
+          context: context,
+          title: 'Nouvelle ordonnance',
+          description:
+              'Renseignez le patient, le prescripteur et le traitement.',
+          builder: (_) => PrescriptionForm(
+            options: options,
+            initial: typed,
+            serverError: errorText,
+          ),
         );
+        if (data == null) return;
+        final form = jsonCopy(data);
+        try {
+          final synced = await service.createPrescription(
+            organizationId!,
+            data,
+          );
+          message(
+            synced == false
+                ? 'Action conservée hors connexion et à synchroniser.'
+                : 'Ordonnance enregistrée.',
+          );
+          await _load();
+          return;
+        } on DioException catch (e) {
+          previous = form;
+          serverError = apiErrorText(e);
+        }
       }
     } on DioException catch (e) {
       message(apiError(e));
     }
   }
 
-  Future<void> addDispensation() async {
-    if (organizationId == null) return;
-    try {
-      final options = await service.options(organizationId!);
-      if (!mounted) return;
-      final data = await showAppFormSheet<Map<String, dynamic>>(
-        context: context,
-        title: 'Dispenser des médicaments',
-        description: 'Les lots sont sélectionnés automatiquement selon FEFO.',
-        builder: (_) => DispensationForm(options: options),
-      );
-      if (data == null) return;
-      final online = await service.dispense(organizationId!, data);
-      message(
-        online
-            ? 'Dispensation validée et stock mis à jour.'
-            : 'Dispensation conservée hors connexion.',
-      );
-      await _load();
-    } on DioException catch (e) {
-      message(apiError(e));
-    }
-  }
-
+  /// Ouvre la remise de médicaments.
   Future<void> addDispensationFlow() async {
     if (organizationId == null) return;
     final completed = await Navigator.of(context).push<bool>(
@@ -234,16 +292,20 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
         ],
       ),
     ),
-    floatingActionButton: AppFab(
-      tooltip: 'Ajouter',
-      onPressed: organizationId == null
-          ? null
-          : () => switch (tabs.index) {
-              0 => addPatient(),
-              1 => addPrescription(),
-              _ => addDispensationFlow(),
-            },
-    ),
+    // « Ajouter » n'apparaît que si la personne a le droit de créer ce que
+    // montre l'onglet (ex. : l'Utilisateur du Site ne crée pas de patient).
+    floatingActionButton: !_canAdd(tabs.index)
+        ? null
+        : AppFab(
+            tooltip: 'Ajouter',
+            onPressed: organizationId == null
+                ? null
+                : () => switch (tabs.index) {
+                    0 => addPatient(),
+                    1 => addPrescription(),
+                    _ => addDispensationFlow(),
+                  },
+          ),
     body: Column(
       children: [
         if (pending > 0)
@@ -255,13 +317,14 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              '$pending dispensation(s) en attente de synchronisation',
+              // Patients, ordonnances ou remises : on parle d'« action(s) ».
+              '$pending action(s) en attente de synchronisation',
             ),
           ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.all(8),
-            child: Text(error!, style: const TextStyle(color: AppTheme.red)),
+            child: Text(error!, style: TextStyle(color: AppTheme.red)),
           ),
         Expanded(
           child: loading
@@ -278,6 +341,8 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
       ],
     ),
   );
+
+  /// Ce qu'on montre quand il n'y a rien.
   Widget empty(String text, IconData icon) => ListView(
     children: [
       const SizedBox(height: 80),
@@ -286,6 +351,8 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
       Center(child: Text(text)),
     ],
   );
+
+  /// La liste des patients.
   Widget listPatients() => patients.isEmpty
       ? empty('Aucun patient', Icons.people_outline)
       : RefreshIndicator(
@@ -297,7 +364,7 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
               final p = patients[i];
               return Card(
                 child: ListTile(
-                  leading: const CircleAvatar(
+                  leading: CircleAvatar(
                     backgroundColor: AppTheme.orangeSoft,
                     child: Icon(Icons.person_outline, color: AppTheme.orange),
                   ),
@@ -306,13 +373,17 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                   subtitle: Text(
-                    '${p['code']} · ${p['phone'] ?? 'Sans téléphone'}',
+                    p['offline_pending'] == true
+                        ? '${p['code']} · En attente d’envoi'
+                        : '${p['code']} · ${p['phone'] ?? 'Sans téléphone'}',
                   ),
                 ),
               );
             },
           ),
         );
+
+  /// La liste des ordonnances.
   Widget listPrescriptions() => prescriptions.isEmpty
       ? empty('Aucune ordonnance', Icons.description_outlined)
       : RefreshIndicator(
@@ -346,7 +417,7 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                       ),
                       Text(
                         '${(p['items'] as List? ?? []).length} produit(s) · ${p['prescriber_name']}',
-                        style: const TextStyle(color: AppTheme.muted),
+                        style: TextStyle(color: AppTheme.muted),
                       ),
                       if (draft && AppConfig.clinicalValidation) ...[
                         const SizedBox(height: 10),
@@ -364,6 +435,8 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
             },
           ),
         );
+
+  /// La liste des remises.
   Widget listDispensations() => dispensations.isEmpty
       ? empty('Aucune dispensation', Icons.local_pharmacy_outlined)
       : RefreshIndicator(
@@ -375,7 +448,7 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
               final d = dispensations[i];
               return Card(
                 child: ListTile(
-                  leading: const CircleAvatar(
+                  leading: CircleAvatar(
                     backgroundColor: AppColors.successSurface,
                     child: Icon(
                       Icons.medication_outlined,
@@ -389,7 +462,7 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                   subtitle: Text(
                     '${d['patient']?['last_name'] ?? ''} · ${(d['items'] as List? ?? []).length} lot(s)',
                   ),
-                  trailing: const Icon(
+                  trailing: Icon(
                     Icons.verified_outlined,
                     color: AppTheme.green,
                   ),
@@ -400,6 +473,7 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
         );
 }
 
+/// Remettre des médicaments, étape par étape.
 class NewDispensationFlowPage extends StatefulWidget {
   const NewDispensationFlowPage({
     super.key,
@@ -415,9 +489,13 @@ class NewDispensationFlowPage extends StatefulWidget {
       _NewDispensationFlowPageState();
 }
 
+/// Ce que « NewDispensationFlowPage » retient pendant qu'on s'en sert.
 class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
   final _pages = PageController();
   final _picker = ImagePicker();
+
+  /// La remise gardée pendant la photo (voir « DispensationDraft »).
+  final _draft = DispensationDraft();
   final _quantity = TextEditingController();
   Map<String, List<Map<String, dynamic>>> _options = const {};
   final List<Map<String, dynamic>> _items = [];
@@ -431,10 +509,23 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
   String? _attachmentName;
   Uint8List? _attachmentPreview;
 
+  /// Vrai si la personne peut créer un patient (pas l'Utilisateur du Site).
+  bool _canCreatePatient = false;
+
   @override
   void initState() {
     super.initState();
     _load();
+    AuthService().cachedUser().then((user) {
+      if (mounted) {
+        setState(
+          () => _canCreatePatient = ApplicationAccess.allows(
+            user,
+            'patients.manage',
+          ),
+        );
+      }
+    });
   }
 
   @override
@@ -444,6 +535,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     super.dispose();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     try {
       final options = await widget.service.options(widget.organizationId);
@@ -454,6 +546,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
           _siteId = '${options['sites']!.first['id']}';
         }
       });
+      await _resumeAfterRestart();
     } catch (_) {
       _notice('Impossible de charger les données de la formation sanitaire.');
     } finally {
@@ -461,6 +554,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     }
   }
 
+  /// Un message d'information.
   void _notice(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(
@@ -468,6 +562,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  /// Dit si l'étape est finie.
   bool _stepComplete(int step) => switch (step) {
     0 => _patientId != null && _siteId != null,
     1 => _attachmentPath != null,
@@ -475,6 +570,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     _ => true,
   };
 
+  /// Change d'étape.
   Future<void> _go(int target) async {
     final firstIncomplete = target > _step
         ? [
@@ -503,12 +599,66 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     );
   }
 
+  /// Reprend la remise si Android a fermé PharmaCare pendant la photo :
+  /// on remet le patient et le site, on récupère la photo, et on revient à
+  /// l'étape « Ordonnance ».
+  Future<void> _resumeAfterRestart() async {
+    final draft = await _draft.read();
+    if (draft == null || draft['organization_id'] != widget.organizationId) {
+      return;
+    }
+    await _draft.clear();
+    XFile? photo;
+    try {
+      final lost = await _picker.retrieveLostData();
+      photo = lost.file;
+    } catch (_) {
+      // Pas de photo à récupérer (ou téléphone qui ne le permet pas).
+    }
+    String? known(String list, Object? id) =>
+        (_options[list] ?? const []).any((row) => '${row['id']}' == '$id')
+        ? '$id'
+        : null;
+    final path = photo == null ? null : await persistPrivateAttachment(photo);
+    final preview = photo == null ? null : await photo.readAsBytes();
+    if (!mounted) return;
+    setState(() {
+      _siteId = known('sites', draft['site_id']) ?? _siteId;
+      _patientId = known('patients', draft['patient_id']) ?? _patientId;
+      if (path != null) {
+        _attachmentPath = path;
+        _attachmentName = photo!.name;
+        _attachmentPreview = preview;
+      }
+    });
+    if (_patientId == null || _siteId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_pages.hasClients) return;
+      _pages.jumpToPage(1);
+      setState(() => _step = 1);
+    });
+    _notice(
+      path != null
+          ? 'Photo récupérée : la remise reprend où elle en était.'
+          : 'La remise reprend : reprenez la photo de l’ordonnance.',
+    );
+  }
+
+  /// Prend une photo de l'ordonnance.
   Future<void> _capture(ImageSource source) async {
+    // Android peut fermer PharmaCare pendant la photo : on garde d'abord
+    // la remise en cours pour pouvoir la reprendre.
+    await _draft.save(
+      organizationId: widget.organizationId,
+      siteId: _siteId,
+      patientId: _patientId,
+    );
     final selected = await _picker.pickImage(
       source: source,
       imageQuality: 88,
       maxWidth: 2200,
     );
+    await _draft.clear();
     if (selected == null) return;
     final path = await persistPrivateAttachment(selected);
     final preview = await selected.readAsBytes();
@@ -520,19 +670,37 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     });
   }
 
+  /// Crée un patient sans quitter la remise.
   Future<void> _createPatient() async {
-    final data = await showAppFormSheet<Map<String, dynamic>>(
-      context: context,
-      title: 'Nouveau patient',
-      description: 'Créez le dossier dans votre formation sanitaire.',
-      builder: (_) => const PatientForm(),
-    );
-    if (data == null) return;
-    data['site_id'] = _siteId;
-    final saved = await widget.service.createPatient(
-      widget.organizationId,
-      data,
-    );
+    Map<String, dynamic>? previous;
+    String? serverError;
+    late Map<String, dynamic> data;
+    late bool saved;
+    // On rouvre le formulaire tant que le serveur refuse (ex. : code déjà pris),
+    // avec ce que la personne avait écrit et le message du serveur.
+    while (true) {
+      if (!mounted) return;
+      final typed = previous, errorText = serverError;
+      final answer = await showAppFormSheet<Map<String, dynamic>>(
+        context: context,
+        title: 'Nouveau patient',
+        description: 'Créez le dossier dans votre formation sanitaire.',
+        builder: (_) => PatientForm(initial: typed, serverError: errorText),
+      );
+      if (answer == null) return;
+      data = answer;
+      // Copie gardée avant l'envoi (l'envoi ajoute un identifiant).
+      final form = Map<String, dynamic>.from(data);
+      data['site_id'] = _siteId;
+      try {
+        saved = await widget.service.createPatient(widget.organizationId, data);
+        break;
+      } on DioException catch (e) {
+        previous = form;
+        serverError = apiErrorText(e);
+      }
+    }
+    if (!mounted) return;
     if (!saved) {
       final localPatient = Map<String, dynamic>.from(data)
         ..['is_active'] = true
@@ -558,12 +726,16 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     }
   }
 
+  /// Ajoute un produit.
   void _addProduct() {
-    final quantity = double.tryParse(_quantity.text.replaceAll(',', '.'));
-    if (_productId == null || quantity == null || quantity <= 0) {
-      _notice('Sélectionnez un produit et une quantité valide.');
+    final problem = _productId == null
+        ? 'Sélectionnez un produit.'
+        : FormFields.number(_quantity.text);
+    if (problem != null) {
+      _notice(problem);
       return;
     }
+    final quantity = FormFields.parse(_quantity.text)!;
     final product = _options['products']!.firstWhere(
       (value) => '${value['id']}' == _productId,
     );
@@ -578,6 +750,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     });
   }
 
+  /// Ajoute un produit avec la caméra.
   Future<void> _scanProduct() async {
     final code = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const _ProductBarcodeScannerPage()),
@@ -607,6 +780,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     _notice('${matched['name']} sélectionné.');
   }
 
+  /// Vérifie, puis envoie.
   Future<void> _submit() async {
     if (!_stepComplete(2) || _submitting) return;
     setState(() => _submitting = true);
@@ -642,6 +816,10 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
             ? '${response['message']}'
             : 'La dispensation n’a pas pu être enregistrée.',
       );
+    } catch (_) {
+      // Autre souci (ex. : photo illisible) : on le dit au lieu de ne rien
+      // faire.
+      _notice('La dispensation n’a pas pu être enregistrée. Réessayez.');
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -710,11 +888,12 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
           ),
   );
 
+  /// L'étape « Patient ».
   Widget _patientStep() => _stepBody(
     'Patient',
     'Recherchez un patient existant ou créez un nouveau dossier.',
     [
-      DropdownButtonFormField<String>(
+      AppSelectField<String>(
         initialValue: _siteId,
         decoration: const InputDecoration(labelText: 'Formation sanitaire'),
         items: (_options['sites'] ?? const [])
@@ -730,7 +909,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
         onChanged: (value) => setState(() => _siteId = value),
       ),
       const SizedBox(height: 14),
-      DropdownButtonFormField<String>(
+      AppSelectField<String>(
         initialValue: _patientId,
         decoration: const InputDecoration(labelText: 'Patient'),
         items: (_options['patients'] ?? const [])
@@ -745,15 +924,18 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
             .toList(),
         onChanged: (value) => setState(() => _patientId = value),
       ),
-      const SizedBox(height: 14),
-      AppButton.add(
-        label: 'Nouveau patient',
-        expanded: true,
-        onPressed: _siteId == null ? null : _createPatient,
-      ),
+      if (_canCreatePatient) ...[
+        const SizedBox(height: 14),
+        AppButton.add(
+          label: 'Nouveau patient',
+          expanded: true,
+          onPressed: _siteId == null ? null : _createPatient,
+        ),
+      ],
     ],
   );
 
+  /// L'étape « Ordonnance ».
   Widget _prescriptionStep() => _stepBody(
     'Scanner / Photographier l’ordonnance',
     'La photo est conservée dans l’espace privé de PharmaCare.',
@@ -768,7 +950,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
         ),
         clipBehavior: Clip.antiAlias,
         child: _attachmentPreview == null
-            ? const Center(
+            ? Center(
                 child: Icon(
                   Icons.document_scanner_outlined,
                   size: 72,
@@ -800,6 +982,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     ],
   );
 
+  /// L'étape « Produits ».
   Widget _productsStep() => _stepBody(
     'Produits à dispenser',
     'Les lots seront attribués automatiquement selon FEFO.',
@@ -811,7 +994,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
         onPressed: _scanProduct,
       ),
       const SizedBox(height: 12),
-      DropdownButtonFormField<String>(
+      AppSelectField<String>(
         initialValue: _productId,
         decoration: const InputDecoration(labelText: 'Produit'),
         items: (_options['products'] ?? const [])
@@ -841,9 +1024,11 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
         (entry) => Card(
           child: ListTile(
             title: Text('${entry.value['name']}'),
-            subtitle: Text('Quantité : ${entry.value['quantity']}'),
+            subtitle: Text(
+              'Quantité : ${frenchQuantity(entry.value['quantity'] as num)}',
+            ),
             trailing: IconButton(
-              icon: const Icon(Icons.delete_outline, color: AppTheme.red),
+              icon: Icon(Icons.delete_outline, color: AppTheme.red),
               onPressed: () => setState(() => _items.removeAt(entry.key)),
             ),
           ),
@@ -852,6 +1037,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     ],
   );
 
+  /// L'étape « Résumé ».
   Widget _summaryStep() {
     final patient = (_options['patients'] ?? const []).where(
       (value) => '${value['id']}' == _patientId,
@@ -875,10 +1061,10 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
         leading: const Icon(Icons.medication_outlined),
         title: const Text('Produits'),
         subtitle: Text(
-          '${_items.length} produit(s) · ${_items.fold<double>(0, (sum, item) => sum + (item['quantity'] as num).toDouble())} unité(s)',
+          '${_items.length} produit(s) · ${frenchQuantity(_items.fold<double>(0, (sum, item) => sum + (item['quantity'] as num).toDouble()))} unité(s)',
         ),
       ),
-      const Card(
+      Card(
         child: Padding(
           padding: EdgeInsets.all(14),
           child: Row(
@@ -897,6 +1083,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     ]);
   }
 
+  /// Le contenu de l'étape.
   Widget _stepBody(String title, String subtitle, List<Widget> children) =>
       ListView(
         padding: const EdgeInsets.all(20),
@@ -908,13 +1095,14 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
             ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 6),
-          Text(subtitle, style: const TextStyle(color: AppTheme.muted)),
+          Text(subtitle, style: TextStyle(color: AppTheme.muted)),
           const SizedBox(height: 20),
           ...children,
         ],
       );
 }
 
+/// Les ronds qui montrent l'étape.
 class _WorkflowSteps extends StatelessWidget {
   const _WorkflowSteps({required this.step, required this.onTap});
   final int step;
@@ -935,20 +1123,33 @@ class _WorkflowSteps extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Column(
                 children: [
-                  CircleAvatar(
-                    radius: 15,
-                    backgroundColor: done
-                        ? AppTheme.green
-                        : active
-                        ? AppTheme.orange
-                        : AppTheme.border,
+                  // Étapes en Vert Vie (charte), comme sur le site : faite =
+                  // rond vert et coche ; en cours = fond vert doux, contour vert.
+                  Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: done
+                          ? AppColors.step
+                          : active
+                          ? AppColors.stepSoft
+                          : AppColors.surface,
+                      border: Border.all(
+                        color: done || active
+                            ? AppColors.step
+                            : AppColors.border,
+                        width: active ? 2 : 1,
+                      ),
+                    ),
                     child: done
                         ? const Icon(Icons.check, color: Colors.white, size: 17)
                         : Text(
                             '${index + 1}',
                             style: TextStyle(
-                              color: active ? Colors.white : AppTheme.muted,
-                              fontWeight: FontWeight.w800,
+                              color: active ? AppColors.text : AppTheme.muted,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                   ),
@@ -961,10 +1162,11 @@ class _WorkflowSteps extends StatelessWidget {
                       'Résumé',
                     ][index],
                     maxLines: 1,
+                    // 12 au moins (charte).
                     style: TextStyle(
-                      fontSize: 10,
-                      color: active ? AppTheme.orange : AppTheme.muted,
-                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      color: active ? AppColors.text : AppTheme.muted,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
                 ],
@@ -977,6 +1179,7 @@ class _WorkflowSteps extends StatelessWidget {
   );
 }
 
+/// Lit un code-barres avec la caméra.
 class _ProductBarcodeScannerPage extends StatefulWidget {
   const _ProductBarcodeScannerPage();
 
@@ -985,10 +1188,12 @@ class _ProductBarcodeScannerPage extends StatefulWidget {
       _ProductBarcodeScannerPageState();
 }
 
+/// Ce que « _ProductBarcodeScannerPage » retient pendant qu'on s'en sert.
 class _ProductBarcodeScannerPageState
     extends State<_ProductBarcodeScannerPage> {
   bool _handled = false;
 
+  /// Appelé quand la caméra lit un code.
   void _onDetect(BarcodeCapture capture) {
     if (_handled) return;
     final value = capture.barcodes
@@ -1040,19 +1245,41 @@ class _ProductBarcodeScannerPageState
   );
 }
 
+/// L'état, écrit dans une pastille.
 class Status extends StatelessWidget {
   const Status(this.value, {super.key});
   final String value;
+
   /// Libellé et couleur d'état ; « validation non requise (V1) » n'est pas
   /// une validation pharmaceutique (statut neutre).
   static (String, Color, Color) describe(String value) => switch (value) {
-    'draft' => ('En attente de validation', AppColors.infoSurface, AppColors.infoText),
-    'validation_not_required' => ('Validation non requise (V1)', AppColors.neutralSurface, AppColors.neutralText),
+    'draft' => (
+      'En attente de validation',
+      AppColors.infoSurface,
+      AppColors.infoText,
+    ),
+    'validation_not_required' => (
+      'Validation non requise (V1)',
+      AppColors.neutralSurface,
+      AppColors.neutralText,
+    ),
     'validated' => ('Validée', AppColors.successSurface, AppColors.successText),
     'rejected' => ('Refusée', AppColors.dangerSurface, AppColors.dangerText),
-    'partially_dispensed' => ('Partiellement dispensée', AppColors.infoSurface, AppColors.infoText),
-    'waiting_stock' => ('En attente de stock', AppColors.infoSurface, AppColors.infoText),
-    'dispensed' => ('Dispensée', AppColors.successSurface, AppColors.successText),
+    'partially_dispensed' => (
+      'Partiellement dispensée',
+      AppColors.infoSurface,
+      AppColors.infoText,
+    ),
+    'waiting_stock' => (
+      'En attente de stock',
+      AppColors.infoSurface,
+      AppColors.infoText,
+    ),
+    'dispensed' => (
+      'Dispensée',
+      AppColors.successSurface,
+      AppColors.successText,
+    ),
     _ => (value, AppColors.neutralSurface, AppColors.neutralText),
   };
 
@@ -1069,7 +1296,7 @@ class Status extends StatelessWidget {
         label,
         style: TextStyle(
           color: text,
-          fontSize: 10,
+          fontSize: 12,
           fontWeight: FontWeight.w800,
         ),
       ),
@@ -1077,44 +1304,59 @@ class Status extends StatelessWidget {
   }
 }
 
+/// Le formulaire d'un patient.
 class PatientForm extends StatefulWidget {
-  const PatientForm({super.key});
+  const PatientForm({super.key, this.initial, this.serverError});
+
+  /// Ce que la personne avait déjà écrit (pour ne pas tout retaper).
+  final Map<String, dynamic>? initial;
+
+  /// Le message du serveur à montrer en rouge (ex. : code déjà pris).
+  final String? serverError;
   @override
   State<PatientForm> createState() => _PatientFormState();
 }
 
+/// Ce que « PatientForm » retient pendant qu'on s'en sert.
 class _PatientFormState extends State<PatientForm> {
-  final key = GlobalKey<FormState>(),
+  late final Map<String, dynamic> _start = widget.initial ?? const {};
+  late final key = GlobalKey<FormState>(),
       code = TextEditingController(
-        text: 'PAT-${DateTime.now().millisecondsSinceEpoch}',
+        text: _text('code') ?? 'PAT-${DateTime.now().millisecondsSinceEpoch}',
       ),
-      first = TextEditingController(),
-      last = TextEditingController(),
-      phone = TextEditingController(),
-      birth = TextEditingController(),
-      allergies = TextEditingController();
-  String? sex;
+      first = TextEditingController(text: _text('first_name')),
+      last = TextEditingController(text: _text('last_name')),
+      phone = TextEditingController(text: _text('phone')),
+      birth = TextEditingController(text: _text('date_of_birth')),
+      allergies = TextEditingController(text: _text('allergies'));
+  late String? sex = _text('sex');
+
+  /// Lit une valeur déjà écrite, ou rien.
+  String? _text(String name) => _start[name] == null ? null : '${_start[name]}';
+
   @override
   Widget build(BuildContext c) => FormBody(
     keyForm: key,
+    message: widget.serverError,
     onSave: () {
       if (key.currentState!.validate()) {
         Navigator.pop(c, {
-          'code': code.text,
-          'first_name': first.text,
-          'last_name': last.text,
-          if (phone.text.isNotEmpty) 'phone': phone.text,
+          'code': AccountFields.tidy(code.text),
+          'first_name': AccountFields.tidy(first.text),
+          'last_name': AccountFields.tidy(last.text),
+          'phone': ?AccountFields.tidyOrNull(phone.text),
           if (birth.text.isNotEmpty) 'date_of_birth': birth.text,
           if (sex != null) 'sex': sex,
-          if (allergies.text.isNotEmpty) 'allergies': allergies.text,
+          'allergies': ?AccountFields.tidyOrNull(allergies.text),
         });
       }
     },
     children: [
-      field(code, 'Code patient'),
-      field(last, 'Nom'),
-      field(first, 'Prénom'),
-      DropdownButtonFormField<String>(
+      field(code, 'Code patient', check: FormFields.code),
+      field(last, 'Nom', check: _personName),
+      field(first, 'Prénom', check: _personName),
+      AppSelectField<String>(
+        initialValue: sex,
         decoration: const InputDecoration(labelText: 'Sexe'),
         items: const [
           DropdownMenuItem(value: 'female', child: Text('Féminin')),
@@ -1123,51 +1365,95 @@ class _PatientFormState extends State<PatientForm> {
         ],
         onChanged: (v) => sex = v,
       ),
-      field(birth, 'Date de naissance (AAAA-MM-JJ)', required: false),
-      field(phone, 'Téléphone', required: false),
+      // La date de naissance se choisit au calendrier (avant : à taper en
+      // « AAAA-MM-JJ », une erreur faisait perdre la saisie ; vu le 22/12/2026).
+      AppDateField(
+        label: 'Date de naissance',
+        value: birth.text,
+        firstDate: DateTime(1900),
+        lastDate: DateTime.now(),
+        initialPickerDate: DateTime(DateTime.now().year - 30),
+        onChanged: (v) => birth.text = v,
+      ),
+      field(
+        phone,
+        'Téléphone',
+        helper: AccountFields.phoneHelper,
+        keyboard: TextInputType.phone,
+        check: AccountFields.phone,
+      ),
       field(allergies, 'Allergies connues', required: false),
     ],
   );
 }
 
+/// Le formulaire d'une ordonnance.
 class PrescriptionForm extends StatefulWidget {
-  const PrescriptionForm({super.key, required this.options});
+  const PrescriptionForm({
+    super.key,
+    required this.options,
+    this.initial,
+    this.serverError,
+  });
   final Map<String, List<Map<String, dynamic>>> options;
+
+  /// Ce que la personne avait déjà écrit (pour ne pas tout retaper).
+  final Map<String, dynamic>? initial;
+
+  /// Le message du serveur à montrer en rouge.
+  final String? serverError;
   @override
   State<PrescriptionForm> createState() => _PrescriptionFormState();
 }
 
+/// Ce que « PrescriptionForm » retient pendant qu'on s'en sert.
 class _PrescriptionFormState extends State<PrescriptionForm> {
-  final key = GlobalKey<FormState>(),
+  late final Map<String, dynamic> _start = widget.initial ?? const {};
+
+  /// La ligne de médicament déjà écrite, ou rien.
+  late final Map<String, dynamic> _line =
+      ((_start['items'] as List?)?.firstOrNull as Map?)
+          ?.cast<String, dynamic>() ??
+      const {};
+
+  /// Lit une valeur déjà écrite, ou rien.
+  String? _text(Map<String, dynamic> from, String name) =>
+      from[name] == null ? null : '${from[name]}';
+
+  late final key = GlobalKey<FormState>(),
       ref = TextEditingController(
-        text: 'ORD-${DateTime.now().millisecondsSinceEpoch}',
+        text:
+            _text(_start, 'reference') ??
+            'ORD-${DateTime.now().millisecondsSinceEpoch}',
       ),
-      doctor = TextEditingController(),
-      qty = TextEditingController(),
-      dosage = TextEditingController(),
-      frequency = TextEditingController(),
-      duration = TextEditingController();
-  String? patient, site, product;
+      doctor = TextEditingController(text: _text(_start, 'prescriber_name')),
+      qty = TextEditingController(text: _text(_line, 'quantity_prescribed')),
+      dosage = TextEditingController(text: _text(_line, 'dosage')),
+      frequency = TextEditingController(text: _text(_line, 'frequency')),
+      duration = TextEditingController(text: _text(_line, 'duration'));
+  late String? patient = _text(_start, 'patient_id'),
+      site = _text(_start, 'site_id'),
+      product = _text(_line, 'product_id');
   @override
   Widget build(BuildContext c) => FormBody(
     keyForm: key,
+    message: widget.serverError,
     onSave: () {
       if (key.currentState!.validate()) {
         Navigator.pop(c, {
           'patient_id': patient,
           'site_id': site,
-          'reference': ref.text,
+          'reference': AccountFields.tidy(ref.text),
           'prescribed_on': DateTime.now().toIso8601String().substring(0, 10),
-          'prescriber_name': doctor.text,
+          'prescriber_name': AccountFields.tidy(doctor.text),
           'items': [
             {
               'product_id': product,
-              'quantity_prescribed': double.parse(
-                qty.text.replaceAll(',', '.'),
-              ),
-              if (dosage.text.isNotEmpty) 'dosage': dosage.text,
-              'frequency': frequency.text,
-              'duration': duration.text,
+              // Le validateur a déjà vérifié que c'est un nombre > 0.
+              'quantity_prescribed': parseQuantity(qty.text),
+              'dosage': AccountFields.tidy(dosage.text),
+              'frequency': AccountFields.tidy(frequency.text),
+              'duration': AccountFields.tidy(duration.text),
             },
           ],
         });
@@ -1188,8 +1474,12 @@ class _PrescriptionFormState extends State<PrescriptionForm> {
         (v) => site = v,
         (v) => '${v['name']}',
       ),
-      field(ref, 'Référence'),
-      field(doctor, 'Prescripteur'),
+      field(ref, 'Référence', check: (v) => FormFields.label(v, max: 80)),
+      field(
+        doctor,
+        'Prescripteur',
+        check: (v) => AccountFields.name(v, max: 190),
+      ),
       drop(
         'Médicament',
         widget.options['products']!,
@@ -1197,98 +1487,31 @@ class _PrescriptionFormState extends State<PrescriptionForm> {
         (v) => product = v,
         (v) => '${v['code']} · ${v['name']}',
       ),
-      field(qty, 'Quantité prescrite'),
-      field(dosage, 'Posologie', required: false),
-      field(frequency, 'Fréquence'),
-      field(duration, 'Durée du traitement'),
+      TextFormField(
+        key: const ValueKey('prescription-quantity'),
+        controller: qty,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(labelText: 'Quantité prescrite'),
+        validator: positiveQuantity,
+      ),
+      // Le serveur exige la posologie : elle est donc obligatoire ici aussi
+      // (avant, l'ordonnance était refusée sans explication ; vu le 22/12/2026).
+      field(dosage, 'Posologie', check: _treatmentText),
+      field(frequency, 'Fréquence', check: _treatmentText),
+      field(duration, 'Durée du traitement', check: _treatmentText),
     ],
   );
 }
 
-class DispensationForm extends StatefulWidget {
-  const DispensationForm({super.key, required this.options});
-  final Map<String, List<Map<String, dynamic>>> options;
-  @override
-  State<DispensationForm> createState() => _DispensationFormState();
-}
-
-class _DispensationFormState extends State<DispensationForm> {
-  final key = GlobalKey<FormState>(),
-      ref = TextEditingController(
-        text: 'DIS-${DateTime.now().millisecondsSinceEpoch}',
-      ),
-      qty = TextEditingController();
-  String? prescription, patient, site, item, product;
-  @override
-  Widget build(BuildContext c) {
-    final all = widget.options['prescriptions']!;
-    final lines = prescription == null
-        ? <Map<String, dynamic>>[]
-        : (all.firstWhere((p) => '${p['id']}' == prescription)['items'] as List)
-              .cast<Map<String, dynamic>>();
-    return FormBody(
-      keyForm: key,
-      onSave: () {
-        if (key.currentState!.validate()) {
-          Navigator.pop(c, {
-            'reference': ref.text,
-            'patient_id': patient,
-            'prescription_id': prescription,
-            'site_id': site,
-            'dispensed_at': DateTime.now().toIso8601String(),
-            'allow_partial': true,
-            'items': [
-              {
-                'prescription_item_id': item,
-                'product_id': product,
-                'quantity': double.parse(qty.text.replaceAll(',', '.')),
-              },
-            ],
-          });
-        }
-      },
-      children: [
-        drop(
-          'Ordonnance validée',
-          all,
-          prescription,
-          (v) {
-            setState(() {
-              prescription = v;
-              final p = all.firstWhere((x) => '${x['id']}' == v);
-              patient = '${p['patient_id']}';
-              site = '${p['site_id']}';
-              item = null;
-            });
-          },
-          (v) => '${v['reference']} · ${v['patient']?['last_name'] ?? ''}',
-        ),
-        field(ref, 'Référence'),
-        if (prescription != null)
-          drop(
-            'Produit prescrit',
-            lines,
-            item,
-            (v) {
-              item = v;
-              product =
-                  '${lines.firstWhere((x) => '${x['id']}' == v)['product_id']}';
-            },
-            (v) =>
-                '${v['product']?['name']} · prescrit ${v['quantity_prescribed']}',
-          ),
-        field(qty, 'Quantité à dispenser'),
-      ],
-    );
-  }
-}
-
+/// Le formulaire pour dire oui ou non à une ordonnance.
 class ClinicalValidationForm extends StatefulWidget {
   const ClinicalValidationForm({super.key});
   @override
   State<ClinicalValidationForm> createState() => _ClinicalValidationFormState();
 }
 
+/// Ce que « ClinicalValidationForm » retient pendant qu'on s'en sert.
 class _ClinicalValidationFormState extends State<ClinicalValidationForm> {
   final key = GlobalKey<FormState>();
   final notes = TextEditingController();
@@ -1296,17 +1519,20 @@ class _ClinicalValidationFormState extends State<ClinicalValidationForm> {
   String decision = 'approve';
   bool protocol = false, dosage = false, contraindications = false;
 
+  /// Le message qui explique pourquoi on ne peut pas encore enregistrer (nul = rien à dire).
+  String? _blockedMessage;
+
   @override
   Widget build(BuildContext context) => FormBody(
     keyForm: key,
+    message: _blockedMessage,
     onSave: () {
       if (!key.currentState!.validate()) return;
       if (decision == 'approve' &&
           (!protocol || !dosage || !contraindications)) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Confirmez les trois contrôles cliniques.'),
-          ),
+        // Écrit dans la fenêtre : un message en bas resterait caché derrière.
+        setState(
+          () => _blockedMessage = 'Confirmez les trois contrôles cliniques.',
         );
         return;
       }
@@ -1321,31 +1547,42 @@ class _ClinicalValidationFormState extends State<ClinicalValidationForm> {
       });
     },
     children: [
-      DropdownButtonFormField<String>(
+      AppSelectField<String>(
         initialValue: decision,
         decoration: const InputDecoration(labelText: 'Décision clinique'),
         items: const [
           DropdownMenuItem(value: 'approve', child: Text('Approuver')),
           DropdownMenuItem(value: 'reject', child: Text('Rejeter')),
         ],
-        onChanged: (value) => setState(() => decision = value ?? 'approve'),
+        onChanged: (value) => setState(() {
+          decision = value ?? 'approve';
+          _blockedMessage = null;
+        }),
       ),
       if (decision == 'approve') ...[
         CheckboxListTile(
           value: protocol,
           title: const Text('Protocole thérapeutique vérifié'),
-          onChanged: (value) => setState(() => protocol = value ?? false),
+          onChanged: (value) => setState(() {
+            protocol = value ?? false;
+            _blockedMessage = null;
+          }),
         ),
         CheckboxListTile(
           value: dosage,
           title: const Text('Posologie et durée vérifiées'),
-          onChanged: (value) => setState(() => dosage = value ?? false),
+          onChanged: (value) => setState(() {
+            dosage = value ?? false;
+            _blockedMessage = null;
+          }),
         ),
         CheckboxListTile(
           value: contraindications,
           title: const Text('Allergies et contre-indications vérifiées'),
-          onChanged: (value) =>
-              setState(() => contraindications = value ?? false),
+          onChanged: (value) => setState(() {
+            contraindications = value ?? false;
+            _blockedMessage = null;
+          }),
         ),
       ] else
         TextFormField(
@@ -1353,9 +1590,7 @@ class _ClinicalValidationFormState extends State<ClinicalValidationForm> {
           decoration: const InputDecoration(labelText: 'Motif du rejet'),
           minLines: 2,
           maxLines: 4,
-          validator: (value) => value == null || value.trim().length < 5
-              ? 'Indiquez un motif précis.'
-              : null,
+          validator: FormFields.reason,
         ),
       TextFormField(
         controller: notes,
@@ -1367,25 +1602,43 @@ class _ClinicalValidationFormState extends State<ClinicalValidationForm> {
   );
 }
 
+/// La forme commune de ces formulaires.
 class FormBody extends StatelessWidget {
   const FormBody({
     super.key,
     required this.keyForm,
     required this.children,
     required this.onSave,
+    this.message,
   });
   final GlobalKey<FormState> keyForm;
   final List<Widget> children;
   final VoidCallback onSave;
+
+  /// Un message rouge montré juste au-dessus des boutons (nul = rien).
+  final String? message;
   @override
   Widget build(BuildContext c) => SingleChildScrollView(
     padding: const EdgeInsets.all(20),
     child: Form(
       key: keyForm,
+      onChanged: AppChangesScope.onChanged(c),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final w in children) ...[w, const SizedBox(height: 12)],
+          // Le message est dans la fenêtre, donc toujours visible.
+          if (message != null) ...[
+            Text(
+              message!,
+              key: const ValueKey('form-blocked-message'),
+              style: TextStyle(
+                color: AppTheme.red,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               Expanded(
@@ -1401,21 +1654,58 @@ class FormBody extends StatelessWidget {
   );
 }
 
-Widget field(TextEditingController c, String label, {bool required = true}) =>
-    TextFormField(
-      controller: c,
-      decoration: InputDecoration(labelText: label),
-      validator: (v) => required && (v == null || v.trim().isEmpty)
+/// Une phrase simple pour une erreur du serveur (utilisable partout dans ce fichier).
+String apiErrorText(DioException e) {
+  final d = e.response?.data;
+  if (d is Map && d['errors'] is Map && (d['errors'] as Map).isNotEmpty) {
+    final value = (d['errors'] as Map).values.first;
+    return value is List && value.isNotEmpty ? '${value.first}' : '$value';
+  }
+  return d is Map && d['message'] != null
+      ? '${d['message']}'
+      : 'Opération impossible.';
+}
+
+/// Lit un nombre écrit par la personne (la virgule est acceptée). Nul si ce n'est pas un nombre.
+double? parseQuantity(String? text) => FormFields.parse(text);
+
+/// Vérifie qu'une quantité est un nombre plus grand que zéro.
+String? positiveQuantity(String? v) => FormFields.number(v);
+
+/// Le nom ou le prénom d'un patient.
+String? _personName(String? v) => AccountFields.name(v, max: 120);
+
+/// Une posologie : « < 38° » y est permis.
+String? _treatmentText(String? v) => FormFields.label(v, max: 190, tags: true);
+
+/// Une case du formulaire. [check] est sa règle ; sans règle, la case
+/// [required] doit juste être remplie.
+Widget field(
+  TextEditingController c,
+  String label, {
+  bool required = true,
+  String? helper,
+  TextInputType? keyboard,
+  String? Function(String?)? check,
+}) => TextFormField(
+  controller: c,
+  // Le message rouge s'efface dès qu'on corrige le champ (vu le 22/12/2026).
+  autovalidateMode: AutovalidateMode.onUserInteraction,
+  keyboardType: keyboard,
+  decoration: InputDecoration(labelText: label, helperText: helper),
+  validator:
+      check ??
+      (v) => required && (v == null || v.trim().isEmpty)
           ? 'Champ obligatoire.'
           : null,
-    );
+);
 Widget drop(
   String label,
   List<Map<String, dynamic>> values,
   String? value,
   ValueChanged<String?> changed,
   String Function(Map<String, dynamic>) labelOf,
-) => DropdownButtonFormField<String>(
+) => AppSelectField<String>(
   initialValue: value,
   decoration: InputDecoration(labelText: label),
   items: values
@@ -1429,3 +1719,8 @@ Widget drop(
   onChanged: changed,
   validator: (v) => v == null ? 'Sélection obligatoire.' : null,
 );
+
+/// Une copie complète d'une saisie (listes comprises), gardée avant l'envoi
+/// car l'envoi peut y ajouter un identifiant.
+Map<String, dynamic> jsonCopy(Map<String, dynamic> data) =>
+    (jsonDecode(jsonEncode(data)) as Map).cast<String, dynamic>();

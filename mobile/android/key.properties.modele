@@ -1,0 +1,11 @@
+# Modèle : copier ce fichier sous le nom key.properties, puis le remplir.
+# key.properties est ignoré par Git : ne jamais le partager.
+
+# Le chemin du fichier de la clé, avec des barres / (exemple : C:/Users/moi/pharmacare-production.jks).
+storeFile=
+# Le mot de passe du fichier de la clé.
+storePassword=
+# Le nom de la clé dans le fichier.
+keyAlias=pharmacare
+# Le mot de passe de la clé (le même que storePassword avec le format PKCS12).
+keyPassword=

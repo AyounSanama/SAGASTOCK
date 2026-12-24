@@ -8,11 +8,13 @@ use App\Models\SetupProgress;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
+/** Retient les étapes faites dans l'assistant de configuration. */
 class ConfigurationWorkflowService
 {
     public const REQUEST_KEY = '_flow';
     private const SESSION_KEY = 'configuration_workflow_id';
 
+    /** Commence un parcours. */
     public function start(Request $request, ConfigurationFlowType $type): SetupProgress
     {
         $states = $this->initialStates($type);
@@ -37,6 +39,7 @@ class ConfigurationWorkflowService
         return $progress;
     }
 
+    /** Retrouve le parcours en cours. */
     public function resolve(
         Request $request,
         ConfigurationFlowType $fallback = ConfigurationFlowType::InitialConfiguration,
@@ -85,6 +88,7 @@ class ConfigurationWorkflowService
         return $progress;
     }
 
+    /** Marque une étape comme faite et ouvre la suivante. */
     public function complete(SetupProgress $progress, int $step): void
     {
         $completed = collect($progress->completed_steps ?? [])
@@ -108,6 +112,7 @@ class ConfigurationWorkflowService
         ]);
     }
 
+    /** Demande de refaire les étapes à partir d’ici. */
     public function invalidateFrom(SetupProgress $progress, int $step): void
     {
         $completed = collect($progress->completed_steps ?? [])
@@ -125,11 +130,13 @@ class ConfigurationWorkflowService
         ]);
     }
 
+    /** Ajoute le numéro du parcours à une adresse. */
     public function parameters(SetupProgress $progress, array $parameters = []): array
     {
         return [...$parameters, self::REQUEST_KEY => $progress->workflow_id];
     }
 
+    /** Garde le numéro du parcours s’il était dans la demande. */
     public function requestParameters(
         Request $request,
         SetupProgress $progress,
@@ -143,6 +150,7 @@ class ConfigurationWorkflowService
         return $parameters;
     }
 
+    /** Retient une information pour les étapes suivantes. */
     public function remember(SetupProgress $progress, string $key, mixed $value): void
     {
         $progress->update([
@@ -150,6 +158,7 @@ class ConfigurationWorkflowService
         ]);
     }
 
+    /** Garde un brouillon. */
     public function saveDraft(SetupProgress $progress, int $step, array $payload): void
     {
         $safe = collect($payload)
@@ -175,6 +184,7 @@ class ConfigurationWorkflowService
         $progress->update(['drafts' => $drafts, 'step_states' => $states]);
     }
 
+    /** Reprend un brouillon. */
     public function restoreDraft(Request $request, SetupProgress $progress, int $step): void
     {
         if (! $request->hasSession()) return;
@@ -185,6 +195,7 @@ class ConfigurationWorkflowService
         }
     }
 
+    /** L’état de chaque étape. */
     public function states(SetupProgress $progress): array
     {
         return $progress->step_states
@@ -194,6 +205,7 @@ class ConfigurationWorkflowService
             );
     }
 
+    /** L’état des étapes au départ. */
     private function initialStates(ConfigurationFlowType $type): array
     {
         $states = [];
@@ -208,6 +220,7 @@ class ConfigurationWorkflowService
         return $states;
     }
 
+    /** Retrouve l’état des étapes avec la liste des étapes faites. */
     private function statesFromCompleted(array $completed, int $current): array
     {
         $states = [];
@@ -223,6 +236,7 @@ class ConfigurationWorkflowService
         return $states;
     }
 
+    /** Passe une étape à « faite » et ouvre la suivante. */
     private function transitionToValid(SetupProgress $progress, int $step): array
     {
         $states = $this->states($progress);
@@ -237,6 +251,7 @@ class ConfigurationWorkflowService
         return $states;
     }
 
+    /** Les états, quand il faut refaire des étapes. */
     private function invalidatedStates(SetupProgress $progress, int $step): array
     {
         $states = $this->states($progress);

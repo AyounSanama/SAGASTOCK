@@ -50,6 +50,12 @@
                         @endif
                     </div>
                 </div>
+                {{-- Le journal d'audit : tout ce qui a été fait dans l'application. --}}
+                @if($actor->hasPermission('audit.view'))
+                <a class="{{ request()->routeIs('sago.audit') ? 'active' : '' }}" href="{{ route('sago.audit') }}">
+                    <span class="nav-icon material-symbols-outlined">history</span><span class="nav-text">{{ __('Journal d’audit') }}</span>
+                </a>
+                @endif
             @else
                 @foreach ($navigationItems as $item)
                     @continue(!$item['url'] || $item['key'] === 'profile' || ! ($item['menu'] ?? true))

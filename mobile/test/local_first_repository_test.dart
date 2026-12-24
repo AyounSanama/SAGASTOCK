@@ -1,3 +1,4 @@
+// Vérifie la copie locale et la file d'attente.
 import 'dart:convert';
 
 import 'package:dio/dio.dart';

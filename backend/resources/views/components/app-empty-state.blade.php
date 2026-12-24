@@ -1,3 +1,4 @@
+{{-- Ce qu'on montre quand il n'y a rien. --}}
 @props(['title', 'description' => null, 'icon' => 'inbox'])
 <div {{ $attributes->class('app-empty-state') }}>
     <span class="material-symbols-outlined" aria-hidden="true">{{ $icon }}</span>

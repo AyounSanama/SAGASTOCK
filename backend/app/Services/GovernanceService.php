@@ -6,6 +6,7 @@ use App\Models\Role;
 use App\Models\Site;
 use App\Models\User;
 
+/** Dit qui commande qui : les cinq rôles et leurs limites. */
 class GovernanceService
 {
     public const SITE_DELEGABLE_PERMISSIONS = [
@@ -47,11 +48,13 @@ class GovernanceService
         'supervisor' => self::SITE_USER,
     ];
 
+    /** Donne le vrai nom d’un rôle qui avait un ancien nom. */
     public function canonicalCode(string $code): string
     {
         return self::LEGACY_ALIASES[$code] ?? $code;
     }
 
+    /** Le rôle principal de la personne. */
     public function roleCode(User $user): ?string
     {
         $codes = $user->roles()->pluck('roles.code')
@@ -66,6 +69,7 @@ class GovernanceService
         return null;
     }
 
+    /** Quel tableau de bord montrer à cette personne. */
     public function dashboard(User $user): string
     {
         return match ($this->roleCode($user)) {
@@ -131,6 +135,33 @@ class GovernanceService
             && $this->canonicalCode($role->code) === self::COORDINATION_ADMIN;
     }
 
+    /**
+     * Quand on change le rôle d'un compte : doit-il être en « lecture seule » ?
+     * À appeler AVANT d'enregistrer le nouveau rôle.
+     *
+     * @param  iterable<Role>  $roles
+     */
+    public function readOnlyAfterRoleChange(User $actor, User $target, iterable $roles): bool
+    {
+        // Le nouveau rôle est-il « Admin Coordination » ?
+        $becomesCoordination = collect($roles)
+            ->contains(fn (Role $role) => $this->canonicalCode($role->code) === self::COORDINATION_ADMIN);
+
+        // Non : la lecture seule ne concerne que la Coordination.
+        if (! $becomesCoordination) {
+            return false;
+        }
+
+        // Il l'était déjà : on ne change rien, ni en plus ni en moins.
+        if ($this->roleCode($target) === self::COORDINATION_ADMIN) {
+            return (bool) $target->read_only;
+        }
+
+        // Il le devient : lecture seule si c'est une Coordination qui le nomme.
+        return $this->roleCode($actor) === self::COORDINATION_ADMIN;
+    }
+
+    /** Le premier rôle que la personne peut donner. */
     public function assignableCode(User $actor): ?string
     {
         return $this->assignableCodes($actor)[0] ?? null;
@@ -174,6 +205,13 @@ class GovernanceService
      * uniquement par un rôle officiel, sur un compte de son périmètre dont le rôle
      * est placé sous le sien, et jamais sur son propre compte (géré par le Profil).
      */
+    /** Est-ce un compte de FOSA (Admin Site ou Utilisateur Site) ? */
+    public function isSiteRole(User $user): bool
+    {
+        return in_array($this->roleCode($user), [self::SITE_ADMIN, self::SITE_USER], true);
+    }
+
+    /** Dit si la personne peut agir sur ce compte. */
     public function canManageUser(User $actor, User $target): bool
     {
         $actorCode = $this->roleCode($actor);
@@ -187,17 +225,5 @@ class GovernanceService
             : in_array($targetCode, $this->assignableCodes($actor), true);
 
         return $allowed && app(UserScopeService::class)->canAccess($actor, $target);
-    }
-
-    public function assertCanManageUser(User $actor, User $target): void
-    {
-        abort_unless($this->canManageUser($actor, $target), 403, 'Vous ne pouvez pas gérer ce compte.');
-    }
-
-    public function siteBelongsToProject(string $siteId, string $projectId): bool
-    {
-        return Site::whereKey($siteId)
-            ->whereHas('healthFacility.projects', fn ($query) => $query->whereKey($projectId))
-            ->exists();
     }
 }

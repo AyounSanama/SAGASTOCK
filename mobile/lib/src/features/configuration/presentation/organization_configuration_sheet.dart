@@ -4,7 +4,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../data/platform_configuration_service.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/data/time_zones.dart';
 
+/// Ouvre la fenêtre des réglages.
 Future<bool?> showOrganizationConfigurationSheet({
   required BuildContext context,
   required String organizationId,
@@ -18,6 +21,7 @@ Future<bool?> showOrganizationConfigurationSheet({
       _ConfigurationForm(organizationId: organizationId, category: category),
 );
 
+/// Le formulaire des réglages.
 class _ConfigurationForm extends StatefulWidget {
   const _ConfigurationForm({
     required this.organizationId,
@@ -29,6 +33,7 @@ class _ConfigurationForm extends StatefulWidget {
   State<_ConfigurationForm> createState() => _ConfigurationFormState();
 }
 
+/// Ce que « _ConfigurationForm » retient pendant qu'on s'en sert.
 class _ConfigurationFormState extends State<_ConfigurationForm> {
   final _service = PlatformConfigurationService();
   final _formKey = GlobalKey<FormState>();
@@ -46,6 +51,7 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
     values = {..._defaults(key), ...?current?.cast<String, dynamic>()};
   }
 
+  /// Les réglages de départ.
   Map<String, dynamic> _defaults(String category) => switch (category) {
     'general' => {
       'default_language': 'fr',
@@ -84,6 +90,7 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
     },
   };
 
+  /// Passe à la suite.
   Future<void> _continue() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -136,7 +143,7 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
           if (error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: Text(error!, style: const TextStyle(color: AppTheme.red)),
+              child: Text(error!, style: TextStyle(color: AppTheme.red)),
             ),
           Row(
             children: [
@@ -166,6 +173,7 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
     ),
   );
 
+  /// Les cases de cette famille de réglages.
   List<Widget> _fields() => switch (key) {
     'general' => [
       _select('Langue principale', 'default_language', const {
@@ -174,11 +182,9 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
         'es': 'Español',
         'pt': 'Português',
       }),
-      _select('Fuseau horaire', 'timezone', const {
-        'Africa/Douala': 'Africa/Douala',
-        'Africa/Dakar': 'Africa/Dakar',
-        'Africa/Kinshasa': 'Africa/Kinshasa',
-        'UTC': 'UTC',
+      // Tous les fuseaux du site : on écrit trois lettres pour trouver le sien.
+      _select('Fuseau horaire', 'timezone', {
+        for (final zone in timeZones) zone: zone,
       }),
       _select('Paramètres régionaux', 'locale', const {
         'fr_FR': 'Français',
@@ -262,10 +268,11 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
     ],
   };
 
+  /// Une liste à choisir.
   Widget _select<T>(String label, String name, Map<T, String> options) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 14),
-        child: DropdownButtonFormField<T>(
+        child: AppSelectField<T>(
           initialValue: options.keys.contains(values[name])
               ? values[name] as T
               : options.keys.first,
@@ -282,6 +289,7 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
         ),
       );
 
+  /// Un bouton oui ou non.
   Widget _toggle(String label, String name) => SwitchListTile(
     contentPadding: EdgeInsets.zero,
     title: Text(label),
@@ -289,6 +297,7 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
     onChanged: (value) => setState(() => values[name] = value),
   );
 
+  /// Une case pour un nombre.
   Widget _number(String label, String name, int min, int max) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
     child: AppTextField(
@@ -309,6 +318,7 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
   );
 }
 
+/// L'aperçu de ce qui va changer.
 class _PreviewDialog extends StatelessWidget {
   const _PreviewDialog({required this.preview});
   final Map<String, dynamic> preview;
@@ -325,7 +335,7 @@ class _PreviewDialog extends StatelessWidget {
             children: [
               Text(
                 '${preview['current_configuration_version']} → ${preview['next_configuration_version']}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.w800,
                   color: AppTheme.orange,
                 ),
@@ -346,10 +356,7 @@ class _PreviewDialog extends StatelessWidget {
                         ),
                         Text(
                           'Avant : ${change['old'] ?? 'Non défini'}',
-                          style: const TextStyle(
-                            color: AppTheme.muted,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: AppTheme.muted, fontSize: 12),
                         ),
                         Text(
                           'Après : ${change['new'] ?? 'Non défini'}',

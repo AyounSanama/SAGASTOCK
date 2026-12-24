@@ -2,15 +2,28 @@ import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/data/session_organizations.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/data/local_first_repository.dart';
 
+/// Le stock : ce qui reste, ce qui entre, ce qui sort.
 class StockService {
-  StockService({ApiClient? client}) {
+  StockService({
+    ApiClient? client,
+    AppDatabase? database,
+    LocalFirstRepository? repository,
+  }) {
     _client = client ?? ApiClient();
-    _operations = OfflineOperationService(client: _client);
-    _repository = LocalFirstRepository(client: _client, storage: _storage);
+    _operations = OfflineOperationService(client: _client, database: database);
+    _repository =
+        repository ??
+        LocalFirstRepository(
+          client: _client,
+          storage: _storage,
+          database: database,
+        );
   }
 
   late final ApiClient _client;
@@ -18,16 +31,20 @@ class StockService {
   late final LocalFirstRepository _repository;
   final _storage = const FlutterSecureStorage();
 
+  /// Joint la clé de la personne à la demande.
   Future<Options> _authorized() async => Options(
     headers: {
       'Authorization': 'Bearer ${await _storage.read(key: 'auth_token')}',
     },
   );
 
-  Future<List<Map<String, dynamic>>> organizations() async {
-    return _cachedList('/organizations', 'offline_organizations');
-  }
+  /// Les organisations de la personne.
+  Future<List<Map<String, dynamic>>> organizations() => sessionOrganizations(
+    _storage,
+    () => _cachedList('/organizations', 'offline_organizations'),
+  );
 
+  /// Ce qui reste en stock.
   Future<List<Map<String, dynamic>>> balances(String organizationId) async {
     await _operations.synchronize();
     return _cachedList(
@@ -36,6 +53,7 @@ class StockService {
     );
   }
 
+  /// Les entrées et les sorties.
   Future<List<Map<String, dynamic>>> movements(String organizationId) async {
     return _cachedList(
       '/organizations/$organizationId/stocks/movements',
@@ -43,6 +61,70 @@ class StockService {
     );
   }
 
+  /// Combien d'actions attendent d'être envoyées.
+  Stream<int> pendingCount() => _repository.pendingCount();
+
+  /// Les quarantaines et les destructions.
+  Future<List<Map<String, dynamic>>> holds(String organizationId) =>
+      _cachedList(
+        '/organizations/$organizationId/stocks/holds',
+        _holdsKey(organizationId),
+      );
+
+  /// Le nom de la liste des quarantaines gardée sur le téléphone.
+  static String _holdsKey(String organizationId) =>
+      'offline_stock_holds_$organizationId';
+
+  /// Met des boîtes en quarantaine : elles sortent du stock disponible.
+  /// Rend faux si cela attend le réseau : la ligne est déjà dans la liste.
+  /// [balance] : la ligne de stock choisie (site, lot et médicament).
+  Future<bool> quarantine(
+    String organizationId, {
+    required Map<String, dynamic> balance,
+    required double quantity,
+    required String reason,
+  }) {
+    final data = <String, dynamic>{
+      'site_id': balance['site_id'],
+      'batch_id': balance['batch_id'],
+      'hold_type': 'quarantine',
+      'quantity': quantity,
+      'reason': reason,
+    };
+    return _repository.mutate(
+      collection: _holdsKey(organizationId),
+      organizationId: organizationId,
+      endpoint: '/organizations/$organizationId/stocks/holds',
+      method: 'POST',
+      payload: data,
+      optimisticPayload: {
+        ...data,
+        'status': 'active',
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'site': balance['site'],
+        'batch': {...?balance['batch'] as Map?, 'product': balance['product']},
+      },
+    );
+  }
+
+  /// Libère une quarantaine : les boîtes reviennent dans le stock.
+  /// Rend faux si cela attend le réseau.
+  Future<bool> releaseHold(
+    String organizationId,
+    Map<String, dynamic> hold,
+    String reason,
+  ) => _repository.mutate(
+    collection: _holdsKey(organizationId),
+    organizationId: organizationId,
+    endpoint:
+        '/organizations/$organizationId/stocks/holds/${hold['id']}/release',
+    method: 'POST',
+    remoteId: '${hold['id']}',
+    payload: {'reason': reason},
+    optimisticPayload: {...hold, 'status': 'released'},
+  );
+
+  /// Les lots.
   Future<List<Map<String, dynamic>>> batches(
     String organizationId, {
     String search = '',
@@ -52,14 +134,14 @@ class StockService {
       if (search.trim().isNotEmpty) 'search': search.trim(),
       if (status.isNotEmpty) 'status': status,
     };
-    final suffix = '${status}_${search.trim()}';
     return _cachedList(
       '/organizations/$organizationId/catalog/batches',
-      'offline_batches_${organizationId}_$suffix',
+      batchListKey(organizationId, status: status, search: search),
       queryParameters: query,
     );
   }
 
+  /// Les choix pour un lot.
   Future<Map<String, List<Map<String, dynamic>>>> batchOptions(
     String organizationId,
   ) async {
@@ -77,7 +159,11 @@ class StockService {
     return {'products': results[0], 'suppliers': results[1]};
   }
 
-  Future<void> saveBatch(
+  /// Enregistre un lot. Rend vrai si le serveur l'a reçu, faux s'il attend
+  /// sur le téléphone (pas d'Internet) : il apparaît tout de suite dans la
+  /// liste, marqué « en attente », et part au retour du réseau.
+  /// [current] : la fiche déjà affichée (pour garder le nom du produit).
+  Future<bool> saveBatch(
     String organizationId, {
     String? id,
     required String productId,
@@ -89,6 +175,8 @@ class StockService {
     String? currency,
     String? origin,
     required String status,
+    Map<String, dynamic>? current,
+    Map<String, dynamic>? product,
   }) async {
     final path = '/organizations/$organizationId/catalog/batches';
     final data = <String, dynamic>{
@@ -103,45 +191,69 @@ class StockService {
       'origin': origin?.trim(),
       'status': status,
     };
-    id == null
-        ? await _client.dio.post<void>(
-            path,
-            data: data,
-            options: await _authorized(),
-          )
-        : await _client.dio.put<void>(
-            '$path/$id',
-            data: data,
-            options: await _authorized(),
-          );
-  }
-
-  Future<void> archiveBatch(String organizationId, String id) async {
-    await _client.dio.delete<void>(
-      '/organizations/$organizationId/catalog/batches/$id',
-      options: await _authorized(),
+    return _repository.mutate(
+      collection: batchListKey(organizationId),
+      organizationId: organizationId,
+      endpoint: id == null ? path : '$path/$id',
+      method: id == null ? 'POST' : 'PUT',
+      payload: data,
+      remoteId: id,
+      optimisticPayload: {...?current, ...data, 'product': ?product},
     );
   }
 
-  Future<void> restoreBatch(String organizationId, String id) async {
-    await _client.dio.post<void>(
-      '/organizations/$organizationId/catalog/batches/archived/$id/restore',
-      options: await _authorized(),
-    );
-  }
+  /// Le nom de la liste des lots gardée pour un filtre donné.
+  static String batchListKey(
+    String organizationId, {
+    String status = '',
+    String search = '',
+  }) => 'offline_batches_${organizationId}_${status}_${search.trim()}';
 
-  Future<void> compensate(
+  /// Range un lot aux archives. Rend faux si cela attend le réseau.
+  Future<bool> archiveBatch(String organizationId, String id) =>
+      _repository.mutateEntityState(
+        collection: batchListKey(organizationId),
+        organizationId: organizationId,
+        remoteId: id,
+        endpoint: '/organizations/$organizationId/catalog/batches/$id',
+        deleted: true,
+        method: 'DELETE',
+      );
+
+  /// Ressort un lot des archives. Rend faux si cela attend le réseau.
+  Future<bool> restoreBatch(
+    String organizationId,
+    String id,
+  ) => _repository.mutateEntityState(
+    collection: batchListKey(organizationId, status: 'archived'),
+    organizationId: organizationId,
+    remoteId: id,
+    endpoint:
+        '/organizations/$organizationId/catalog/batches/archived/$id/restore',
+    // Le lot quitte la liste des archives du téléphone.
+    deleted: true,
+  );
+
+  /// Corrige une erreur avec un mouvement contraire.
+  /// Rend vrai si c'est parti au serveur, faux si c'est gardé sur le
+  /// téléphone (pas d'Internet) pour être envoyé plus tard.
+  /// Un refus du serveur remonte comme une erreur.
+  Future<bool> compensate(
     String organizationId,
     String movementId,
     String reason,
-  ) async {
-    await _client.dio.post<void>(
-      '/organizations/$organizationId/stocks/movements/$movementId/compensate',
-      data: {'reason': reason.trim()},
-      options: await _authorized(),
+  ) {
+    return _operations.execute(
+      method: 'POST',
+      endpoint:
+          '/organizations/$organizationId/stocks/movements/$movementId/compensate',
+      payload: {'reason': reason.trim()},
+      entityType: 'stocks',
+      organizationId: organizationId,
     );
   }
 
+  /// Propose les lots qui périment en premier.
   Future<List<Map<String, dynamic>>> fefo(
     String organizationId, {
     required String siteId,
@@ -161,6 +273,7 @@ class StockService {
         .cast<Map<String, dynamic>>();
   }
 
+  /// Les choix pour une entrée ou une sortie.
   Future<Map<String, List<Map<String, dynamic>>>> movementOptions(
     String organizationId,
   ) async {
@@ -172,13 +285,19 @@ class StockService {
     return _optionsFrom(data);
   }
 
-  Future<void> createMovement(
+  /// Enregistre une entrée ou une sortie.
+  /// Rend vrai si c'est parti au serveur, faux si c'est gardé sur le
+  /// téléphone (pas d'Internet) pour être envoyé plus tard.
+  Future<bool> createMovement(
     String organizationId, {
     required String siteId,
     required String batchId,
     required String movementType,
     required double quantity,
     String? reason,
+    String? productId,
+    String? newBatchNumber,
+    DateTime? newBatchExpiresOn,
   }) async {
     final path = '/organizations/$organizationId/stocks/movements';
     final clientReference = const Uuid().v4();
@@ -186,11 +305,17 @@ class StockService {
       'client_reference': clientReference,
       'site_id': siteId,
       'batch_id': batchId,
+      // « new » : premier stock d'un lot encore inconnu (numéro et expiration).
+      'product_id': ?productId,
+      if (batchId == 'new') 'new_batch_number': newBatchNumber,
+      if (batchId == 'new' && newBatchExpiresOn != null)
+        'new_batch_expires_on':
+            '${newBatchExpiresOn.year.toString().padLeft(4, '0')}-${newBatchExpiresOn.month.toString().padLeft(2, '0')}-${newBatchExpiresOn.day.toString().padLeft(2, '0')}',
       'movement_type': movementType,
       'quantity': quantity,
       if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
     };
-    await _operations.execute(
+    return _operations.execute(
       method: 'POST',
       endpoint: path,
       payload: data,
@@ -199,6 +324,7 @@ class StockService {
     );
   }
 
+  /// Lit la copie gardée.
   Future<List<Map<String, dynamic>>> _cachedList(
     String path,
     String cacheKey, {
@@ -214,12 +340,15 @@ class StockService {
     );
   }
 
+  /// Range les choix.
   Map<String, List<Map<String, dynamic>>> _optionsFrom(
     Map<String, dynamic> data,
   ) => {
     'sites': (data['sites'] as List<dynamic>? ?? [])
         .cast<Map<String, dynamic>>(),
     'batches': (data['batches'] as List<dynamic>? ?? [])
+        .cast<Map<String, dynamic>>(),
+    'products': (data['products'] as List<dynamic>? ?? [])
         .cast<Map<String, dynamic>>(),
   };
 }

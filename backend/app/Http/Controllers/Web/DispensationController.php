@@ -3,22 +3,25 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Api\V1\DispensationController as ClinicalApiController;
+use App\Support\LocalTime;
 use App\Http\Controllers\Controller;
 use App\Models\Dispensation;
 use App\Models\Organization;
-use App\Models\Patient;
 use App\Models\Prescription;
-use App\Models\Product;
 use App\Models\Site;
 use App\Services\UserScopeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use App\Support\FormFields;
 
+/** Les patients, leurs ordonnances et les médicaments remis. */
 class DispensationController extends Controller
 {
     public function __construct(private UserScopeService $scopes, private ClinicalApiController $clinical) {}
 
+    /** Montre les patients, ordonnances et remises. */
     public function index(Request $request): View
     {
         abort_unless($request->user()->hasPermission('dispensations.view') || $request->user()->hasPermission('dispensing.view'), 403);
@@ -28,36 +31,51 @@ class DispensationController extends Controller
             : ($organizations->firstWhere('id', $request->user()->organization_id) ?? $organizations->first());
         abort_if(! $organization, $request->filled('organization_id') ? 404 : 403);
         $siteIds = $this->scopes->sites($request->user())->where('organization_id', $organization->id)->pluck('id');
-        $patients = Patient::where('organization_id', $organization->id)->orderBy('last_name')->orderBy('first_name')->get();
+        // Seulement les patients des sites de cet utilisateur, jamais ceux des autres FOSA.
+        $patients = $this->scopes->patients($request->user(), $organization)->orderBy('last_name')->orderBy('first_name')->get();
         $prescriptions = Prescription::with(['patient', 'site', 'items.product'])->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)->latest('prescribed_on')->get();
         $dispensations = Dispensation::with(['patient', 'prescription', 'site', 'items.product', 'items.batch'])->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)->latest('dispensed_at')->get();
         $sites = Site::with('healthFacility:id,name')->whereIn('id', $siteIds)->orderBy('name')->get();
-        $products = Product::where('organization_id', $organization->id)->where('is_active', true)->orderBy('name')->get();
+        // Les mêmes produits que le téléphone : ceux de la Liste standard des sites.
+        $products = app(\App\Services\SiteProductScope::class)->allowed($organization, $siteIds)->where('is_active', true)->orderBy('name')->get();
         return view('dispensations.index', compact('organizations', 'organization', 'patients', 'prescriptions', 'dispensations', 'sites', 'products'));
     }
 
+    /** Crée un patient, après avoir vérifié les informations. */
     public function storePatient(Request $request, Organization $organization): RedirectResponse
     {
         $this->clinical->storePatient($request, $organization);
         return back()->with('status', 'Patient enregistré avec succès.');
     }
+    /** Crée une ordonnance, après avoir vérifié les informations. */
     public function storePrescription(Request $request, Organization $organization): RedirectResponse
     {
         $this->clinical->storePrescription($request, $organization);
         return back()->with('status', 'Ordonnance enregistrée et transmise pour validation clinique.');
     }
+    /** Dit oui à une ordonnance. */
     public function validatePrescription(Request $request, Organization $organization, Prescription $prescription): RedirectResponse
     {
         $response = $this->clinical->validatePrescription($request, $organization, $prescription);
         $status = data_get($response->getData(true), 'prescription.status') === 'rejected' ? 'Ordonnance rejetée avec justification.' : 'Ordonnance validée cliniquement.';
         return back()->with('status', $status);
     }
+    /** Crée une remise de médicaments, après avoir vérifié les informations. */
     public function storeDispensation(Request $request, Organization $organization): RedirectResponse
     {
-        $response = $this->clinical->storeDispensation($request, $organization);
+        // Comme sur le téléphone : sans ordonnance enregistrée, la photo de l'ordonnance est obligatoire.
+        $request->validate([
+            'attachment' => [Rule::requiredIf(! $request->filled('prescription_id')), ...FormFields::attachment()],
+        ], ['attachment.required' => 'Photographiez ou sélectionnez l’ordonnance.']);
+        // L'heure tapée est celle du pays. On la traduit sur une copie, pour que
+        // le formulaire garde ce que la personne a tapé s'il y a une erreur.
+        $translated = clone $request;
+        $translated->merge(['dispensed_at' => LocalTime::fromForm($request->input('dispensed_at'))]);
+        $response = $this->clinical->storeDispensation($translated, $organization);
         $status = data_get($response->getData(true), 'dispensation.status');
         return back()->with('status', match ($status) { 'partial' => 'Dispensation partielle enregistrée ; reliquat en attente.', 'stockout' => 'Rupture enregistrée ; ordonnance mise en attente.', default => 'Dispensation FEFO validée et stock mis à jour.' });
     }
+    /** Reprend des médicaments déjà remis. */
     public function returnDispensation(Request $request, Organization $organization, Dispensation $dispensation): RedirectResponse
     {
         $this->clinical->returnDispensation($request, $organization, $dispensation);

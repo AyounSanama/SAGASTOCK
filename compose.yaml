@@ -1,0 +1,213 @@
+# ============================================================
+# PHARMACARE : la "boîte à outils" du projet
+# Imagine une maison : chaque "service" est une pièce, et chaque
+# pièce fait un seul travail. Ce fichier est le plan de la maison.
+# ============================================================
+
+# Le nom de la maison. Docker accepte seulement les minuscules.
+name: pharmacare
+
+# Réglages communs de sécurité. "x-" = un modèle que l'on recopie plus bas.
+x-securite: &securite
+  # Un programme n'a pas le droit de devenir plus puissant qu'au départ.
+  security_opt:
+    # Voici la règle exacte qui l'interdit.
+    - no-new-privileges:true
+
+# La liste des pièces de la maison.
+services:
+
+  # ---- Pièce 1 : PRÉPARER. Elle travaille au démarrage, puis s'arrête. ----
+  preparer:
+    # On recopie les règles de sécurité du modèle.
+    <<: *securite
+    # On fabrique la pièce avec notre recette...
+    build:
+      # ...en prenant les ingrédients dans ce dossier...
+      context: ./docker
+      # ...et en suivant cette recette.
+      dockerfile: php/Dockerfile
+    # Le nom donné à la pièce fabriquée, pour la réutiliser.
+    image: pharmacare-php:dev
+    # On travaille avec un utilisateur simple, jamais avec le "chef" (root).
+    user: www-data
+    # Le travail à faire : lancer la liste des préparatifs.
+    command: ["sh", "/outils/preparer.sh"]
+    # Les dossiers que cette pièce peut voir.
+    volumes:
+      # Le code de l'application.
+      - ./backend:/var/www/html
+      # Les bibliothèques PHP, rangées par Docker pour aller plus vite.
+      - vendor:/var/www/html/vendor
+      # Le coffre où dort la base de données SQLite.
+      - donnees:/data
+      # Nos petits scripts, en lecture seule ("ro" = on lit, on ne change rien).
+      - ./docker/outils:/outils:ro
+
+  # ---- Pièce 2 : HABILLER. Elle fabrique les couleurs et les boutons. ----
+  habiller:
+    # On recopie les règles de sécurité.
+    <<: *securite
+    # Une image officielle qui contient Node.js.
+    image: node:24-alpine
+    # Le dossier où l'on travaille.
+    working_dir: /app
+    # On installe les outils exacts, puis on fabrique les fichiers du navigateur.
+    command: ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
+    # Les dossiers que cette pièce peut voir.
+    volumes:
+      # Le code de l'application.
+      - ./backend:/app
+      # Les outils JavaScript, rangés par Docker.
+      - node_modules:/app/node_modules
+      # Les bibliothèques PHP, en lecture seule (certaines contiennent des pages).
+      - vendor:/app/vendor:ro
+    # Elle attend une autre pièce avant de commencer.
+    depends_on:
+      # La pièce "preparer"...
+      preparer:
+        # ...doit avoir fini, sans erreur.
+        condition: service_completed_successfully
+
+  # ---- Pièce 3 : APPLICATION. Le cerveau : il fait tourner Laravel. ----
+  application:
+    # On recopie les règles de sécurité.
+    <<: *securite
+    # On réutilise la pièce fabriquée plus haut.
+    image: pharmacare-php:dev
+    # On ne va pas la chercher sur Internet : elle est fabriquée ici.
+    pull_policy: never
+    # Si elle tombe, Docker la relève, sauf si c'est toi qui l'as arrêtée.
+    restart: unless-stopped
+    # Les dossiers que le cerveau peut voir.
+    volumes:
+      # Le code de l'application.
+      - ./backend:/var/www/html
+      # Les bibliothèques PHP.
+      - vendor:/var/www/html/vendor
+      # Le coffre de la base de données.
+      - donnees:/data
+    # Le cerveau attend les autres pièces.
+    depends_on:
+      # Les préparatifs doivent être finis.
+      preparer:
+        condition: service_completed_successfully
+      # La mémoire rapide doit être réveillée.
+      memoire:
+        condition: service_healthy
+
+  # ---- Pièce 4 : PORTE. La seule entrée du site Web. ----
+  porte:
+    # On recopie les règles de sécurité.
+    <<: *securite
+    # Une image officielle de Nginx, le portier.
+    image: nginx:1.30.7-alpine3.24
+    # Si elle tombe, Docker la relève.
+    restart: unless-stopped
+    # La porte est ouverte seulement pour CET ordinateur (127.0.0.1).
+    ports:
+      # Adresse à ouvrir : http://localhost:8090
+      - "127.0.0.1:${PHARMACARE_PORT:-8090}:8080"
+    # Les dossiers que le portier peut voir, toujours en lecture seule.
+    volumes:
+      # Les fichiers publics : images et couleurs.
+      - ./backend/public:/var/www/html/public:ro
+      # Les logos des organisations.
+      - ./backend/storage/app/public:/var/www/logos:ro
+      # Les consignes du portier.
+      - ./docker/nginx/pharmacare.conf:/etc/nginx/conf.d/default.conf:ro
+    # Le portier attend les autres pièces.
+    depends_on:
+      # Le cerveau doit avoir démarré.
+      application:
+        condition: service_started
+      # Les couleurs doivent être prêtes.
+      habiller:
+        condition: service_completed_successfully
+    # Docker demande régulièrement : "Est-ce que tu vas bien ?"
+    healthcheck:
+      # On frappe à la porte de l'API et on attend une réponse.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/health"]
+      # On demande toutes les 30 secondes.
+      interval: 30s
+      # On attend la réponse 10 secondes au maximum.
+      timeout: 10s
+      # Au démarrage, on lui laisse 60 secondes pour se réveiller.
+      start_period: 60s
+      # Pendant ce réveil, on demande toutes les 2 secondes.
+      start_interval: 2s
+
+  # ---- Pièce 5 : MÉMOIRE. Un carnet rapide (Redis) pour les petites notes. ----
+  memoire:
+    # On recopie les règles de sécurité.
+    <<: *securite
+    # L'image officielle de Redis.
+    image: redis:8-alpine
+    # Si elle tombe, Docker la relève.
+    restart: unless-stopped
+    # Aucun "ports" ici : personne, hors de la maison, ne peut lui parler.
+    # On vérifie qu'elle répond.
+    healthcheck:
+      # On dit "ping", elle doit répondre "pong".
+      test: ["CMD", "redis-cli", "ping"]
+      # On demande toutes les 10 secondes.
+      interval: 10s
+      # Au démarrage, on lui laisse 10 secondes.
+      start_period: 10s
+      # Pendant ce temps, on demande chaque seconde.
+      start_interval: 1s
+
+  # ---- Pièce 6 : COURRIER. Une fausse boîte aux lettres pour les essais. ----
+  courrier:
+    # On recopie les règles de sécurité.
+    <<: *securite
+    # L'image officielle de Mailpit.
+    image: axllent/mailpit:v1.33.1
+    # Si elle tombe, Docker la relève.
+    restart: unless-stopped
+    # On ouvre la page de lecture, seulement pour cet ordinateur.
+    ports:
+      # Adresse à ouvrir : http://localhost:8026
+      - "127.0.0.1:${PHARMACARE_COURRIER_PORT:-8026}:8025"
+
+  # ---- Pièce 7 : TESTS. Le laboratoire. Il ne voit PAS le coffre "donnees". ----
+  tests:
+    # On recopie les règles de sécurité.
+    <<: *securite
+    # On réutilise la pièce PHP.
+    image: pharmacare-php:dev
+    # Elle est fabriquée ici, pas téléchargée.
+    pull_policy: never
+    # Elle dort, sauf si on l'appelle par son nom.
+    profiles: ["tests"]
+    # On travaille avec un utilisateur simple.
+    user: www-data
+    # On force les réglages d'essai, pour ne jamais toucher la vraie base.
+    environment:
+      # "testing" = nous sommes au laboratoire.
+      APP_ENV: testing
+      # Le type de base : SQLite.
+      DB_CONNECTION: sqlite
+      # La base d'essai vit en mémoire et disparaît à la fin.
+      DB_DATABASE: ":memory:"
+      # Pas de premier compte automatique : chaque test crée les siens.
+      SAGASTOCK_ADMIN_EMAIL: ""
+    # Le travail à faire : lancer tous les tests.
+    command: ["php", "artisan", "test"]
+    # Les dossiers visibles. Le coffre "donnees" n'y est pas, c'est voulu.
+    volumes:
+      # Le code Android, en lecture seule : deux tests le comparent au serveur.
+      - ./mobile/lib:/var/www/mobile/lib:ro
+      # Le code de l'application.
+      - ./backend:/var/www/html
+      # Les bibliothèques PHP.
+      - vendor:/var/www/html/vendor
+
+# Les placards de la maison : leur contenu reste, même si on éteint tout.
+volumes:
+  # Le coffre de la base SQLite. NE JAMAIS LE SUPPRIMER sans sauvegarde.
+  donnees:
+  # Les bibliothèques PHP (on peut les retélécharger).
+  vendor:
+  # Les outils JavaScript (on peut les retélécharger).
+  node_modules:

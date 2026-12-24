@@ -8,8 +8,12 @@ import '../../../core/theme/module_icon_registry.dart';
 import '../../../core/widgets/app_dashboard_panel.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../auth/data/auth_service.dart';
+import '../../notifications/presentation/notification_bell.dart';
 import '../data/dashboard_service.dart';
+import '../../dispensations/data/dispensation_draft.dart';
+import '../../stocks/presentation/stocks_page.dart' show frenchNumberText;
 
+/// La page d'accueil.
 class HomePage extends StatelessWidget {
   const HomePage({super.key, this.loadFuture});
 
@@ -52,6 +56,7 @@ class HomePage extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
                   sliver: SliverList.list(
                     children: [
+                      const _ResumeDispensation(),
                       _Welcome(user: user, offline: offline),
                       const SizedBox(height: AppSpacing.xl),
                       _SummaryCards(
@@ -80,6 +85,7 @@ class HomePage extends StatelessWidget {
     ),
   );
 
+  /// Range la réponse du serveur en fiches.
   static List<Map<String, dynamic>> _maps(dynamic value) {
     if (value is! List) return const [];
     return value
@@ -91,6 +97,7 @@ class HomePage extends StatelessWidget {
   }
 }
 
+/// Le haut de l'accueil.
 class _DashboardHeader extends StatelessWidget {
   const _DashboardHeader();
 
@@ -107,7 +114,7 @@ class _DashboardHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: AppSpacing.sm),
-        const Expanded(
+        Expanded(
           child: Text(
             'Tableau de bord',
             maxLines: 2,
@@ -119,11 +126,7 @@ class _DashboardHeader extends StatelessWidget {
             ),
           ),
         ),
-        _HeaderButton(
-          icon: Icons.notifications_none_rounded,
-          onPressed: () => context.push('/notifications'),
-          tooltip: 'Notifications',
-        ),
+        const NotificationBell(),
         const SizedBox(width: AppSpacing.xs),
         _HeaderButton(
           icon: Icons.person_outline_rounded,
@@ -136,17 +139,20 @@ class _DashboardHeader extends StatelessWidget {
   );
 }
 
+/// Un bouton du haut de l'accueil.
 class _HeaderButton extends StatelessWidget {
   const _HeaderButton({
     required this.icon,
     required this.tooltip,
     this.onPressed,
-    this.color = AppTheme.ink,
+    this.color,
   });
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
-  final Color color;
+
+  /// Sans couleur donnée, on prend celle du texte.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => IconButton(
@@ -155,8 +161,8 @@ class _HeaderButton extends StatelessWidget {
     style: IconButton.styleFrom(
       minimumSize: const Size.square(44),
       fixedSize: const Size.square(44),
-      foregroundColor: color,
-      backgroundColor: color.withValues(alpha: .08),
+      foregroundColor: color ?? AppTheme.ink,
+      backgroundColor: (color ?? AppTheme.ink).withValues(alpha: .08),
       disabledForegroundColor: AppTheme.muted,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
     ),
@@ -164,6 +170,7 @@ class _HeaderButton extends StatelessWidget {
   );
 }
 
+/// Le mot de bienvenue.
 class _Welcome extends StatelessWidget {
   const _Welcome({required this.user, required this.offline});
   final Map<String, dynamic>? user;
@@ -187,7 +194,7 @@ class _Welcome extends StatelessWidget {
             children: [
               Text(
                 name.isEmpty ? 'Bonjour 👋' : 'Bonjour, $name 👋',
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppTheme.ink,
                   fontSize: 19,
                   fontWeight: FontWeight.w800,
@@ -196,7 +203,7 @@ class _Welcome extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 message,
-                style: const TextStyle(color: AppTheme.muted, fontSize: 13),
+                style: TextStyle(color: AppTheme.muted, fontSize: 13),
               ),
             ],
           ),
@@ -221,7 +228,7 @@ class _Welcome extends StatelessWidget {
                 offline ? 'Hors connexion' : 'En ligne',
                 style: TextStyle(
                   color: statusColor,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -233,6 +240,7 @@ class _Welcome extends StatelessWidget {
   }
 }
 
+/// Les cartes de chiffres.
 class _SummaryCards extends StatelessWidget {
   const _SummaryCards({
     required this.role,
@@ -303,7 +311,7 @@ class _SummaryCards extends StatelessWidget {
                 width: width,
                 child: _SummaryCard(
                   data: item,
-                  value: '${item.value ?? stats[item.key] ?? 0}',
+                  value: frenchNumberText(item.value ?? stats[item.key] ?? 0),
                 ),
               ),
           ],
@@ -313,6 +321,7 @@ class _SummaryCards extends StatelessWidget {
   }
 }
 
+/// Ce qu'il faut pour une carte de chiffre.
 class _SummaryData {
   const _SummaryData(
     this.key,
@@ -330,6 +339,7 @@ class _SummaryData {
   final dynamic value;
 }
 
+/// Une carte de chiffre.
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard({required this.data, required this.value});
   final _SummaryData data;
@@ -359,7 +369,7 @@ class _SummaryCard extends StatelessWidget {
             Text(
               data.label,
               maxLines: 2,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppTheme.ink,
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -368,7 +378,7 @@ class _SummaryCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               value,
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppTheme.orange,
                 fontSize: 25,
                 fontWeight: FontWeight.w900,
@@ -377,7 +387,7 @@ class _SummaryCard extends StatelessWidget {
             Text(
               data.caption,
               maxLines: 2,
-              style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+              style: TextStyle(color: AppTheme.muted, fontSize: 12),
             ),
           ],
         ),
@@ -386,13 +396,14 @@ class _SummaryCard extends StatelessWidget {
   );
 }
 
+/// Le titre d'une partie.
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle(this.title);
   final String title;
   @override
   Widget build(BuildContext context) => Text(
     title,
-    style: const TextStyle(
+    style: TextStyle(
       color: AppTheme.ink,
       fontSize: 18,
       fontWeight: FontWeight.w800,
@@ -400,6 +411,7 @@ class _SectionTitle extends StatelessWidget {
   );
 }
 
+/// Les raccourcis.
 class _QuickActions extends StatelessWidget {
   const _QuickActions({required this.user, required this.navigation});
   final Map<String, dynamic>? user;
@@ -471,6 +483,7 @@ class _QuickActions extends StatelessWidget {
   }
 }
 
+/// Ce qu'il faut pour un raccourci.
 class _ActionData {
   const _ActionData(this.label, this.icon, this.route);
   final String label;
@@ -478,6 +491,7 @@ class _ActionData {
   final String route;
 }
 
+/// Un raccourci.
 class _QuickAction extends StatelessWidget {
   const _QuickAction({required this.data});
   final _ActionData data;
@@ -504,9 +518,9 @@ class _QuickAction extends StatelessWidget {
             data.label,
             maxLines: 2,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               color: AppTheme.ink,
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
               height: 1.2,
             ),
@@ -517,6 +531,7 @@ class _QuickAction extends StatelessWidget {
   );
 }
 
+/// Les derniers projets.
 class _RecentProjects extends StatelessWidget {
   const _RecentProjects({required this.projects});
   final List<Map<String, dynamic>> projects;
@@ -540,6 +555,7 @@ class _RecentProjects extends StatelessWidget {
   );
 }
 
+/// La ligne d'un projet.
 class _ProjectRow extends StatelessWidget {
   const _ProjectRow({required this.project});
   final Map<String, dynamic> project;
@@ -556,10 +572,7 @@ class _ProjectRow extends StatelessWidget {
           color: AppTheme.orangeSoft,
           borderRadius: BorderRadius.circular(AppRadius.md),
         ),
-        child: const Icon(
-          Icons.business_center_outlined,
-          color: AppTheme.orange,
-        ),
+        child: Icon(Icons.business_center_outlined, color: AppTheme.orange),
       ),
       title: Text(
         '${project['name'] ?? 'Projet'}',
@@ -576,6 +589,7 @@ class _ProjectRow extends StatelessWidget {
   }
 }
 
+/// Ce qui vient d'être fait.
 class _RecentActivities extends StatelessWidget {
   const _RecentActivities({required this.activities});
   final List<Map<String, dynamic>> activities;
@@ -585,7 +599,7 @@ class _RecentActivities extends StatelessWidget {
     icon: Icons.history_rounded,
     color: AppTheme.orange,
     child: activities.isEmpty
-        ? const ListTile(
+        ? ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.info_outline_rounded, color: AppTheme.muted),
             title: Text('Aucune activité récente'),
@@ -606,6 +620,7 @@ class _RecentActivities extends StatelessWidget {
   );
 }
 
+/// La ligne d'une action.
 class _ActivityRow extends StatelessWidget {
   const _ActivityRow({required this.item});
   final Map<String, dynamic> item;
@@ -621,7 +636,7 @@ class _ActivityRow extends StatelessWidget {
           color: AppTheme.orangeSoft,
           borderRadius: BorderRadius.circular(AppRadius.md),
         ),
-        child: const Icon(Icons.check_rounded, color: AppTheme.orange),
+        child: Icon(Icons.check_rounded, color: AppTheme.orange),
       ),
       title: Text(
         _humanEvent('${item['event'] ?? ''}'),
@@ -631,6 +646,7 @@ class _ActivityRow extends StatelessWidget {
     );
   }
 
+  /// Écrit une action en français simple.
   static String _humanEvent(String event) => switch (event.toLowerCase()) {
     'project.created' => 'Projet créé',
     'project.updated' => 'Projet modifié',
@@ -645,6 +661,7 @@ class _ActivityRow extends StatelessWidget {
     _ => 'Activité enregistrée',
   };
 
+  /// Écrit une date facile à lire.
   static String _readableDate(String value) {
     final parsed = DateTime.tryParse(value)?.toLocal();
     if (parsed == null) return '';
@@ -654,4 +671,33 @@ class _ActivityRow extends StatelessWidget {
     final minute = parsed.minute.toString().padLeft(2, '0');
     return '$day/$month/${parsed.year} à $hour:$minute';
   }
+}
+
+/// Invisible : si Android a fermé PharmaCare pendant la photo d'une
+/// ordonnance, l'application redémarre ici. On renvoie alors tout de suite
+/// vers la dispensation, qui reprend là où elle en était.
+class _ResumeDispensation extends StatefulWidget {
+  const _ResumeDispensation();
+
+  @override
+  State<_ResumeDispensation> createState() => _ResumeDispensationState();
+}
+
+/// Ce que « _ResumeDispensation » retient pendant qu'on s'en sert.
+class _ResumeDispensationState extends State<_ResumeDispensation> {
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  /// Regarde s'il y a une remise à reprendre.
+  Future<void> _check() async {
+    final draft = await DispensationDraft().read();
+    if (draft == null || !mounted) return;
+    context.go('/dispensations');
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }

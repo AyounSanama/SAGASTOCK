@@ -191,6 +191,54 @@ class HealthFacilityConfigurationTest extends TestCase
             ->assertJsonPath('count', 1)->assertJsonPath('products.0.code', 'ACT');
     }
 
+    public function test_a_facility_follows_several_levels_and_only_their_choices(): void
+    {
+        $labo = CatalogReference::whereNull('organization_id')->where('code', 'PROG-LABO')->value('id');
+        Sanctum::actingAs($this->coordination);
+        $this->putJson("/api/v1/projects/{$this->project->id}/medical-configuration", ['levels' => [
+            ['care_level_id' => $this->level, 'target_population_ids' => [$this->adults->id], 'pathologies' => [['pathology_id' => $this->malaria->id, 'target_population_ids' => [$this->adults->id]]]],
+            ['care_level_id' => $labo, 'target_population_ids' => [$this->pregnant->id]],
+        ]])->assertOk();
+        foreach (['TDR' => $labo, 'ACT' => $this->level] as $code => $level) {
+            $product = Product::create(['organization_id' => $this->organization->id, 'code' => $code, 'name' => $code, 'product_type' => 'medicine']);
+            ProductStandardMapping::create(['organization_id' => $this->organization->id, 'product_id' => $product->id, 'care_level_id' => $level]);
+        }
+        $url = "/api/v1/organizations/{$this->organization->id}/facilities";
+
+        // Les femmes enceintes ne sont cochées que pour le Laboratoire.
+        Sanctum::actingAs($this->projectAdmin);
+        $this->postJson($url, $this->payload(['target_population_ids' => [$this->pregnant->id]]))->assertUnprocessable()->assertJsonValidationErrors('target_population_ids');
+        $this->assertCount(2, $this->getJson("$url/options")->assertOk()->json('levels'));
+
+        $both = ['care_level_ids' => [$this->level, $labo], 'target_population_ids' => [$this->adults->id, $this->pregnant->id]];
+        $facility = $this->declare($both);
+        $this->assertEqualsCanonicalizing([$this->level, $labo], $facility->careLevels()->pluck('catalog_references.id')->all());
+        $this->assertSame($this->level, $facility->care_level_id);
+        $this->assertSame(['ACT', 'TDR'], collect($this->getJson("$url/{$facility->id}/standard-list")->assertOk()->json('products'))->pluck('code')->all());
+
+        // La liste du téléphone porte les choix : « Modifier » les retrouve cochés.
+        $listed = $this->getJson("/api/v1/organizations/{$this->organization->id}/structures")->assertOk()->json('facilities.data.0');
+        $this->assertCount(2, $listed['care_levels']);
+        $this->assertCount(2, $listed['target_populations']);
+        $this->assertCount(1, $listed['pathologies']);
+
+        // Un ancien téléphone renvoie un seul niveau : il n'efface pas l'autre.
+        $this->putJson("$url/{$facility->id}", $this->payload(['target_population_ids' => $both['target_population_ids']]))->assertOk();
+        $this->assertSame(2, $facility->careLevels()->count());
+        // Un téléphone à jour retire vraiment le Laboratoire.
+        $this->putJson("$url/{$facility->id}", $this->payload(['care_level_ids' => [$this->level]]))->assertOk();
+        $this->assertSame(1, $facility->careLevels()->count());
+    }
+
+    public function test_after_declaring_on_the_site_the_project_admin_comes_back_to_an_allowed_page(): void
+    {
+        $list = route('modules.health-facilities');
+        $this->actingAs($this->projectAdmin)->from($list)
+            ->post(route('organizations.facilities.store', $this->organization), $this->payload(['care_level_ids' => [$this->level]]))
+            ->assertSessionHasNoErrors()->assertRedirect($list);
+        $this->get($list)->assertOk()->assertSee('CSI d’Ekoumdoum')->assertSee('Formation sanitaire créée avec succès.');
+    }
+
     public function test_national_program_is_a_project_type_with_an_optional_donor(): void
     {
         Sanctum::actingAs($this->coordination);

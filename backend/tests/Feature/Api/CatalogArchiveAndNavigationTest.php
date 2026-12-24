@@ -72,6 +72,7 @@ class CatalogArchiveAndNavigationTest extends TestCase
         $this->actingAs($user)->get('/products')
             ->assertRedirect(route('organizations.catalog.index', [$organization, 'section' => 'products']));
         $this->actingAs($user)->get('/standard-lists')
-            ->assertRedirect(route('organizations.catalog.index', [$organization, 'section' => 'lists']));
+            // La Liste standard a sa propre page, avec une ligne par projet.
+            ->assertOk()->assertSee('Une liste par projet');
     }
 }

@@ -30,7 +30,7 @@ class NotificationCenterTest extends TestCase
         $this->postJson('/profile/notifications/read-all')->assertOk()->assertJsonPath('unread_count', 0);
         $this->assertSame(1, $other->unreadNotifications()->count());
         $this->getJson('/profile/notifications')->assertJsonPath('data.0.read', true);
-        // A valid notification link does not grant access to its destination.
+        // Un lien reçu dans un message ne donne pas le droit d'ouvrir la page.
         $this->get('/inventories')->assertForbidden();
     }
 

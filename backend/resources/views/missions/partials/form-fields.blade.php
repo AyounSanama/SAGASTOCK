@@ -1,3 +1,4 @@
+{{-- Les cases du formulaire d'une coordination. --}}
 @php($editing = isset($mission) && $mission)
 <div class="app-form-grid">
     <label>Nom *<input name="name" value="{{ old('name',$editing ? $mission->name : '') }}" required maxlength="160"></label>

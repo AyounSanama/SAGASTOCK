@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie ce que peut faire l'Admin Sago. */
 class SagoAdministrationTest extends TestCase
 {
     use RefreshDatabase;
@@ -22,14 +23,14 @@ class SagoAdministrationTest extends TestCase
     {
         $user = $this->sago();
         $response = $this->postJson('/api/v1/auth/login', [
-            'email' => $user->email, 'password' => 'Secret@123',
+            'email' => $user->email, 'password' => 'Tabouret@123',
             'device_name' => 'Android test', 'platform' => 'android',
             'device_id' => '123e4567-e89b-12d3-a456-426614174321',
         ])->assertOk()->assertJsonPath('role', 'SAGO_ADMIN')
             ->assertJsonStructure(['user', 'token', 'role', 'permissions', 'scope']);
 
         $this->assertSame(['dashboard', 'configuration', 'profile'], collect($response->json('user.navigation'))->pluck('key')->all());
-        $this->post('/login', ['login' => $user->email, 'password' => 'Secret@123'])
+        $this->post('/login', ['login' => $user->email, 'password' => 'Tabouret@123'])
             ->assertRedirect('/sago/dashboard');
     }
 
@@ -102,7 +103,7 @@ class SagoAdministrationTest extends TestCase
             'admin_email' => 'jean.coordination.test@gmail.com',
             'admin_username' => 'jean_coordination',
             'activation_mode' => 'temporary_password',
-            'admin_password' => 'Test@123',
+            'admin_password' => 'Tabouret@48',
         ])->assertCreated()
             ->assertJsonPath('organization.code', 'OSTC01')
             ->assertJsonPath('coordination_admin.username', 'jean_coordination');
@@ -155,7 +156,7 @@ class SagoAdministrationTest extends TestCase
         $sago = Role::firstOrCreate(['code' => 'sago_admin'], ['name' => 'Admin Sago', 'is_active' => true, 'is_system' => true]);
         $sago->permissions()->syncWithoutDetaching([$view->id, $manage->id, $configuration->id]);
         Role::firstOrCreate(['code' => 'coordination_admin'], ['name' => 'Admin Coordination', 'is_active' => true, 'is_system' => true]);
-        $user = User::factory()->create(['password' => 'Secret@123', 'is_active' => true, 'must_change_password' => false]);
+        $user = User::factory()->create(['password' => 'Tabouret@123', 'is_active' => true, 'must_change_password' => false]);
         $user->roles()->attach($sago, ['scope_type' => 'platform']);
 
         return $user;

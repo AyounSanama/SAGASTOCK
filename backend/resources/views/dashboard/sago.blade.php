@@ -1,3 +1,4 @@
+{{-- Le tableau de bord de l'Admin Sago. --}}
 @extends('layouts.portal')
 @section('title','Tableau de bord · PharmaCare')
 @section('page-title','Tableau de bord')

@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+/// Garde un fichier joint dans un endroit privé.
 Future<String> persistPrivateAttachment(XFile source) async {
   final root = await getApplicationDocumentsDirectory();
   final directory = Directory(p.join(root.path, 'private', 'prescriptions'));

@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+// Suit les appareils qui ont reçu les réglages.
 return new class extends Migration
 {
     public function up(): void

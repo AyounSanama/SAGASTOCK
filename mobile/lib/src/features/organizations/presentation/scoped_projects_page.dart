@@ -2,8 +2,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/widgets/app_password_field.dart';
 import '../../../core/access/application_access.dart';
+import '../../../core/connectivity/connectivity_service.dart';
+import '../../../core/network/form_error.dart';
+import '../../../core/security/account_fields.dart';
 import '../../../core/security/password_policy.dart';
+import '../../users/presentation/handed_password_dialog.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_empty_state.dart';
@@ -11,7 +16,10 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/organization_service.dart';
 import 'project_medical_configuration.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_search_field.dart';
 
+/// Les projets que la personne peut voir.
 class ScopedProjectsPage extends StatefulWidget {
   const ScopedProjectsPage({
     super.key,
@@ -25,6 +33,7 @@ class ScopedProjectsPage extends StatefulWidget {
   State<ScopedProjectsPage> createState() => _ScopedProjectsPageState();
 }
 
+/// Ce que « ScopedProjectsPage » retient pendant qu'on s'en sert.
 class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
   final _service = OrganizationService();
   final _search = TextEditingController();
@@ -51,6 +60,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     super.dispose();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -122,6 +132,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     }
   }
 
+  /// Ouvre le formulaire.
   Future<void> _openForm([Map<String, dynamic>? project]) async {
     if (_missions.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -130,6 +141,12 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
       return;
     }
     final editing = project != null;
+    // Règle H-2 : sans internet, pas de mot de passe à taper pour le premier
+    // Admin Projet ; l'application le fabrique et le montre une seule fois.
+    final offline = !editing && !await ConnectivityService().hasNetwork;
+    if (!mounted) return;
+    String? handedPassword;
+    var handedName = '';
     final key = GlobalKey<FormState>();
     final code = TextEditingController(text: '${project?['code'] ?? ''}');
     final name = TextEditingController(text: '${project?['name'] ?? ''}');
@@ -185,507 +202,623 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
       'status': status,
     };
     String? adminRequired(String? value) =>
-        adminEmail.text.trim().isEmpty ? null : _required(value);
+        adminEmail.text.trim().isEmpty ? null : AccountFields.name(value);
     int? orderPeriodMonths = project?['order_period_months'] as int?;
     int? deliveryLeadTimeMonths = project?['delivery_lead_time_months'] as int?;
-    int? safetyStockMonths = project?['safety_stock_months'] as int?;
+    // Décision D-06 : 0,25 / 0,5 / 0,75 / 1 / 1,5 / 2 mois (une valeur ancienne
+    // hors de cette liste est laissée vide : il faut la choisir de nouveau).
+    final savedSafety = num.tryParse(
+      '${project?['safety_stock_months'] ?? ''}',
+    )?.toDouble();
+    double? safetyStockMonths = _safetyStockOptions.contains(savedSafety)
+        ? savedSafety
+        : null;
+    // Ce qui est écrit, pour savoir si quelque chose a changé.
+    String draft() => [
+      for (final controller in [
+        code,
+        name,
+        description,
+        partner,
+        donorCode,
+        mohCode,
+        responsibleName,
+        responsibleContact,
+        adminFirstName,
+        adminLastName,
+        adminEmail,
+        adminPhone,
+        adminUsername,
+        adminPassword,
+      ])
+        controller.text,
+      missionId,
+      startsOn,
+      endsOn,
+      status,
+      orderPeriodMonths,
+      deliveryLeadTimeMonths,
+      safetyStockMonths,
+      (selectedDonors.toList()..sort()).join(','),
+      (selectedPrograms.toList()..sort()).join(','),
+    ].join('|');
+    final initialDraft = draft();
+    // Le message montré près des boutons quand l'envoi est refusé.
+    String? formProblem;
     final result = await showAppFormSheet<String>(
       context: context,
       title: editing ? 'Modifier le projet' : 'Nouveau projet',
       description: 'Le projet reste limité au périmètre de votre organisation.',
       builder: (sheetContext) => StatefulBuilder(
-        builder: (_, setSheetState) => SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Form(
-            key: key,
-            child: Column(
-              children: [
-                if (_coordinationMode)
-                  TextFormField(
-                    initialValue: '${_missions.first['name']}',
-                    readOnly: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Coordination pays',
-                      prefixIcon: Icon(Icons.lock_outline_rounded),
+        // La garde demande avant de perdre la saisie.
+        builder: (_, setSheetState) => AppFormSheetGuard(
+          isDirty: () => draft() != initialDraft,
+          isBusy: saving,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Form(
+              key: key,
+              child: Column(
+                children: [
+                  if (_coordinationMode)
+                    TextFormField(
+                      initialValue: '${_missions.first['name']}',
+                      readOnly: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Coordination pays',
+                        prefixIcon: Icon(Icons.lock_outline_rounded),
+                      ),
+                    )
+                  else
+                    AppSelectField<String>(
+                      initialValue: missionId,
+                      decoration: const InputDecoration(labelText: 'Mission *'),
+                      items: _missions
+                          .map(
+                            (item) => DropdownMenuItem(
+                              value: '${item['id']}',
+                              child: Text('${item['name']}'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) => missionId = value ?? missionId,
                     ),
-                  )
-                else
-                  DropdownButtonFormField<String>(
-                    initialValue: missionId,
-                    decoration: const InputDecoration(labelText: 'Mission *'),
-                    items: _missions
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: code,
+                    decoration: const InputDecoration(labelText: 'Code *'),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: name,
+                    decoration: const InputDecoration(labelText: 'Nom *'),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: partner,
+                    decoration: const InputDecoration(
+                      labelText: 'Organisation / programme de mise en œuvre',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: donorCode,
+                          decoration: const InputDecoration(
+                            labelText: 'Code bailleur',
+                            hintText: 'ex. GFFO5, FH4',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: mohCode,
+                          decoration: const InputDecoration(
+                            labelText:
+                                'Code programme du Ministère de la Santé',
+                            hintText: 'ex. PNLT',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: responsibleName,
+                    decoration: const InputDecoration(
+                      labelText: 'Responsable du projet',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: responsibleContact,
+                    decoration: const InputDecoration(
+                      labelText: 'Contact du responsable',
+                      hintText: 'E-mail ou téléphone',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: description,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                    maxLines: 3,
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _DateField(
+                          label: 'Date de début',
+                          value: startsOn,
+                          onChanged: (value) =>
+                              setSheetState(() => startsOn = value),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _DateField(
+                          label: 'Date de fin',
+                          value: endsOn,
+                          firstDate: startsOn,
+                          onChanged: (value) =>
+                              setSheetState(() => endsOn = value),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  AppSelectField<String>(
+                    initialValue: _projectStatuses.containsKey(status)
+                        ? status
+                        : 'active',
+                    decoration: const InputDecoration(labelText: 'Statut *'),
+                    items: _projectStatuses.entries
                         .map(
-                          (item) => DropdownMenuItem(
-                            value: '${item['id']}',
-                            child: Text('${item['name']}'),
+                          (entry) => DropdownMenuItem(
+                            value: entry.key,
+                            child: Text(entry.value),
                           ),
                         )
                         .toList(),
-                    onChanged: (value) => missionId = value ?? missionId,
-                  ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: code,
-                  decoration: const InputDecoration(labelText: 'Code *'),
-                  validator: _required,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: name,
-                  decoration: const InputDecoration(labelText: 'Nom *'),
-                  validator: _required,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: partner,
-                  decoration: const InputDecoration(
-                    labelText: 'Organisation / programme de mise en œuvre',
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: donorCode,
-                        decoration: const InputDecoration(
-                          labelText: 'Code bailleur',
-                          hintText: 'ex. GFFO5, FH4',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: mohCode,
-                        decoration: const InputDecoration(
-                          labelText: 'Code programme du Ministère de la Santé',
-                          hintText: 'ex. PNLT',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: responsibleName,
-                  decoration: const InputDecoration(
-                    labelText: 'Responsable du projet',
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: responsibleContact,
-                  decoration: const InputDecoration(
-                    labelText: 'Contact du responsable',
-                    hintText: 'E-mail ou téléphone',
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: description,
-                  decoration: const InputDecoration(labelText: 'Description'),
-                  maxLines: 3,
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _DateField(
-                        label: 'Date de début',
-                        value: startsOn,
-                        onChanged: (value) =>
-                            setSheetState(() => startsOn = value),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _DateField(
-                        label: 'Date de fin',
-                        value: endsOn,
-                        firstDate: startsOn,
-                        onChanged: (value) =>
-                            setSheetState(() => endsOn = value),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
-                  initialValue: _projectStatuses.containsKey(status)
-                      ? status
-                      : 'active',
-                  decoration: const InputDecoration(labelText: 'Statut *'),
-                  items: _projectStatuses.entries
-                      .map(
-                        (entry) => DropdownMenuItem(
-                          value: entry.key,
-                          child: Text(entry.value),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: saving
-                      ? null
-                      : (value) =>
-                            setSheetState(() => status = value ?? status),
-                ),
-                if (editing) ...[
-                  const Divider(height: 28),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Paramètres d’approvisionnement',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    initialValue: orderPeriodMonths,
-                    decoration: const InputDecoration(
-                      labelText: 'Périodicité de commande',
-                    ),
-                    items: _monthOptions,
-                    validator: (value) => status == 'active' && value == null
-                        ? 'Obligatoire pour un projet actif'
-                        : null,
                     onChanged: saving
                         ? null
-                        : (value) => orderPeriodMonths = value,
+                        : (value) =>
+                              setSheetState(() => status = value ?? status),
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    initialValue: deliveryLeadTimeMonths,
-                    decoration: const InputDecoration(
-                      labelText: 'Délai de livraison',
-                    ),
-                    items: _monthOptions,
-                    validator: (value) => status == 'active' && value == null
-                        ? 'Obligatoire pour un projet actif'
-                        : null,
-                    onChanged: saving
-                        ? null
-                        : (value) => deliveryLeadTimeMonths = value,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    initialValue: safetyStockMonths,
-                    decoration: const InputDecoration(
-                      labelText: 'Stock de sécurité',
-                    ),
-                    items: _monthOptions,
-                    validator: (value) => status == 'active' && value == null
-                        ? 'Obligatoire pour un projet actif'
-                        : null,
-                    onChanged: saving
-                        ? null
-                        : (value) => safetyStockMonths = value,
-                  ),
-                ],
-                if (!editing) ...[
-                  const Divider(height: 28),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Paramètres d’approvisionnement',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    initialValue: orderPeriodMonths,
-                    decoration: const InputDecoration(
-                      labelText: 'Périodicité de commande',
-                    ),
-                    items: _monthOptions,
-                    validator: (value) => status == 'active' && value == null
-                        ? 'Obligatoire pour un projet actif'
-                        : null,
-                    onChanged: saving
-                        ? null
-                        : (value) => orderPeriodMonths = value,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    initialValue: deliveryLeadTimeMonths,
-                    decoration: const InputDecoration(
-                      labelText: 'Délai de livraison',
-                    ),
-                    items: _monthOptions,
-                    validator: (value) => status == 'active' && value == null
-                        ? 'Obligatoire pour un projet actif'
-                        : null,
-                    onChanged: saving
-                        ? null
-                        : (value) => deliveryLeadTimeMonths = value,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    initialValue: safetyStockMonths,
-                    decoration: const InputDecoration(
-                      labelText: 'Stock de sécurité',
-                    ),
-                    items: _monthOptions,
-                    validator: (value) => status == 'active' && value == null
-                        ? 'Obligatoire pour un projet actif'
-                        : null,
-                    onChanged: saving
-                        ? null
-                        : (value) => safetyStockMonths = value,
-                  ),
-                  const Divider(height: 28),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Bailleurs et programme',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  if (donors.isEmpty)
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('Aucun bailleur actif disponible.'),
-                    )
-                  else
-                    // Un projet par code bailleur : un seul bailleur sélectionnable.
-                    ...donors.map(
-                      (donor) => CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${donor['name']}'),
-                        subtitle: Text('${donor['code']}'),
-                        value: selectedDonors.contains('${donor['id']}'),
-                        onChanged: saving
-                            ? null
-                            : (checked) => setSheetState(() {
-                                selectedDonors.clear();
-                                if (checked == true) {
-                                  selectedDonors.add('${donor['id']}');
-                                }
-                              }),
-                      ),
-                    ),
-                  if (programs.isNotEmpty) ...[
+                  if (editing) ...[
+                    const Divider(height: 28),
                     const Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Programmes',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        'Paramètres d’approvisionnement',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
-                    ...programs.map(
-                      (program) => CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${program['name']}'),
-                        subtitle: Text('${program['code']}'),
-                        value: selectedPrograms.contains('${program['id']}'),
-                        onChanged: saving
+                    const SizedBox(height: 12),
+                    AppSelectField<int>(
+                      initialValue: orderPeriodMonths,
+                      decoration: const InputDecoration(
+                        labelText: 'Périodicité de commande',
+                      ),
+                      items: _monthOptions,
+                      validator: (value) => status == 'active' && value == null
+                          ? 'Obligatoire pour un projet actif'
+                          : null,
+                      onChanged: saving
+                          ? null
+                          : (value) => orderPeriodMonths = value,
+                    ),
+                    const SizedBox(height: 12),
+                    AppSelectField<int>(
+                      initialValue: deliveryLeadTimeMonths,
+                      decoration: const InputDecoration(
+                        labelText: 'Délai de livraison',
+                      ),
+                      items: _monthOptions,
+                      validator: (value) => status == 'active' && value == null
+                          ? 'Obligatoire pour un projet actif'
+                          : null,
+                      onChanged: saving
+                          ? null
+                          : (value) => deliveryLeadTimeMonths = value,
+                    ),
+                    const SizedBox(height: 12),
+                    AppSelectField<double>(
+                      initialValue: safetyStockMonths,
+                      decoration: const InputDecoration(
+                        labelText: 'Stock de sécurité',
+                      ),
+                      items: _safetyStockItems,
+                      validator: (value) => status == 'active' && value == null
+                          ? 'Obligatoire pour un projet actif'
+                          : null,
+                      onChanged: saving
+                          ? null
+                          : (value) => safetyStockMonths = value,
+                    ),
+                  ],
+                  if (!editing) ...[
+                    const Divider(height: 28),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Paramètres d’approvisionnement',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    AppSelectField<int>(
+                      initialValue: orderPeriodMonths,
+                      decoration: const InputDecoration(
+                        labelText: 'Périodicité de commande',
+                      ),
+                      items: _monthOptions,
+                      validator: (value) => status == 'active' && value == null
+                          ? 'Obligatoire pour un projet actif'
+                          : null,
+                      onChanged: saving
+                          ? null
+                          : (value) => orderPeriodMonths = value,
+                    ),
+                    const SizedBox(height: 12),
+                    AppSelectField<int>(
+                      initialValue: deliveryLeadTimeMonths,
+                      decoration: const InputDecoration(
+                        labelText: 'Délai de livraison',
+                      ),
+                      items: _monthOptions,
+                      validator: (value) => status == 'active' && value == null
+                          ? 'Obligatoire pour un projet actif'
+                          : null,
+                      onChanged: saving
+                          ? null
+                          : (value) => deliveryLeadTimeMonths = value,
+                    ),
+                    const SizedBox(height: 12),
+                    AppSelectField<double>(
+                      initialValue: safetyStockMonths,
+                      decoration: const InputDecoration(
+                        labelText: 'Stock de sécurité',
+                      ),
+                      items: _safetyStockItems,
+                      validator: (value) => status == 'active' && value == null
+                          ? 'Obligatoire pour un projet actif'
+                          : null,
+                      onChanged: saving
+                          ? null
+                          : (value) => safetyStockMonths = value,
+                    ),
+                    const Divider(height: 28),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Bailleurs et programme',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (donors.isEmpty)
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('Aucun bailleur actif disponible.'),
+                      )
+                    else
+                      // Un projet par code bailleur : un seul bailleur sélectionnable.
+                      ...donors.map(
+                        (donor) => CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${donor['name']}'),
+                          subtitle: Text('${donor['code']}'),
+                          value: selectedDonors.contains('${donor['id']}'),
+                          onChanged: saving
+                              ? null
+                              : (checked) => setSheetState(() {
+                                  selectedDonors.clear();
+                                  if (checked == true) {
+                                    selectedDonors.add('${donor['id']}');
+                                  }
+                                }),
+                        ),
+                      ),
+                    if (programs.isNotEmpty) ...[
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Programmes',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      ...programs.map(
+                        (program) => CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${program['name']}'),
+                          subtitle: Text('${program['code']}'),
+                          value: selectedPrograms.contains('${program['id']}'),
+                          onChanged: saving
+                              ? null
+                              : (checked) => setSheetState(() {
+                                  checked == true
+                                      ? selectedPrograms.add('${program['id']}')
+                                      : selectedPrograms.remove(
+                                          '${program['id']}',
+                                        );
+                                }),
+                        ),
+                      ),
+                    ],
+                    const Divider(height: 28),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Premier Admin Projet (facultatif)',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Renseignez l’e-mail pour créer le compte maintenant. Le rôle Admin Projet est automatique ; le mot de passe devra être changé à la première connexion.',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: adminFirstName,
+                      decoration: const InputDecoration(labelText: 'Prénom'),
+                      validator: adminRequired,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: adminLastName,
+                      decoration: const InputDecoration(labelText: 'Nom'),
+                      validator: adminRequired,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: adminEmail,
+                      keyboardType: TextInputType.emailAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Email de connexion',
+                      ),
+                      validator: (value) => adminEmail.text.trim().isEmpty
+                          ? null
+                          : AccountFields.email(value),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: adminPhone,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Téléphone',
+                        helperText: AccountFields.phoneHelper,
+                      ),
+                      validator: (value) => adminEmail.text.trim().isEmpty
+                          ? null
+                          : AccountFields.phone(value),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: adminUsername,
+                      decoration: const InputDecoration(
+                        labelText: 'Identifiant',
+                      ),
+                      validator: (value) => adminEmail.text.trim().isEmpty
+                          ? null
+                          : AccountFields.username(value, required: false),
+                    ),
+                    const SizedBox(height: 12),
+                    if (!offline)
+                      AppPasswordField(
+                        label: 'Mot de passe',
+                        controller: adminPassword,
+                        helperText: PasswordPolicy.helperText,
+                        validator: (value) => adminEmail.text.trim().isEmpty
                             ? null
-                            : (checked) => setSheetState(() {
-                                checked == true
-                                    ? selectedPrograms.add('${program['id']}')
-                                    : selectedPrograms.remove(
-                                        '${program['id']}',
-                                      );
-                              }),
+                            : PasswordPolicy.validate(value),
+                      ),
+                    const SizedBox(height: 14),
+                    Card(
+                      color: AppTheme.orange.withValues(alpha: .06),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.info_outline_rounded),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                offline
+                                    ? 'Sans internet : l’application fabriquera le mot de passe et vous le montrera une seule fois. Remettez-le en main propre.'
+                                    : 'Le mot de passe part directement au serveur ; il n’est jamais gardé sur le téléphone.',
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
-                  const Divider(height: 28),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Premier Admin Projet (facultatif)',
+                  // Près des boutons : pourquoi l'envoi est refusé (les champs en
+                  // rouge peuvent être loin plus haut ; vu au téléphone le 22/12/2026).
+                  if (formProblem != null) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      formProblem!,
                       style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
+                        color: AppTheme.red,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Renseignez l’e-mail pour créer le compte maintenant. Le rôle Admin Projet est automatique ; le mot de passe devra être changé à la première connexion.',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: adminFirstName,
-                    decoration: const InputDecoration(labelText: 'Prénom'),
-                    validator: adminRequired,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: adminLastName,
-                    decoration: const InputDecoration(labelText: 'Nom'),
-                    validator: adminRequired,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: adminEmail,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Email de connexion',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: adminPhone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Téléphone'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: adminUsername,
-                    decoration: const InputDecoration(labelText: 'Identifiant'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: adminPassword,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Mot de passe',
-                      helperText: PasswordPolicy.helperText,
-                    ),
-                    validator: (value) => adminEmail.text.trim().isEmpty
-                        ? null
-                        : PasswordPolicy.validate(value),
-                  ),
-                  const SizedBox(height: 14),
-                  Card(
-                    color: AppTheme.orange.withValues(alpha: .06),
-                    child: const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: Row(
-                        children: [
-                          Icon(Icons.info_outline_rounded),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Connexion requise : le mot de passe ne sera jamais stocké dans la file hors connexion.',
-                            ),
-                          ),
-                        ],
+                  ],
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton.cancel(
+                          onPressed: saving
+                              ? null
+                              : () => Navigator.pop(sheetContext),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: AppButton.save(
+                          label: editing ? 'Enregistrer' : 'Créer le projet',
+                          loading: saving,
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  if (!(key.currentState?.validate() ??
+                                      false)) {
+                                    setSheetState(
+                                      () => formProblem =
+                                          'Des champs sont à corriger plus haut (en rouge). Remontez pour les voir.',
+                                    );
+                                    return;
+                                  }
+                                  setSheetState(() {
+                                    saving = true;
+                                    formProblem = null;
+                                  });
+                                  try {
+                                    bool? synced;
+                                    if (editing) {
+                                      synced = await _service.updateProject(
+                                        organizationId: _organizationId!,
+                                        projectId: '${project['id']}',
+                                        missionId: missionId,
+                                        code: code.text.trim(),
+                                        name: name.text.trim(),
+                                        description: description.text.trim(),
+                                        startsOn: startsOn,
+                                        endsOn: endsOn,
+                                        orderPeriodMonths: orderPeriodMonths,
+                                        deliveryLeadTimeMonths:
+                                            deliveryLeadTimeMonths,
+                                        safetyStockMonths: safetyStockMonths,
+                                        donorIds: selectedDonors.toList(),
+                                        programIds: selectedPrograms.toList(),
+                                        donorRecords: donors
+                                            .where(
+                                              (item) => selectedDonors.contains(
+                                                '${item['id']}',
+                                              ),
+                                            )
+                                            .toList(),
+                                        programRecords: programs
+                                            .where(
+                                              (item) => selectedPrograms
+                                                  .contains('${item['id']}'),
+                                            )
+                                            .toList(),
+                                        isActive: status == 'active',
+                                        identity: identity(),
+                                      );
+                                    } else {
+                                      final creation = await _service
+                                          .createConfiguredProject(
+                                            organizationId: _organizationId!,
+                                            missionId: missionId,
+                                            code: code.text.trim(),
+                                            name: name.text.trim(),
+                                            description: description.text
+                                                .trim(),
+                                            startsOn: startsOn,
+                                            endsOn: endsOn,
+                                            donorIds: selectedDonors.toList(),
+                                            programIds: selectedPrograms
+                                                .toList(),
+                                            adminFirstName: adminFirstName.text
+                                                .trim(),
+                                            adminLastName: adminLastName.text
+                                                .trim(),
+                                            adminEmail: adminEmail.text.trim(),
+                                            adminPhone: adminPhone.text.trim(),
+                                            adminUsername: adminUsername.text
+                                                .trim(),
+                                            adminPassword: adminPassword.text,
+                                            orderPeriodMonths:
+                                                orderPeriodMonths,
+                                            deliveryLeadTimeMonths:
+                                                deliveryLeadTimeMonths,
+                                            safetyStockMonths:
+                                                safetyStockMonths,
+                                            identity: identity(),
+                                          );
+                                      synced = creation.synced;
+                                      handedPassword = creation.handedPassword;
+                                      handedName =
+                                          '${adminFirstName.text.trim()} ${adminLastName.text.trim()}';
+                                    }
+                                    if (sheetContext.mounted) {
+                                      Navigator.pop(
+                                        sheetContext,
+                                        synced == false ? 'pending' : 'saved',
+                                      );
+                                    }
+                                  } on DioException catch (error) {
+                                    if (!sheetContext.mounted) return;
+                                    setSheetState(() => saving = false);
+                                    ScaffoldMessenger.of(
+                                      sheetContext,
+                                    ).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          error.response?.statusCode == 403
+                                              ? 'Action non autorisée.'
+                                              // La vraie raison du serveur (e-mail déjà pris…).
+                                              : formErrorMessage(
+                                                  error,
+                                                  fallback:
+                                                      'Enregistrement impossible. Vérifiez les informations.',
+                                                ),
+                                        ),
+                                      ),
+                                    );
+                                  } on OfflineActionException catch (error) {
+                                    // Sans Internet avec un mot de passe tapé.
+                                    if (!sheetContext.mounted) return;
+                                    setSheetState(() => saving = false);
+                                    ScaffoldMessenger.of(
+                                      sheetContext,
+                                    ).showSnackBar(
+                                      SnackBar(content: Text(error.message)),
+                                    );
+                                  } catch (_) {
+                                    // Toute autre panne : le bouton revient.
+                                    if (!sheetContext.mounted) return;
+                                    setSheetState(() => saving = false);
+                                    ScaffoldMessenger.of(
+                                      sheetContext,
+                                    ).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Enregistrement impossible. Réessayez.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppButton.cancel(
-                        onPressed: saving
-                            ? null
-                            : () => Navigator.pop(sheetContext),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: AppButton.save(
-                        label: editing ? 'Enregistrer' : 'Créer le projet',
-                        loading: saving,
-                        onPressed: saving
-                            ? null
-                            : () async {
-                                if (!(key.currentState?.validate() ?? false)) {
-                                  return;
-                                }
-                                setSheetState(() => saving = true);
-                                try {
-                                  bool? synced;
-                                  if (editing) {
-                                    synced = await _service.updateProject(
-                                      organizationId: _organizationId!,
-                                      projectId: '${project['id']}',
-                                      missionId: missionId,
-                                      code: code.text.trim(),
-                                      name: name.text.trim(),
-                                      description: description.text.trim(),
-                                      startsOn: startsOn,
-                                      endsOn: endsOn,
-                                      orderPeriodMonths: orderPeriodMonths,
-                                      deliveryLeadTimeMonths:
-                                          deliveryLeadTimeMonths,
-                                      safetyStockMonths: safetyStockMonths,
-                                      donorIds: selectedDonors.toList(),
-                                      programIds: selectedPrograms.toList(),
-                                      donorRecords: donors
-                                          .where(
-                                            (item) => selectedDonors.contains(
-                                              '${item['id']}',
-                                            ),
-                                          )
-                                          .toList(),
-                                      programRecords: programs
-                                          .where(
-                                            (item) => selectedPrograms.contains(
-                                              '${item['id']}',
-                                            ),
-                                          )
-                                          .toList(),
-                                      isActive: status == 'active',
-                                      identity: identity(),
-                                    );
-                                  } else {
-                                    await _service.createConfiguredProject(
-                                      organizationId: _organizationId!,
-                                      missionId: missionId,
-                                      code: code.text.trim(),
-                                      name: name.text.trim(),
-                                      description: description.text.trim(),
-                                      startsOn: startsOn,
-                                      endsOn: endsOn,
-                                      donorIds: selectedDonors.toList(),
-                                      programIds: selectedPrograms.toList(),
-                                      adminFirstName: adminFirstName.text
-                                          .trim(),
-                                      adminLastName: adminLastName.text.trim(),
-                                      adminEmail: adminEmail.text.trim(),
-                                      adminPhone: adminPhone.text.trim(),
-                                      adminUsername: adminUsername.text.trim(),
-                                      adminPassword: adminPassword.text,
-                                      orderPeriodMonths: orderPeriodMonths,
-                                      deliveryLeadTimeMonths:
-                                          deliveryLeadTimeMonths,
-                                      safetyStockMonths: safetyStockMonths,
-                                      identity: identity(),
-                                    );
-                                  }
-                                  if (sheetContext.mounted) {
-                                    Navigator.pop(
-                                      sheetContext,
-                                      synced == false ? 'pending' : 'saved',
-                                    );
-                                  }
-                                } on DioException catch (error) {
-                                  if (!sheetContext.mounted) return;
-                                  setSheetState(() => saving = false);
-                                  ScaffoldMessenger.of(
-                                    sheetContext,
-                                  ).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        error.response?.statusCode == 403
-                                            ? 'Action non autorisée.'
-                                            : 'Enregistrement impossible. Vérifiez les informations.',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -709,6 +842,16 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     adminUsername.dispose();
     adminPassword.dispose();
     if (result == null || !mounted) return;
+    final password = handedPassword;
+    if (password != null) {
+      await showHandedPasswordDialog(
+        context,
+        personName: handedName,
+        password: password,
+        synced: result != 'pending',
+      );
+      if (!mounted) return;
+    }
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -724,6 +867,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     );
   }
 
+  /// Rappelle qu'une case est obligatoire.
   String? _required(String? value) =>
       value?.trim().isEmpty == true ? 'Champ obligatoire' : null;
 
@@ -735,11 +879,26 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
   };
 
   /// Durées en mois (1 = 1 mois), de 1 à 12, comme sur le Web.
+  /// Les seuls stocks de sécurité permis (décision D-06), en mois.
+  static const _safetyStockOptions = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0];
+
+  /// Les choix du stock de sécurité, écrits à la française (« 0,25 mois »).
+  static final _safetyStockItems = <DropdownMenuItem<double>>[
+    for (final value in _safetyStockOptions)
+      DropdownMenuItem(
+        value: value,
+        child: Text(
+          '${value.toString().replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',')} mois',
+        ),
+      ),
+  ];
+
   static final _monthOptions = <DropdownMenuItem<int>>[
     for (var month = 1; month <= 12; month++)
       DropdownMenuItem(value: month, child: Text('$month mois')),
   ];
 
+  /// Archive ou ressort, après confirmation.
   Future<void> _changeArchiveState(Map<String, dynamic> project) async {
     final restoring = _archived;
     final confirmed = await showDialog<bool>(
@@ -804,6 +963,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     }
   }
 
+  /// Ouvre les choix médicaux du projet.
   Future<void> _openMedicalConfiguration(Map<String, dynamic> project) async {
     final saved = await showMedicalConfigurationEditor(
       context,
@@ -819,6 +979,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     }
   }
 
+  /// Ouvre la fiche du projet.
   Future<void> _showProject(Map<String, dynamic> project) => showDialog<void>(
     context: context,
     builder: (dialogContext) => AlertDialog(
@@ -828,16 +989,6 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Code : ${project['code'] ?? '\u2014'}'),
-          const SizedBox(height: 8),
-          Text(
-            'Coordination : ${(project['mission'] as Map?)?['name'] ?? '\u2014'}',
-          ),
-          Text(
-            'Organisation : ${(project['organization'] as Map?)?['name'] ?? '\u2014'}',
-          ),
-          Text(
-            'Pays : ${((project['mission'] as Map?)?['country'] as Map?)?['name'] ?? '\u2014'}',
-          ),
           const SizedBox(height: 8),
           Text(
             'Statut : ${_archived ? 'Archiv\u00e9' : (project['status_label'] ?? 'Actif')}',
@@ -852,7 +1003,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
           if ('${project['donor_reference_code'] ?? ''}'.isNotEmpty)
             Text('Code bailleur : ${project['donor_reference_code']}'),
           if ('${project['moh_program_code'] ?? ''}'.isNotEmpty)
-            Text('Code programme du Ministère de la Santé : ${project['moh_program_code']}'),
+            Text(
+              'Code programme du Ministère de la Santé : ${project['moh_program_code']}',
+            ),
           const SizedBox(height: 8),
           Text('Bailleur : ${_names(project['donors'])}'),
           Text('Programme(s) : ${_names(project['programs'])}'),
@@ -880,8 +1033,10 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     ),
   );
 
+  /// Écrit un nombre de mois.
   String _months(dynamic value) => value == null ? '—' : '$value mois';
 
+  /// Écrit les noms, séparés par des virgules.
   String _names(dynamic values) {
     final names = (values as List? ?? const [])
         .whereType<Map>()
@@ -916,7 +1071,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       _projectMode
                           ? 'Consultez les informations de votre projet.'
                           : 'Gérez les projets de votre coordination.',
-                      style: const TextStyle(color: AppTheme.muted),
+                      style: TextStyle(color: AppTheme.muted),
                     ),
                   ],
                 ),
@@ -932,19 +1087,12 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
             ],
           ),
           const SizedBox(height: 16),
-          TextField(
+          AppSearchField(
             controller: _search,
-            textInputAction: TextInputAction.search,
+            hint: 'Rechercher un projet…',
+            options: () => _projects.map((item) => '${item['name']}'),
+            source: 'projects',
             onSubmitted: (_) => _load(),
-            decoration: InputDecoration(
-              hintText: 'Rechercher un projet…',
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: IconButton(
-                tooltip: 'Rechercher',
-                onPressed: _load,
-                icon: const Icon(Icons.arrow_forward_rounded),
-              ),
-            ),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -1047,7 +1195,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                   child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor: AppTheme.green.withValues(alpha: .1),
-                      child: const Icon(
+                      child: Icon(
                         Icons.account_tree_outlined,
                         color: AppTheme.green,
                       ),
@@ -1059,11 +1207,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '${project['code']} · ${(project['mission'] as Map?)?['name'] ?? 'Mission'}',
-                        ),
+                        Text('${project['code']}'),
                         if (project['_sync_status'] == 'pending')
-                          const Text(
+                          Text(
                             'En attente de synchronisation',
                             style: TextStyle(
                               color: AppTheme.orange,
@@ -1129,24 +1275,17 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
               _projectMode ? 'Mon projet' : 'Configuration des projets',
               style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800),
             ),
-            const Text(
+            Text(
               'Gérez les projets de votre coordination.',
               style: TextStyle(color: AppTheme.muted),
             ),
             const SizedBox(height: 16),
-            TextField(
+            AppSearchField(
               controller: _search,
-              textInputAction: TextInputAction.search,
+              hint: 'Rechercher un projet…',
+              options: () => _projects.map((item) => '${item['name']}'),
+              source: 'projects',
               onSubmitted: (_) => _load(),
-              decoration: InputDecoration(
-                hintText: 'Rechercher un projet…',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: IconButton(
-                  tooltip: 'Rechercher',
-                  onPressed: _load,
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                ),
-              ),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -1249,7 +1388,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                     child: ListTile(
                       leading: CircleAvatar(
                         backgroundColor: AppTheme.green.withValues(alpha: .1),
-                        child: const Icon(
+                        child: Icon(
                           Icons.account_tree_outlined,
                           color: AppTheme.green,
                         ),
@@ -1261,11 +1400,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '${project['code']} · ${(project['mission'] as Map?)?['name'] ?? 'Mission'}',
-                          ),
+                          Text('${project['code']}'),
                           if (project['_sync_status'] == 'pending')
-                            const Text(
+                            Text(
                               'En attente de synchronisation',
                               style: TextStyle(
                                 color: AppTheme.orange,
@@ -1334,6 +1471,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
   }
 }
 
+/// La case où l'on choisit une date.
 class _DateField extends StatelessWidget {
   const _DateField({
     required this.label,

@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie les coordinations. */
 class MissionManagementTest extends TestCase
 {
     use RefreshDatabase;

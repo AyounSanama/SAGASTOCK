@@ -36,12 +36,17 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'create'])->name('login');
     // S-09 : 6 essais par minute et par adresse IP (en plus du verrou par compte).
     Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:6,1')->name('login.store');
+    // La deuxième porte : le code du téléphone (6 essais par minute).
+    Route::get('/two-factor-challenge', [\App\Http\Controllers\Web\TwoFactorChallengeController::class, 'create'])->name('two-factor.challenge');
+    Route::post('/two-factor-challenge', [\App\Http\Controllers\Web\TwoFactorChallengeController::class, 'store'])->middleware('throttle:6,1')->name('two-factor.verify');
     Route::get('/forgot-password', [PasswordResetController::class, 'request'])->name('password.request');
     Route::post('/forgot-password', [PasswordResetController::class, 'email'])->name('password.email');
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');
     Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
 });
 Route::middleware('auth')->group(function () {
+    // Les propositions sous les barres de recherche.
+    Route::get('/suggestions/{source}', \App\Http\Controllers\SuggestionController::class)->middleware('throttle:120,1')->name('suggestions');
     Route::get('/profile/notifications', [\App\Http\Controllers\Web\NotificationController::class, 'index'])->name('notifications.index');
     Route::post('/profile/notifications/read-all', [\App\Http\Controllers\Web\NotificationController::class, 'readAll'])->name('notifications.read-all');
     Route::post('/profile/notifications/{notification}/read', [\App\Http\Controllers\Web\NotificationController::class, 'read'])->name('notifications.read');
@@ -70,7 +75,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/configuration/mission', [MissionConfigurationController::class, 'save'])->middleware('permission:configuration.view')->name('configuration.mission.save');
     Route::delete('/configuration/mission/{mission}/archive', [MissionConfigurationController::class, 'archive'])->middleware('permission:configuration.view')->name('configuration.mission.archive');
     Route::post('/configuration/mission/archived/{mission}/restore', [MissionConfigurationController::class, 'restore'])->middleware('permission:configuration.view')->name('configuration.mission.restore');
-    Route::post('/configuration/users-access/accounts', [ConfigurationWizardController::class, 'storeUserAccount'])->middleware('permission:configuration.view')->name('configuration.users.store');
+    Route::post('/configuration/users-access/accounts', [ConfigurationWizardController::class, 'storeUserAccount'])->middleware('throttle:accounts')->middleware('permission:configuration.view')->name('configuration.users.store');
     Route::post('/configuration/users-access/accounts/{user}/load', [ConfigurationWizardController::class, 'loadUserAccount'])->middleware('permission:configuration.view')->name('configuration.users.load');
     Route::get('/configuration/{step}', [ConfigurationWizardController::class, 'show'])
         ->whereIn('step', array_keys(ConfigurationWizardController::STEPS))->middleware('permission:configuration.view')->name('configuration.step');
@@ -85,6 +90,23 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/sago/dashboard', [DashboardController::class, 'index'])->middleware('role:sago_admin')->name('sago.dashboard');
     Route::get('/projects', [ProjectController::class, 'home'])->middleware('permission:projects.view')->name('modules.projects');
+    // Les produits de l'organisation : lire avec « voir », changer avec « gérer ».
+    Route::controller(\App\Http\Controllers\Web\ProductController::class)->prefix('/projects/products')->name('projects.products.')->group(function (): void {
+        Route::middleware('permission:products.view')->group(function (): void {
+            Route::get('/', 'index')->name('index');
+            Route::get('/excel', 'export')->name('export');
+        });
+        Route::middleware('permission:products.manage')->group(function (): void {
+            Route::get('/import', 'showImport')->name('import');
+            Route::post('/import', 'previewImport')->middleware('throttle:20,1')->name('import.preview');
+            Route::post('/import/confirm', 'confirmImport')->name('import.confirm');
+            Route::delete('/import', 'cancelImport')->name('import.cancel');
+            Route::post('/', 'store')->name('store');
+            Route::put('/{product}', 'update')->name('update');
+            Route::delete('/{product}', 'archive')->name('archive');
+            Route::post('/{id}/restore', 'restore')->name('restore');
+        });
+    });
     Route::get('/projects/medical-references', [\App\Http\Controllers\Web\MedicalReferenceController::class, 'show'])->middleware('permission:standard_lists.view')->name('projects.medical-references');
     Route::post('/projects/medical-references/care-levels', [\App\Http\Controllers\Web\MedicalReferenceController::class, 'storeCareLevel'])->middleware('permission:standard_lists.manage')->name('projects.medical-references.care-levels.store');
     Route::delete('/projects/medical-references/care-levels/{reference}', [\App\Http\Controllers\Web\MedicalReferenceController::class, 'archiveCareLevel'])->middleware('permission:standard_lists.manage')->name('projects.medical-references.care-levels.archive');
@@ -104,19 +126,24 @@ Route::middleware('auth')->group(function () {
         Route::post('/facilities/{facility}/reactivate', [\App\Http\Controllers\Web\CoordinationController::class, 'reactivateFacility'])->name('facilities.reactivate');
         Route::post('/accounts/{user}/suspend', [\App\Http\Controllers\Web\CoordinationController::class, 'suspendAccount'])->name('accounts.suspend');
         Route::post('/accounts/{user}/reactivate', [\App\Http\Controllers\Web\CoordinationController::class, 'reactivateAccount'])->name('accounts.reactivate');
+        Route::post('/accounts/{user}/unlock', [\App\Http\Controllers\Web\CoordinationController::class, 'unlockAccount'])->name('accounts.unlock');
     });
     Route::get('/funding', [FundingController::class, 'home'])->middleware('permission:funding.view')->name('modules.funding');
     Route::get('/health-facilities', [StructureController::class, 'home'])->middleware('permission:health_facilities.view')->name('modules.health-facilities');
     Route::get('/dispensing-sites', [StructureController::class, 'sites'])->middleware('permission:dispensing_sites.view')->name('modules.dispensing-sites');
     Route::get('/users', [WebUserController::class, 'index'])->middleware('permission:users.view')->name('users.index');
-    Route::get('/standard-lists', [CatalogController::class, 'home'])->defaults('section', 'lists')->middleware('permission:standard_lists.view')->name('modules.standard-lists');
+    Route::get('/standard-lists', [ProjectStandardListController::class, 'home'])->middleware('permission:standard_lists.view')->name('modules.standard-lists');
     Route::get('/products', [CatalogController::class, 'home'])->defaults('section', 'products')->middleware('permission:products.view')->name('modules.products');
     Route::get('/stocks', [StockController::class, 'home'])->middleware('permission:stocks.view')->name('modules.stocks');
     Route::get('/receipts', [ReceiptController::class, 'home'])->middleware('permission:receipts.view')->name('modules.receipts');
     Route::get('/dispensations', [DispensationController::class, 'index'])->middleware('permission:dispensing.view')->name('modules.dispensing');
     Route::get('/inventories', [InventoryController::class, 'index'])->middleware('permission:inventories.view')->name('modules.inventories');
     Route::get('/orders', [SupplyOrderController::class, 'index'])->middleware('permission:orders.view')->name('modules.orders');
-    Route::get('/reports', [ModulePlaceholderController::class, 'show'])->defaults('module', 'reports')->middleware('permission:reports.view')->name('modules.reports');
+    // Les rapports opérationnels : les mêmes chiffres que le téléphone.
+    Route::get('/reports', [\App\Http\Controllers\Web\OperationalReportController::class, 'index'])->middleware('permission:reports.view')->name('modules.reports');
+    // Les rapports par période : aperçu à imprimer (PDF) et fichiers Excel, Word, CSV.
+    Route::get('/reports/print', [\App\Http\Controllers\Web\OperationalReportController::class, 'print'])->middleware('permission:reports.view')->name('modules.reports.print');
+    Route::get('/reports/export', [\App\Http\Controllers\Web\OperationalReportController::class, 'export'])->middleware('permission:reports.view')->name('modules.reports.export');
     Route::get('/synchronization', [ModulePlaceholderController::class, 'show'])->defaults('module', 'synchronization')->middleware('permission:synchronization.view')->name('modules.synchronization');
     Route::get('/settings', [ModulePlaceholderController::class, 'show'])->defaults('module', 'settings')->middleware('permission:settings.view')->name('modules.settings');
     Route::get('/project-settings', [ModulePlaceholderController::class, 'show'])->defaults('module', 'project-settings')->middleware('permission:project_settings.view')->name('modules.project-settings');
@@ -130,20 +157,45 @@ Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
     Route::post('/profile/locale', [ProfileController::class, 'setLocale'])->name('profile.locale');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    // La page Paramètres : apparence, langue et double authentification.
+    Route::get('/profile/settings', [\App\Http\Controllers\Web\SettingsController::class, 'show'])->name('settings.show');
+    Route::post('/profile/theme', [\App\Http\Controllers\Web\SettingsController::class, 'theme'])->name('settings.theme');
+    // Si on recharge la page après un formulaire, on revient simplement aux Paramètres.
+    Route::get('/profile/two-factor/{step?}', fn () => redirect()->route('settings.show'));
+    // 6 essais par minute : personne ne peut deviner le mot de passe ou le code par ici.
+    Route::middleware('throttle:6,1')->group(function () {
+        Route::post('/profile/two-factor', [\App\Http\Controllers\Web\SettingsController::class, 'startTwoFactor'])->name('settings.two-factor.start');
+        Route::post('/profile/two-factor/confirm', [\App\Http\Controllers\Web\SettingsController::class, 'confirmTwoFactor'])->name('settings.two-factor.confirm');
+        Route::post('/profile/two-factor/recovery-codes', [\App\Http\Controllers\Web\SettingsController::class, 'recoveryCodes'])->name('settings.two-factor.recovery');
+        Route::delete('/profile/two-factor', [\App\Http\Controllers\Web\SettingsController::class, 'disableTwoFactor'])->name('settings.two-factor.disable');
+    });
+    // Réservé à l'Admin Sago : les réglages de toute l'application et le journal d'audit.
+    Route::middleware('role:sago_admin')->group(function () {
+        Route::put('/sago/application-settings', [\App\Http\Controllers\Web\SettingsController::class, 'application'])->name('settings.application');
+        Route::get('/sago/audit', [\App\Http\Controllers\Web\AuditTrailController::class, 'index'])->middleware('permission:audit.view')->name('sago.audit');
+        Route::post('/sago/coordinations/{mission}/restore', [OrganizationConfigurationController::class, 'restoreCoordination'])->name('sago.coordinations.restore');
+        // Depuis le journal : débloquer, désactiver ou réactiver un compte Coordination.
+        Route::post('/sago/accounts/{user}/unlock', [\App\Http\Controllers\Web\CoordinationController::class, 'unlockAccount'])->name('sago.accounts.unlock');
+        Route::post('/sago/accounts/{user}/suspend', [\App\Http\Controllers\Web\CoordinationController::class, 'suspendAccount'])->name('sago.accounts.suspend');
+        Route::post('/sago/accounts/{user}/reactivate', [\App\Http\Controllers\Web\CoordinationController::class, 'reactivateAccount'])->name('sago.accounts.reactivate');
+    });
     Route::put('/profile/password', [ProfileController::class, 'password'])->name('profile.password');
     Route::delete('/profile/devices/{device}', [ProfileController::class, 'revoke'])->name('profile.devices.revoke');
     Route::delete('/profile/sessions/{session}', [ProfileController::class, 'revokeSession'])->name('profile.sessions.revoke');
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
+    // Comptes : mêmes droits que l'API. L'Admin Projet gère les comptes de ses FOSA
+    // (modifier, archiver, restaurer, nouveau mot de passe), décision du 22/12/2026.
     Route::get('/users/create', [WebUserController::class, 'create'])->middleware('permission:users.manage|users.create_site_admin')->name('users.create');
     Route::get('/users/archived', [WebUserController::class, 'archived'])->middleware('permission:users.view')->name('users.archived');
     Route::get('/users/archived/{user}', [WebUserController::class, 'showArchived'])->middleware('permission:users.view')->name('users.archived.show');
-    Route::post('/users/archived/{user}/restore', [WebUserController::class, 'restore'])->middleware('permission:users.manage')->name('users.restore');
-    Route::post('/users', [AuthController::class, 'createUser'])->middleware('permission:users.manage|users.create_site_admin')->name('users.store');
+    Route::post('/users/archived/{user}/restore', [WebUserController::class, 'restore'])->middleware('permission:users.manage|users.update_site_admin')->name('users.restore');
+    Route::post('/users', [AuthController::class, 'createUser'])->middleware('throttle:accounts')->middleware('permission:users.manage|users.create_site_admin')->name('users.store');
     Route::get('/users/{user}', [WebUserController::class, 'show'])->middleware('permission:users.view')->name('users.show');
-    Route::get('/users/{user}/edit', [WebUserController::class, 'edit'])->middleware('permission:users.manage')->name('users.edit');
-    Route::put('/users/{user}', [WebUserController::class, 'update'])->middleware('permission:users.manage')->name('users.update');
-    Route::delete('/users/{user}', [WebUserController::class, 'destroy'])->middleware('permission:users.manage')->name('users.destroy');
-    Route::post('/users/{user}/reset-password', [AuthController::class, 'resetUserPassword'])->middleware('permission:users.manage')->name('users.reset-password');
+    Route::get('/users/{user}/edit', [WebUserController::class, 'edit'])->middleware('permission:users.manage|users.update_site_admin')->name('users.edit');
+    Route::put('/users/{user}', [WebUserController::class, 'update'])->middleware('permission:users.manage|users.update_site_admin')->name('users.update');
+    Route::delete('/users/{user}', [WebUserController::class, 'destroy'])->middleware('permission:users.manage|users.suspend_site_admin')->name('users.destroy');
+    Route::post('/users/{user}/reset-password', [AuthController::class, 'resetUserPassword'])->middleware('permission:users.manage|users.update_site_admin')->name('users.reset-password');
+    Route::delete('/users/{user}/two-factor', [AuthController::class, 'resetTwoFactor'])->middleware('permission:users.manage')->name('users.two-factor.reset');
 });
 Route::middleware('auth')->group(function () {
     Route::get('/organizations', [OrganizationController::class, 'index'])->middleware('permission:organizations.view')->name('organizations.index');

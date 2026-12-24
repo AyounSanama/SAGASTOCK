@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/** Un bailleur : celui qui finance. */
 class Donor extends Model
 {
     use HasUuids, SoftDeletes;
@@ -17,13 +18,17 @@ class Donor extends Model
     protected $keyType = 'string';
     protected $fillable = ['organization_id', 'code', 'name', 'email', 'phone', 'is_active'];
 
+    /** Dit comment lire chaque champ : une date, un nombre, oui ou non… */
     protected function casts(): array
     {
         return ['is_active' => 'boolean'];
     }
 
+    /** L’organisation. */
     public function organization(): BelongsTo { return $this->belongsTo(Organization::class); }
+    /** Les programmes. */
     public function programs(): HasMany { return $this->hasMany(Program::class); }
+    /** Les projets. */
     public function projects(): BelongsToMany
     {
         return $this->belongsToMany(Project::class, 'project_donors')

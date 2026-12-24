@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\ChecksProjectOwner;
+use App\Http\Controllers\Concerns\ChecksOrganizationAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Donor;
 use App\Models\Organization;
@@ -13,10 +15,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+/** Les bailleurs (ceux qui paient) et leurs programmes. */
 class FundingController extends Controller
 {
+    use ChecksProjectOwner;
+    use ChecksOrganizationAccess;
     public function __construct(private AuditService $audit, private UserScopeService $scopes) {}
 
+    /** Montre les bailleurs et programmes. */
     public function index(Request $request, Organization $organization, Project $project): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -29,6 +35,7 @@ class FundingController extends Controller
         ]);
     }
 
+    /** Crée un bailleur, après avoir vérifié les informations. */
     public function storeDonor(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -44,6 +51,7 @@ class FundingController extends Controller
         return response()->json(['donor' => $donor], 201);
     }
 
+    /** Crée un programme, après avoir vérifié les informations. */
     public function storeProgram(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -62,6 +70,7 @@ class FundingController extends Controller
         return response()->json(['program' => $program->load('donor:id,code,name')], 201);
     }
 
+    /** Modifie le bailleur. */
     public function updateDonor(Request $request, Organization $organization, Donor $donor): JsonResponse
     {
         $this->accessible($request, $organization); $this->donorIn($organization, $donor);
@@ -75,6 +84,7 @@ class FundingController extends Controller
         return response()->json(['donor'=>$donor]);
     }
 
+    /** Range le bailleur aux archives. Rien n’est effacé. */
     public function archiveDonor(Request $request, Organization $organization, Donor $donor): JsonResponse
     {
         $this->accessible($request,$organization); $this->donorIn($organization,$donor);
@@ -82,6 +92,7 @@ class FundingController extends Controller
         return response()->json(status:204);
     }
 
+    /** Ressort le bailleur des archives. */
     public function restoreDonor(Request $request, Organization $organization, string $donor): JsonResponse
     {
         $this->accessible($request,$organization); $model=$organization->donors()->onlyTrashed()->findOrFail($donor);
@@ -89,6 +100,7 @@ class FundingController extends Controller
         return response()->json(['donor'=>$model]);
     }
 
+    /** Modifie le programme. */
     public function updateProgram(Request $request, Organization $organization, Program $program): JsonResponse
     {
         $this->accessible($request,$organization); abort_unless($program->organization_id===$organization->id,404);
@@ -101,6 +113,7 @@ class FundingController extends Controller
         return response()->json(['program'=>$program->load('donor:id,code,name')]);
     }
 
+    /** Range le programme aux archives. Rien n’est effacé. */
     public function archiveProgram(Request $request, Organization $organization, Program $program): JsonResponse
     {
         $this->accessible($request,$organization);abort_unless($program->organization_id===$organization->id,404);
@@ -108,6 +121,7 @@ class FundingController extends Controller
         return response()->json(status:204);
     }
 
+    /** Ressort le programme des archives. */
     public function restoreProgram(Request $request, Organization $organization, string $program): JsonResponse
     {
         $this->accessible($request,$organization);$model=$organization->programs()->onlyTrashed()->findOrFail($program);
@@ -115,6 +129,7 @@ class FundingController extends Controller
         return response()->json(['program'=>$model->load('donor:id,code,name')]);
     }
 
+    /** Relie le bailleur au projet. */
     public function attachDonor(Request $request, Organization $organization, Project $project): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -136,6 +151,7 @@ class FundingController extends Controller
         return response()->json(['project_donors' => $project->donors]);
     }
 
+    /** Relie le programme au projet. */
     public function attachProgram(Request $request, Organization $organization, Project $project): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -148,6 +164,7 @@ class FundingController extends Controller
         return response()->json(['project_programs' => $project->programs()->with('donor:id,code,name')->get()]);
     }
 
+    /** Détache le bailleur du projet. */
     public function detachDonor(Request $request, Organization $organization, Project $project, Donor $donor): JsonResponse
     {
         $this->accessible($request,$organization);$this->projectIn($organization,$project);$this->donorIn($organization,$donor);
@@ -155,6 +172,7 @@ class FundingController extends Controller
         return response()->json(status:204);
     }
 
+    /** Détache le programme du projet. */
     public function detachProgram(Request $request, Organization $organization, Project $project, Program $program): JsonResponse
     {
         $this->accessible($request,$organization);$this->projectIn($organization,$project);abort_unless($program->organization_id===$organization->id,404);
@@ -162,19 +180,9 @@ class FundingController extends Controller
         return response()->json(status:204);
     }
 
-    private function projectIn(Organization $organization, Project $project): void
-    {
-        abort_unless($project->organization_id === $organization->id, 404);
-        abort_unless($this->scopes->projects(request()->user())->whereKey($project->id)->exists(), 404);
-    }
-
+    /** Vérifie que le bailleur est à cette organisation. */
     private function donorIn(Organization $organization, Donor $donor): void
     {
         abort_unless($donor->organization_id === $organization->id, 422, 'Le bailleur ne dépend pas de cette organisation.');
-    }
-
-    private function accessible(Request $request, Organization $organization): void
-    {
-        abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
     }
 }

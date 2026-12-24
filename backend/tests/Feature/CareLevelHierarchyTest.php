@@ -48,55 +48,36 @@ class CareLevelHierarchyTest extends TestCase
         return CatalogReference::whereNull('organization_id')->where('reference_type', 'care_level')->where('code', $code)->firstOrFail();
     }
 
-    public function test_default_hierarchy_from_the_specification_is_available(): void
-    {
-        $this->assertSame(1, $this->global('SSP')->depth);
-        $this->assertSame(2, $this->global('SSP-PEC')->depth);
-        $program = $this->global('SSP-PEC-VIH');
-        $this->assertSame(3, $program->depth);
-        $this->assertSame('Programme PEC VIH', $program->name);
-        $this->assertSame($this->global('SSP-PEC')->id, $program->parent_id);
-
-        Sanctum::actingAs($this->actor('coordination_admin', 'mission', $this->mission->id));
-        $this->getJson("/api/v1/organizations/{$this->organization->id}/catalog/references/care-level-tree")
-            ->assertOk()
-            ->assertJsonPath('levels.3', 'Programme')
-            ->assertJsonFragment(['code' => 'SSS-PEC-TB', 'level_label' => 'Programme']);
-    }
-
-    public function test_coordination_adds_a_new_service_level_and_attaches_children(): void
-    {
-        $coordination = $this->actor('coordination_admin', 'mission', $this->mission->id);
-
-        $this->actingAs($coordination)->get(route('projects.medical-references'))
-            ->assertOk()->assertSee('Programme PEC Paludisme')->assertSee('Ajouter un service');
-
-        $this->post(route('projects.medical-references.care-levels.store'), ['code' => 'STERT', 'name' => 'Soins de santé tertiaire'])
-            ->assertSessionHasNoErrors();
-        $tertiary = CatalogReference::where('organization_id', $this->organization->id)->where('code', 'STERT')->firstOrFail();
-        $this->assertSame(1, $tertiary->depth);
-
-        $this->post(route('projects.medical-references.care-levels.store'), ['code' => 'SSP-NUT', 'name' => 'Nutrition', 'parent_id' => $this->global('SSP')->id])
-            ->assertSessionHasNoErrors();
-        $this->assertDatabaseHas('catalog_references', ['code' => 'SSP-NUT', 'depth' => 2, 'parent_id' => $this->global('SSP')->id]);
-    }
-
-    public function test_hierarchy_rules_are_enforced_server_side(): void
+    public function test_the_seven_levels_are_all_at_the_same_rank_and_in_order(): void
     {
         Sanctum::actingAs($this->actor('coordination_admin', 'mission', $this->mission->id));
-        $url = '/api/v1/projects/medical-references/care-levels';
+        $tree = collect($this->getJson("/api/v1/organizations/{$this->organization->id}/catalog/references/care-level-tree")->assertOk()->json('tree'));
 
-        // Pas de quatrième niveau.
-        $this->postJson($url, ['code' => 'TOO-DEEP', 'name' => 'Trop profond', 'parent_id' => $this->global('SSP-PEC-VIH')->id])
-            ->assertUnprocessable()->assertJsonValidationErrors('parent_id');
-        $category = $this->postJson($url, ['code' => 'CAT', 'name' => 'Catégorie locale', 'parent_id' => $this->global('SSS')->id])
-            ->assertCreated()->json('reference.id');
-        $this->postJson($url, ['code' => 'PROG', 'name' => 'Programme local', 'parent_id' => $category])
-            ->assertCreated();
-        // Un parent ne peut pas être archivé tant qu'il a des enfants actifs.
-        $this->deleteJson("$url/$category")->assertUnprocessable();
-        $this->getJson('/api/v1/projects/medical-references')
-            ->assertOk()->assertJsonPath('can_manage', true)->assertJsonFragment(['code' => 'PROG', 'depth' => 3]);
+        $this->assertSame([
+            'Soins de santé primaire', 'Soins de santé secondaire', 'Programme PEC VIH', 'Programme PEC Paludisme',
+            'Programme PEC Malnutrition', 'Programme PEC Tuberculose', 'Programme Laboratoire',
+        ], $tree->pluck('name')->all());
+        $this->assertSame([1], $tree->pluck('depth')->unique()->all());
+        // Les anciens doublons existent encore dans la base, mais ils sont éteints.
+        $this->assertFalse($this->global('SSP-PEC-VIH')->is_active);
+    }
+
+    public function test_coordination_adds_and_archives_its_own_service(): void
+    {
+        $this->actingAs($this->actor('coordination_admin', 'mission', $this->mission->id));
+        $this->get(route('projects.medical-references'))->assertOk()
+            ->assertSee('Programme Laboratoire')->assertSee('Ajouter un service')->assertDontSee('Programmes de prise en charge');
+
+        $this->post(route('projects.medical-references.care-levels.store'), ['code' => 'STERT', 'name' => 'Soins de santé tertiaire'])->assertSessionHasNoErrors();
+        $own = CatalogReference::where('organization_id', $this->organization->id)->where('code', 'STERT')->firstOrFail();
+        $this->assertSame(1, $own->depth);
+
+        // Un parent est refusé : tout est au même rang.
+        $this->post(route('projects.medical-references.care-levels.store'), ['code' => 'NUT', 'name' => 'Nutrition', 'parent_id' => $own->id])->assertSessionHasErrors('parent_id');
+        // Un niveau commun ne peut pas être archivé par une organisation.
+        $this->delete(route('projects.medical-references.care-levels.archive', $this->global('PROG-LABO')))->assertNotFound();
+        $this->delete(route('projects.medical-references.care-levels.archive', $own))->assertSessionHasNoErrors();
+        $this->assertSoftDeleted($own);
     }
 
     public function test_foreign_parent_and_project_admin_writes_are_refused(): void

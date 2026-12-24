@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 
 import '../config/app_config.dart';
 
+/// Le facteur : il porte les demandes au serveur.
 class ApiClient {
   ApiClient({Dio? dio})
     : dio =

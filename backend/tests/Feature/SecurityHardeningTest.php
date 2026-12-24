@@ -113,13 +113,13 @@ class SecurityHardeningTest extends TestCase
 
     public function test_s04_the_server_enforces_the_temporary_password_change(): void
     {
-        $user = $this->user('project_admin', 'project', $this->project->id, ['must_change_password' => true, 'password' => 'Temporaire!2026']);
+        $user = $this->user('project_admin', 'project', $this->project->id, ['must_change_password' => true, 'password' => 'Tabouret!48']);
         $headers = $this->bearer($user);
 
         $this->getJson("/api/v1/organizations/{$this->organization->id}/structures", $headers)
             ->assertForbidden()->assertJsonPath('code', 'password_change_required');
         $this->getJson('/api/v1/auth/me', $headers)->assertOk();
-        $this->putJson('/api/v1/auth/password', ['current_password' => 'Temporaire!2026', 'password' => 'Definitif!2026', 'password_confirmation' => 'Definitif!2026'], $headers)->assertOk();
+        $this->putJson('/api/v1/auth/password', ['current_password' => 'Tabouret!48', 'password' => 'Definitif!2026', 'password_confirmation' => 'Definitif!2026'], $headers)->assertOk();
         $this->getJson("/api/v1/organizations/{$this->organization->id}/structures", $headers)->assertOk();
 
         // Web : toute page renvoie au profil tant que le mot de passe n'est pas changé.

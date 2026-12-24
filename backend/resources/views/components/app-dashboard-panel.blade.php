@@ -1,3 +1,4 @@
+{{-- Un cadre du tableau de bord, avec un titre. --}}
 @props(['title', 'description' => null, 'icon' => 'analytics', 'tone' => 'orange'])
 <section {{ $attributes->class('app-dashboard-panel') }}>
     <header class="app-dashboard-panel__header">

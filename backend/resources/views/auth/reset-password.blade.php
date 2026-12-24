@@ -1,3 +1,4 @@
+{{-- Page pour écrire un nouveau mot de passe. --}}
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nouveau mot de passe · PharmaCare</title>@include('components.auth-styles')@include('components.assets')
 </head>
@@ -12,4 +13,4 @@
   <x-app-button type="submit" icon="restart_alt" expanded>Réinitialiser le mot de passe</x-app-button>
   <x-app-button variant="text" :href="route('login')" icon="arrow_back" expanded>Retour à la connexion</x-app-button>
  </form>
-</main><script>document.querySelectorAll('[data-password-toggle]').forEach(button=>button.addEventListener('click',()=>{const input=document.getElementById(button.dataset.passwordToggle);const visible=input.type==='text';input.type=visible?'password':'text';button.querySelector('span').textContent=visible?'visibility':'visibility_off';button.setAttribute('aria-label',visible?'Afficher le mot de passe':'Masquer le mot de passe');input.focus()}));</script></body></html>
+</main><script nonce="{{ Vite::cspNonce() }}">document.querySelectorAll('[data-password-toggle]').forEach(button=>button.addEventListener('click',()=>{const input=document.getElementById(button.dataset.passwordToggle);const visible=input.type==='text';input.type=visible?'password':'text';button.querySelector('span').textContent=visible?'visibility':'visibility_off';button.setAttribute('aria-label',visible?'Afficher le mot de passe':'Masquer le mot de passe');input.focus()}));</script></body></html>

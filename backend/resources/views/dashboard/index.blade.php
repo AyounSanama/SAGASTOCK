@@ -1,12 +1,10 @@
-<!doctype html>
-<html lang="fr">
-
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Utilisateurs · PharmaCare</title>
-    <style>
-        :root {
+@extends('layouts.portal')
+@section('title', 'Comptes utilisateurs · PharmaCare')
+@section('page-title', 'Comptes utilisateurs')
+{{-- Les styles de la page restent rangés sous « users-page » : ils ne touchent pas au menu. --}}
+@push('styles')<style>
+.users-page {
+        & {
             --o: var(--pc-color-primary-strong);
             --d: var(--pc-color-text);
             --s: var(--pc-color-primary-soft)
@@ -16,52 +14,15 @@
             box-sizing: border-box
         }
 
-        body {
-            margin: 0;
-            font-family: system-ui;
-            background: var(--s);
-            color: var(--d)
-        }
 
-        header {
-            background: var(--o);
-            color: white;
-            padding: 13px 5%;
-            display: flex;
-            align-items: center;
-            gap: 18px
-        }
 
-        header a {
-            color: white
-        }
 
-        .brand-lockup {
-            display: flex;
-            align-items: center;
-            gap: 10px
-        }
 
-        .brand-lockup img {
-            width: 44px;
-            height: 44px;
-            object-fit: cover;
-            border-radius: 50%;
-            background: white
-        }
 
-        header form {
-            margin-left: auto
-        }
 
-        main {
-            max-width: 1300px;
-            margin: auto;
-            padding: 28px 5%
-        }
 
         .card {
-            background: white;
+            background: var(--pc-color-surface);
             padding: 22px;
             border-radius: 16px;
             box-shadow: 0 10px 30px #7a350015;
@@ -72,7 +33,7 @@
             cursor: pointer;
             font-size: 20px;
             font-weight: 800;
-            color: var(--o)
+            color: var(--pc-color-primary-text)
         }
 
         .grid {
@@ -109,7 +70,7 @@
 
         .secondary {
             background: var(--pc-color-primary-soft);
-            color: var(--pc-color-primary-strong)
+            color: var(--pc-color-primary-text)
         }
 
         .success {
@@ -120,7 +81,7 @@
         }
 
         .secret {
-            background: var(--pc-color-text);
+            background: var(--pc-color-text-solid);
             color: white;
             padding: 14px;
             border-radius: 9px;
@@ -180,7 +141,7 @@
             padding: 5px 9px;
             border-radius: 999px;
             background: var(--pc-color-primary-soft);
-            color: var(--pc-color-primary-strong);
+            color: var(--pc-color-primary-text);
             font-size: 13px
         }
 
@@ -199,7 +160,7 @@
         }
 
         .danger {
-            background: var(--pc-status-danger-text)
+            background: var(--pc-status-danger-solid)
         }
 
         @media(max-width:850px) {
@@ -209,14 +170,10 @@
                 grid-template-columns: 1fr
             }
 
-            .head,
-            header {
+            .head {
                 flex-wrap: wrap
             }
 
-            header form {
-                margin-left: 0
-            }
 
             .table-wrap {
                 overflow: auto
@@ -226,38 +183,19 @@
                 min-width: 760px
             }
         }
-    </style>
-</head>
-
-<body class="pc-app ">
-    @include('components.app-sidebar')
-    <header><strong class="brand-lockup"><img src="{{ asset('images/pharmacare-logo.png') }}"
-                alt="">PharmaCare</strong><a href="{{ route('organizations.index') }}">Organisations</a><a
-            href="{{ route('security.index') }}">Rôles et sécurité</a><a href="{{ route('profile.show') }}">Mon profil</a>
-        <form method="post" action="{{ route('logout') }}">@csrf<button class="secondary">Déconnexion</button></form>
-    </header>
-    <main>@if(app(\App\Services\GovernanceService::class)->roleCode(auth()->user()) === \App\Services\GovernanceService::PROJECT_ADMIN)@include('projects.partials.project-admin-tabs', ['activeTab' => 'users'])@endif
-        <h1>Gestion des utilisateurs</h1>
-        <h3 class="muted">Gérez les utilisateurs, leurs rôles et leurs niveaux d’accès.</h3>
-        @if (session('success'))
-            <p class="success">{{ session('success') }}</p>
-        @endif
-        @if ($errors->any())
-            <p class="success">{{ $errors->first() }}</p>
-        @endif
-
-        <div class="head" style="margin-bottom:18px">
-            <div>
-
-            </div>
-            <div class="actions"><a class="button secondary" href="{{ route('users.archived') }}">Utilisateurs
-                    archivés</a>
-                @if ($canCreateUsers)
-                    <button type="button" data-sheet-open="user-create-sheet">＋ Créer un utilisateur</button>
-                @endif
-            </div>
-        </div>
-
+}
+</style>@endpush
+@section('content')
+<div class="users-page">
+@if(app(\App\Services\GovernanceService::class)->roleCode(auth()->user()) === \App\Services\GovernanceService::PROJECT_ADMIN)@include('projects.partials.project-admin-tabs', ['activeTab' => 'users'])@endif
+<x-app-page-header title="Comptes utilisateurs" description="Les comptes, leurs rôles et leurs accès.">
+    <x-slot:actions>
+        <a class="app-button app-button--secondary" href="{{ route('users.archived') }}">Comptes archivés</a>
+        @if ($canCreateUsers)<button type="button" class="app-button app-button--primary" data-sheet-open="user-create-sheet">Créer un compte</button>@endif
+    </x-slot:actions>
+</x-app-page-header>
+@if (session('success'))<p class="success">{{ session('success') }}</p>@endif
+@if ($errors->any())<p class="success">{{ $errors->first() }}</p>@endif
         <section class="card">
             <div class="head">
                 <div>
@@ -265,7 +203,7 @@
                     <p class="muted">{{ $users->total() }} compte(s) correspondant aux critères.</p>
                 </div>
             </div>
-            <form class="filters" method="get"><input name="search" value="{{ request('search') }}"
+            <form class="filters" method="get"><input name="search" data-suggest="users" value="{{ request('search') }}"
                     placeholder="Rechercher par nom, e-mail ou téléphone"><select name="role_id">
                     <option value="">Tous les rôles</option>
                     @foreach ($roles as $role)
@@ -295,25 +233,26 @@
                                 <td><strong>{{ $user->name }}</strong>
                                     <div class="muted">
                                         {{ $user->username ? '@' . $user->username : 'Sans identifiant' }} · Créé le
-                                        {{ $user->created_at->format('d/m/Y') }}</div>
+                                        {{ $user->created_at->local()->format('d/m/Y') }}</div>
                                 </td>
                                 <td>{{ $user->email }}<div class="muted">{{ $user->phone ?: 'Sans téléphone' }}
                                     </div>
                                 </td>
                                 <td>{{ $currentRole?->name ?? 'Sans rôle' }}</td>
-                                <td>{{ match ($currentRole?->pivot->scope_type) {'organization' => 'Organisation','project' => 'Projet',default => 'Plateforme'} }}
+                                <td>{{ match ($currentRole?->pivot->scope_type) {'organization' => 'Organisation','mission' => 'Coordination','project' => 'Projet','site' => 'FOSA','platform' => 'Plateforme',default => 'Non défini'} }}
                                 </td>
                                 <td><span
-                                        class="badge {{ $user->is_active ? 'active' : '' }}">{{ $user->is_active ? 'Actif' : 'Désactivé' }}</span>
+                                        class="badge {{ $user->is_active ? 'active' : '' }}">{{ $user->is_active ? 'Actif' : 'Désactivé' }}</span>@if($user->locked_until?->isFuture()) <span class="app-badge app-badge--danger">Bloqué</span>@endif
                                 </td>
                                 <td>
-                                    <div class="actions"><a class="button secondary"
-                                            href="{{ route('users.show', $user) }}">Voir</a><a class="button"
-                                            href="{{ route('users.edit', $user) }}">Modifier</a>
-                                        <form method="post" action="{{ route('users.destroy', $user) }}"
-                                            onsubmit="return confirm('Archiver ce compte utilisateur ?')">@csrf
-                                            @method('DELETE')<button class="danger">Archiver</button></form>
-                                    </div>
+                                    <x-app-action-menu><a class="button secondary"
+                                            href="{{ route('users.show', $user) }}">Voir</a>{{-- On ne montre que ce que la personne a le droit de faire. --}}
+                                        @can('update', $user)<a class="button"
+                                            href="{{ route('users.edit', $user) }}">Modifier</a>@endcan
+                                        @can('delete', $user)<form method="post" action="{{ route('users.destroy', $user) }}"
+                                            data-confirm="Archiver ce compte utilisateur ?">@csrf
+                                            @method('DELETE')<button class="danger">Archiver</button></form>@endcan
+                                        @include('accounts.actions', ['account' => $user])</x-app-action-menu>
                                 </td>
                             </tr>
                         @empty<tr>
@@ -360,7 +299,7 @@
                     padding: 12px;
                     border: 1px solid var(--pc-color-border);
                     border-radius: 10px;
-                    background: #fff;
+                    background: var(--pc-color-surface);
                     font: inherit
                 }
 
@@ -369,7 +308,7 @@
                 }
 
                 .password-wrap input {
-                    padding-right: 48px
+                    padding-right: 52px !important
                 }
 
                 .password-toggle {
@@ -410,7 +349,7 @@
                     <div class="form-sheet-error"><strong>La création n’a pas
                             abouti.</strong><br>{{ $errors->first() }}</div>
                 @endif
-                <form id="user-create-form" method="post" action="{{ route('users.store') }}" novalidate>@csrf
+                <form id="user-create-form" method="post" data-single-submit action="{{ route('users.store') }}" novalidate>@csrf
                     <section class="user-form-section">
                         <h3>Informations personnelles</h3>
                         <div class="user-form-grid">
@@ -421,7 +360,9 @@
                             <label>Adresse e-mail *<input name="email" type="email" value="{{ old('email') }}"
                                     autocomplete="email" required></label>
                             <label>Téléphone<input name="phone" type="tel" value="{{ old('phone') }}"
-                                    autocomplete="tel"></label>
+                                    autocomplete="tel" maxlength="40"><small class="field-hint">Sans indicatif, celui du pays est ajouté.</small></label>
+                            <label>Adresse<input name="address" value="{{ old('address') }}"
+                                    autocomplete="street-address" maxlength="255"></label>
                         </div>
                     </section>
                     <section class="user-form-section">
@@ -429,8 +370,7 @@
                         <div class="user-form-grid">
                             <label>Identifiant *<input name="username" value="{{ old('username') }}"
                                     autocomplete="username" placeholder="ex. jdupont" required><small
-                                    class="field-hint">Lettres, chiffres, tirets et traits de
-                                    soulignement.</small></label>
+                                    class="field-hint">Lettres, chiffres, points, tirets et traits de soulignement.</small></label>
                             <div></div>
                             <label>Mot de passe<div class="password-wrap"><input id="sheet-password" name="password"
                                         type="password" autocomplete="new-password"><button class="password-toggle"
@@ -442,12 +382,9 @@
                                         data-password-toggle="sheet-password-confirmation"
                                         aria-label="Afficher le mot de passe">◉</button></div></label>
                             <p class="field-hint full">Laissez les mots de passe vides pour générer automatiquement un
-                                mot de passe temporaire sécurisé. Un mot de passe personnalisé doit avoir au moins 12
+                                mot de passe temporaire sécurisé. Un mot de passe personnalisé doit avoir au moins 8
                                 caractères avec majuscule, minuscule, chiffre et symbole.</p>
-                            <label class="full" style="display:flex;align-items:center;gap:9px"><input
-                                    style="width:auto;margin:0" type="checkbox" name="must_change_password"
-                                    value="1" @checked(old('must_change_password'))> Obliger l’utilisateur à changer son
-                                mot de passe à la première connexion</label>
+                            <p class="field-hint full">La personne changera son mot de passe à sa première connexion.</p>
                         </div>
                     </section>
                     <section class="user-form-section">
@@ -469,7 +406,7 @@
                             <label id="create-mission-field" hidden>Mission *<select id="create-mission" name="mission_id" @disabled($formLocked)><option value="">Sélectionner</option>@foreach($missions as $mission)<option value="{{ $mission->id }}" data-organization="{{ $mission->organization_id }}" @selected($selectedMission==$mission->id)>{{ $mission->name }}</option>@endforeach</select>@if($formLocked)<input type="hidden" name="mission_id" value="{{ $selectedMission }}"><small class="field-hint">Mission définie par votre projet.</small>@endif</label>
                             <label id="create-project-field" hidden>Projet *<select id="create-project" name="project_id" @disabled($formLocked)><option value="">Sélectionner</option>@foreach($projects as $project)<option value="{{ $project->id }}" data-organization="{{ $project->organization_id }}" data-mission="{{ $project->mission_id }}" @selected($selectedProject==$project->id)>{{ $project->name }}</option>@endforeach</select>@if($formLocked)<input type="hidden" name="project_id" value="{{ $selectedProject }}"><small class="field-hint">Projet défini par votre périmètre.</small>@endif</label>
                             <label id="create-facility-field" hidden>Formation sanitaire *<select id="create-facility" name="health_facility_id"><option value="">Sélectionner</option>@foreach($facilities as $facility)<option value="{{ $facility->id }}" data-organization="{{ $facility->organization_id }}" data-projects="{{ $facility->projects->pluck('id')->implode(',') }}" @selected(old('health_facility_id')==$facility->id)>{{ $facility->name }}</option>@endforeach</select></label>
-                            <label id="create-site-field" hidden>Site de dispensation *<select id="create-site" name="dispensing_site_id"><option value="">Sélectionner</option>@foreach($sites as $site)<option value="{{ $site->id }}" data-facility="{{ $site->health_facility_id }}" @selected(old('dispensing_site_id')==$site->id)>{{ $site->name }}</option>@endforeach</select></label>
+                            <label id="create-site-field" hidden>Site de dispensation (facultatif)<select id="create-site" name="dispensing_site_id"><option value="">Sélectionner</option>@foreach($sites as $site)<option value="{{ $site->id }}" data-facility="{{ $site->health_facility_id }}" @selected(old('dispensing_site_id')==$site->id)>{{ $site->name }}</option>@endforeach</select></label>
                             <input id="create-scope" type="hidden" name="scope" value="{{ old('scope') }}">
                         </div>
                     </section>
@@ -493,7 +430,7 @@
                             l’utilisateur</button></div>
                 </form>
             </x-form-sheet>
-            <script>
+            <script nonce="{{ Vite::cspNonce() }}">
                 document.querySelectorAll('[data-password-toggle]').forEach(button => button.addEventListener('click', () => {
                     const field = document.getElementById(button.dataset.passwordToggle);
                     const visible = field.type === 'text';
@@ -502,6 +439,8 @@
                     button.setAttribute('aria-label', visible ? 'Afficher le mot de passe' : 'Masquer le mot de passe');
                     field.focus()
                 }));
+                // Vrai quand la personne connectée est Admin Projet.
+                const creatorIsProjectAdmin = @json(app(\App\Services\GovernanceService::class)->roleCode(auth()->user()) === \App\Services\GovernanceService::PROJECT_ADMIN);
                 const role = document.getElementById('create-role');
                 const organization = document.getElementById('create-organization');
                 const mission = document.getElementById('create-mission');
@@ -520,10 +459,12 @@
                     filterOptions(facility, option => option.dataset.organization === organization.value && (option.dataset.projects || '').split(',').includes(project.value));
                     filterOptions(site, option => option.dataset.facility === facility.value);
                     const roleCode = role.selectedOptions[0]?.dataset.code;
-                    const officialRole = ['coordination_admin', 'project_admin', 'site_admin'].includes(roleCode);
                     const projectRole = roleCode === 'project_admin';
-                    const siteRole = roleCode === 'site_admin';
+                    // Un Admin Projet qui crée un « site_user » doit choisir la FOSA, comme pour un Admin Site.
+                    // Le site reste facultatif : sans choix, le serveur prend le site principal de la FOSA.
+                    const siteRole = roleCode === 'site_admin' || (roleCode === 'site_user' && creatorIsProjectAdmin);
                     const coordinationRole = roleCode === 'coordination_admin';
+                    const officialRole = coordinationRole || projectRole || siteRole;
                     const needsProject = projectRole || siteRole;
                     document.getElementById('create-organization-field').hidden = !officialRole;
                     document.getElementById('create-mission-field').hidden = !(coordinationRole || needsProject);
@@ -534,12 +475,12 @@
                     mission.required = coordinationRole || needsProject;
                     project.required = needsProject;
                     facility.required = siteRole;
-                    site.required = siteRole;
+                    site.required = false;
                     document.getElementById('create-scope').value = coordinationRole
                         ? `mission:${mission.value}`
                         : roleCode === 'project_admin'
                         ? `project:${project.value}`
-                        : siteRole ? `site:${site.value}` : '';
+                        : siteRole && site.value ? `site:${site.value}` : '';
                 };
                 [role, organization, mission, project, facility, site]
                     .forEach(field => field.addEventListener('change', refreshUserScope));
@@ -550,7 +491,5 @@
                 @endif
             </script>
         @endif
-    </main>
-</body>
-
-</html>
+</div>
+@endsection

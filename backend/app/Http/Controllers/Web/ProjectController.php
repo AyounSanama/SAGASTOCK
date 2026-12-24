@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Http\Controllers\Concerns\ChecksOrganizationAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Mission;
 use App\Models\Organization;
@@ -14,14 +15,13 @@ use App\Services\UserScopeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
-use App\Support\PasswordPolicy;
 use Illuminate\View\View;
 use Illuminate\Support\Facades\Gate;
 
+/** Les projets d'une organisation. */
 class ProjectController extends Controller
 {
+    use ChecksOrganizationAccess;
     private const AUDITED = ['mission_id', 'code', 'name', 'implementing_partner', 'donor_reference_code', 'moh_program_code', 'responsible_name', 'responsible_contact', 'description', 'starts_on', 'ends_on', 'order_period_months', 'delivery_lead_time_months', 'safety_stock_months', 'status', 'is_active'];
 
     public function __construct(
@@ -30,13 +30,14 @@ class ProjectController extends Controller
         private ProjectProvisioningService $provisioning,
     ) {}
 
+    /** Montre les projets de la personne, avec la recherche. */
     public function home(Request $request): View
     {
         $this->allow('projects.view');
         $projects = $this->scopes->projects($request->user())
             ->with(['organization:id,name', 'mission.country:id,iso2,name', 'healthFacilities:id,name,code', 'donors:id,code,name', 'programs:id,code,name', 'administrators:id,name,email'])
             ->when($request->string('search')->toString(), fn ($query, $search) => $query
-                ->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
+                ->whereContains(['name', 'code'], $search))
             ->when($request->get('status') === 'active', fn ($query) => $query->where('is_active', true))
             ->when($request->get('status') === 'inactive', fn ($query) => $query->where('is_active', false))
             ->orderBy('name')->get();
@@ -49,6 +50,16 @@ class ProjectController extends Controller
             && $organization !== null
             && $coordination !== null;
         $projectMode = app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::PROJECT_ADMIN;
+        // L'Admin Projet voit la fiche de son projet, pas un tableau d'un seul projet.
+        if ($projectMode && $projects->count() === 1) {
+            $project = $projects->first();
+
+            return view('projects.mine', [
+                'project' => $project,
+                'medical' => app(\App\Services\ProjectMedicalConfigurationService::class)->get($project),
+                'board' => app(\App\Services\ProjectDashboardService::class)->dashboard($project),
+            ]);
+        }
 
         return view('projects.scope', [
             'projects' => $projects,
@@ -62,6 +73,7 @@ class ProjectController extends Controller
         ]);
     }
 
+    /** Montre les projets. */
     public function index(Request $request, Organization $organization): View
     {
         $this->allow('projects.view');
@@ -86,6 +98,7 @@ class ProjectController extends Controller
         ]);
     }
 
+    /** Crée un projet, après avoir vérifié les informations. */
     public function store(SaveProjectRequest $request, Organization $organization): RedirectResponse
     {
         $this->allow('projects.manage');
@@ -100,6 +113,7 @@ class ProjectController extends Controller
             ->with('status', $result['admin'] ? 'Projet et premier Admin Projet créés avec succès.' : 'Projet créé avec succès.');
     }
 
+    /** Enregistre les changements. */
     public function update(SaveProjectRequest $request, Organization $organization, Project $project): RedirectResponse
     {
         $this->allow('projects.manage');
@@ -113,6 +127,7 @@ class ProjectController extends Controller
         return back()->with('status', 'Projet mis à jour.');
     }
 
+    /** Range un projet aux archives. Rien n’est effacé. */
     public function destroy(Request $request, Organization $organization, Project $project): RedirectResponse
     {
         $this->allow('projects.manage');
@@ -125,6 +140,7 @@ class ProjectController extends Controller
         return back()->with('status', 'Projet archivé.');
     }
 
+    /** Ressort l’élément des archives. */
     public function restore(Request $request, Organization $organization, string $project): RedirectResponse
     {
         $this->allow('projects.manage');
@@ -138,14 +154,9 @@ class ProjectController extends Controller
         return back()->with('status', 'Projet restauré.');
     }
 
-
+    /** Refuse si la personne n’a pas le droit demandé. */
     private function allow(string $permission): void
     {
         abort_unless(Auth::user()?->hasPermission($permission), 403);
-    }
-
-    private function accessible(Request $request, Organization $organization): void
-    {
-        abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
     }
 }

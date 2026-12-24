@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie une commande du début à la fin. */
 class SupplyOrderManagementTest extends TestCase
 {
     use RefreshDatabase;

@@ -5,6 +5,7 @@ namespace Tests\Support;
 use App\Models\{Country, Organization, Role, User};
 use Database\Seeders\DatabaseSeeder;
 
+/** Des données inventées, utiles à plusieurs tests. */
 trait OfficialConfigurationFixtures
 {
     private function sago(): User
@@ -22,8 +23,8 @@ trait OfficialConfigurationFixtures
             'geographic_access_type' => 'single_country', 'country_ids' => [Country::where('iso2', 'CM')->value('id')],
             'admin_first_name' => 'Admin', 'admin_last_name' => 'Coordination',
             'admin_email' => 'coordination@stabilisation.example', 'admin_username' => 'coordination_stable',
-            'activation_mode' => 'temporary_password', 'admin_password' => 'PharmaCare!2026',
-            'admin_password_confirmation' => 'PharmaCare!2026', 'admin_status' => 'active',
+            'activation_mode' => 'temporary_password', 'admin_password' => 'Tabouret!2026',
+            'admin_password_confirmation' => 'Tabouret!2026', 'admin_status' => 'active',
         ], $overrides);
     }
 

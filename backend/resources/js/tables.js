@@ -1,3 +1,4 @@
+/* Rend les tableaux lisibles sur petit écran. */
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('main table').forEach(table => {
         const parent = table.parentElement;

@@ -4,9 +4,12 @@ import '../../../core/theme/app_tokens.dart';
 
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
+import '../../../core/widgets/app_select_field.dart';
 
+/// Pourquoi on ouvre le formulaire : créer, ou modifier.
 enum MissionFormMode { create, edit }
 
+/// Ce que le formulaire de coordination rend.
 class MissionFormData {
   const MissionFormData({
     required this.countryId,
@@ -35,6 +38,7 @@ class MissionFormData {
   final bool isActive;
 }
 
+/// Ouvre le formulaire d'une coordination.
 Future<String?> showMissionFormSheet({
   required BuildContext context,
   required String organizationId,
@@ -63,6 +67,7 @@ Future<String?> showMissionFormSheet({
   );
 }
 
+/// Le formulaire d'une coordination.
 class MissionFormSheet extends StatefulWidget {
   const MissionFormSheet({
     required this.organizationId,
@@ -85,6 +90,7 @@ class MissionFormSheet extends StatefulWidget {
   State<MissionFormSheet> createState() => _MissionFormSheetState();
 }
 
+/// Ce que « MissionFormSheet » retient pendant qu'on s'en sert.
 class _MissionFormSheetState extends State<MissionFormSheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _code;
@@ -120,8 +126,28 @@ class _MissionFormSheetState extends State<MissionFormSheet> {
     _startsOn = _parseDate(mission['starts_on']);
     _endsOn = _parseDate(mission['ends_on']);
     _isActive = mission['is_active'] as bool? ?? true;
+    _initialDraft = _draft();
   }
 
+  // Ce qui était écrit à l'ouverture.
+  late final String _initialDraft;
+
+  /// Ce qui est écrit, pour savoir si quelque chose a changé.
+  String _draft() => [
+    _code.text,
+    _name.text,
+    _address.text,
+    _manager.text,
+    _phone.text,
+    _email.text,
+    _description.text,
+    _countryId,
+    _startsOn,
+    _endsOn,
+    _isActive,
+  ].join('|');
+
+  /// Lit une date.
   DateTime? _parseDate(dynamic value) {
     if (value == null || '$value'.isEmpty) return null;
     return DateTime.tryParse('$value');
@@ -139,11 +165,13 @@ class _MissionFormSheetState extends State<MissionFormSheet> {
     super.dispose();
   }
 
+  /// Rien d'écrit devient « vide ».
   String? _optional(TextEditingController controller) {
     final value = controller.text.trim();
     return value.isEmpty ? null : value;
   }
 
+  /// Ouvre le calendrier.
   Future<void> _selectDate({required bool start}) async {
     final initial = (start ? _startsOn : _endsOn) ?? DateTime.now();
     final selected = await showDatePicker(
@@ -163,6 +191,7 @@ class _MissionFormSheetState extends State<MissionFormSheet> {
     });
   }
 
+  /// Vérifie, puis envoie.
   Future<void> _submit() async {
     setState(() => _saveError = null);
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -204,210 +233,216 @@ class _MissionFormSheetState extends State<MissionFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 560;
-                final fields = [
-                  _field(
-                    controller: _name,
-                    label: 'Nom de la mission',
-                    icon: Icons.flag_outlined,
-                    isRequired: true,
-                  ),
-                  _field(
-                    controller: _code,
-                    label: 'Code de la mission',
-                    icon: Icons.tag_rounded,
-                    isRequired: true,
-                  ),
-                ];
-                return wide
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: fields[0]),
-                          const SizedBox(width: 14),
-                          Expanded(child: fields[1]),
-                        ],
-                      )
-                    : Column(
-                        children: [
-                          fields[0],
-                          const SizedBox(height: 14),
-                          fields[1],
-                        ],
-                      );
-              },
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              key: const Key('mission-country'),
-              initialValue: _countryId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Pays *',
-                prefixIcon: Icon(Icons.public_rounded),
-              ),
-              items: [
-                for (final country in widget.countries)
-                  DropdownMenuItem(
-                    value: '${country['id']}',
-                    child: Text('${country['name']} (${country['iso2']})'),
-                  ),
-              ],
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() => _countryId = value!),
-              validator: (value) =>
-                  value == null || value.isEmpty ? 'Champ obligatoire' : null,
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              key: const Key('mission-organization'),
-              initialValue: widget.organizationId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Organisation associée *',
-                prefixIcon: Icon(Icons.business_outlined),
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: widget.organizationId,
-                  child: Text(widget.organizationName),
-                ),
-              ],
-              onChanged: _saving ? null : (_) {},
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: _DateField(
-                    key: const Key('mission-starts-on'),
-                    label: 'Date de début',
-                    value: _startsOn,
-                    enabled: !_saving,
-                    onTap: () => _selectDate(start: true),
-                    onClear: () => setState(() => _startsOn = null),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _DateField(
-                    key: const Key('mission-ends-on'),
-                    label: 'Date de fin',
-                    value: _endsOn,
-                    enabled: !_saving,
-                    onTap: () => _selectDate(start: false),
-                    onClear: () => setState(() => _endsOn = null),
-                  ),
-                ),
-              ],
-            ),
-            if (_startsOn != null &&
-                _endsOn != null &&
-                _endsOn!.isBefore(_startsOn!)) ...[
-              const SizedBox(height: 8),
-              const Text(
-                'La date de fin doit être postérieure à la date de début.',
-                style: TextStyle(color: AppColors.dangerText),
-              ),
-            ],
-            const SizedBox(height: 14),
-            _field(
-              controller: _address,
-              label: 'Adresse',
-              icon: Icons.location_on_outlined,
-            ),
-            const SizedBox(height: 14),
-            _field(
-              controller: _manager,
-              label: 'Responsable',
-              icon: Icons.person_outline_rounded,
-            ),
-            const SizedBox(height: 14),
-            _field(
-              controller: _phone,
-              label: 'Téléphone',
-              icon: Icons.phone_outlined,
-              keyboardType: TextInputType.phone,
-            ),
-            const SizedBox(height: 14),
-            _field(
-              controller: _email,
-              label: 'Email',
-              icon: Icons.email_outlined,
-              keyboardType: TextInputType.emailAddress,
-              validator: (value) {
-                final text = value?.trim() ?? '';
-                if (text.isEmpty) return null;
-                return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(text)
-                    ? null
-                    : 'Adresse email invalide';
-              },
-            ),
-            const SizedBox(height: 14),
-            _field(
-              controller: _description,
-              label: 'Description',
-              icon: Icons.notes_rounded,
-              maxLines: 3,
-            ),
-            const SizedBox(height: 10),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Mission active'),
-              subtitle: Text(_isActive ? 'Statut actif' : 'Statut inactif'),
-              value: _isActive,
-              onChanged: _saving
-                  ? null
-                  : (value) => setState(() => _isActive = value),
-            ),
-            if (_saveError != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _saveError!,
-                key: const Key('mission-save-error'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: AppButton.cancel(
-                    onPressed: _saving ? null : () => Navigator.pop(context),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: widget.mode == MissionFormMode.create
-                      ? AppButton.add(
-                          label: 'Ajouter',
-                          loading: _saving,
-                          onPressed: _submit,
+    // La garde demande avant de perdre la saisie.
+    return AppFormSheetGuard(
+      isDirty: () => _draft() != _initialDraft,
+      isBusy: _saving,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth >= 560;
+                  final fields = [
+                    _field(
+                      controller: _name,
+                      label: 'Nom de la mission',
+                      icon: Icons.flag_outlined,
+                      isRequired: true,
+                    ),
+                    _field(
+                      controller: _code,
+                      label: 'Code de la mission',
+                      icon: Icons.tag_rounded,
+                      isRequired: true,
+                    ),
+                  ];
+                  return wide
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: fields[0]),
+                            const SizedBox(width: 14),
+                            Expanded(child: fields[1]),
+                          ],
                         )
-                      : AppButton.save(
-                          label: 'Enregistrer',
-                          loading: _saving,
-                          onPressed: _submit,
-                        ),
+                      : Column(
+                          children: [
+                            fields[0],
+                            const SizedBox(height: 14),
+                            fields[1],
+                          ],
+                        );
+                },
+              ),
+              const SizedBox(height: 14),
+              AppSelectField<String>(
+                key: const Key('mission-country'),
+                initialValue: _countryId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Pays *',
+                  prefixIcon: Icon(Icons.public_rounded),
+                ),
+                items: [
+                  for (final country in widget.countries)
+                    DropdownMenuItem(
+                      value: '${country['id']}',
+                      child: Text('${country['name']} (${country['iso2']})'),
+                    ),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() => _countryId = value!),
+                validator: (value) =>
+                    value == null || value.isEmpty ? 'Champ obligatoire' : null,
+              ),
+              const SizedBox(height: 14),
+              AppSelectField<String>(
+                key: const Key('mission-organization'),
+                initialValue: widget.organizationId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Organisation associée *',
+                  prefixIcon: Icon(Icons.business_outlined),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: widget.organizationId,
+                    child: Text(widget.organizationName),
+                  ),
+                ],
+                onChanged: _saving ? null : (_) {},
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: _DateField(
+                      key: const Key('mission-starts-on'),
+                      label: 'Date de début',
+                      value: _startsOn,
+                      enabled: !_saving,
+                      onTap: () => _selectDate(start: true),
+                      onClear: () => setState(() => _startsOn = null),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _DateField(
+                      key: const Key('mission-ends-on'),
+                      label: 'Date de fin',
+                      value: _endsOn,
+                      enabled: !_saving,
+                      onTap: () => _selectDate(start: false),
+                      onClear: () => setState(() => _endsOn = null),
+                    ),
+                  ),
+                ],
+              ),
+              if (_startsOn != null &&
+                  _endsOn != null &&
+                  _endsOn!.isBefore(_startsOn!)) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'La date de fin doit être postérieure à la date de début.',
+                  style: TextStyle(color: AppColors.dangerText),
                 ),
               ],
-            ),
-          ],
+              const SizedBox(height: 14),
+              _field(
+                controller: _address,
+                label: 'Adresse',
+                icon: Icons.location_on_outlined,
+              ),
+              const SizedBox(height: 14),
+              _field(
+                controller: _manager,
+                label: 'Responsable',
+                icon: Icons.person_outline_rounded,
+              ),
+              const SizedBox(height: 14),
+              _field(
+                controller: _phone,
+                label: 'Téléphone',
+                icon: Icons.phone_outlined,
+                keyboardType: TextInputType.phone,
+              ),
+              const SizedBox(height: 14),
+              _field(
+                controller: _email,
+                label: 'Email',
+                icon: Icons.email_outlined,
+                keyboardType: TextInputType.emailAddress,
+                validator: (value) {
+                  final text = value?.trim() ?? '';
+                  if (text.isEmpty) return null;
+                  return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(text)
+                      ? null
+                      : 'Adresse email invalide';
+                },
+              ),
+              const SizedBox(height: 14),
+              _field(
+                controller: _description,
+                label: 'Description',
+                icon: Icons.notes_rounded,
+                maxLines: 3,
+              ),
+              const SizedBox(height: 10),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Mission active'),
+                subtitle: Text(_isActive ? 'Statut actif' : 'Statut inactif'),
+                value: _isActive,
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(() => _isActive = value),
+              ),
+              if (_saveError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _saveError!,
+                  key: const Key('mission-save-error'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppButton.cancel(
+                      onPressed: _saving ? null : () => Navigator.pop(context),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: widget.mode == MissionFormMode.create
+                        ? AppButton.add(
+                            label: 'Ajouter',
+                            loading: _saving,
+                            onPressed: _submit,
+                          )
+                        : AppButton.save(
+                            label: 'Enregistrer',
+                            loading: _saving,
+                            onPressed: _submit,
+                          ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
+  /// Une case du formulaire.
   Widget _field({
     required TextEditingController controller,
     required String label,
@@ -437,6 +472,7 @@ class _MissionFormSheetState extends State<MissionFormSheet> {
   }
 }
 
+/// La case où l'on choisit une date.
 class _DateField extends StatelessWidget {
   const _DateField({
     required this.label,

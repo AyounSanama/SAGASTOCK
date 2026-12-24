@@ -10,17 +10,21 @@
         @if($trail)<nav class="topbar-breadcrumb" aria-label="{{ __('Périmètre') }}">@foreach($trail as $crumb)<span>{{ $crumb }}</span>@endforeach</nav>@endif
     </div>
     <span class="topbar-spacer"></span>
-    <span class="topbar-connection" data-connection-status role="status" aria-live="polite"><span class="topbar-connection-dot" aria-hidden="true"></span><span data-connection-label>{{ __('En ligne') }}</span></span>
     @if($actor?->read_only)<span class="app-badge app-badge--info" title="Vous consultez les informations sans pouvoir les modifier."><span class="material-symbols-outlined" aria-hidden="true">visibility</span>Lecture seule</span>@endif
     <div class="topbar-tools" aria-label="Préférences d’affichage">
-        <form class="topbar-locale-switch" method="post" action="{{ route('profile.locale') }}" aria-label="{{ __('ui.language') }}">
+        {{-- La liste des langues : on choisit, et la page change tout de suite. --}}
+        <form class="topbar-locale" method="post" action="{{ route('profile.locale') }}" data-no-i18n>
             @csrf
-            @foreach(['fr' => 'FR', 'en' => 'EN'] as $locale => $label)
-                <button class="topbar-locale-option {{ app()->getLocale() === $locale ? 'is-active' : '' }}" type="submit" name="locale" value="{{ $locale }}" aria-pressed="{{ app()->getLocale() === $locale ? 'true' : 'false' }}">{{ $label }}</button>
-            @endforeach
+            <select name="locale" aria-label="{{ __('ui.language') }}" data-auto-submit>
+                @foreach(config('pharmacare_languages.translated_locales', ['fr']) as $locale)
+                    <option value="{{ $locale }}" @selected(app()->getLocale() === $locale)>{{ strtoupper($locale) }}</option>
+                @endforeach
+            </select>
+            {{-- Pour un navigateur sans JavaScript, un bouton remplace le changement automatique. --}}
+            <noscript><button class="secondary" type="submit">OK</button></noscript>
         </form>
         @if(config('pharmacare_v1.features.dark_mode'))
-        <button class="topbar-theme-toggle" type="button" data-theme-toggle aria-label="{{ __('ui.enable_dark_mode') }}" title="{{ __('ui.enable_dark_mode') }}">
+        <button class="topbar-theme-toggle" type="button" data-theme-toggle data-url="{{ route('settings.theme') }}" data-token="{{ csrf_token() }}" aria-label="{{ __('ui.enable_dark_mode') }}" title="{{ __('ui.enable_dark_mode') }}">
             <span class="material-symbols-outlined" data-theme-icon aria-hidden="true">dark_mode</span>
         </button>
         @endif
@@ -32,7 +36,9 @@
             <span class="topbar-profile-copy"><strong>{{ $actor?->name }}</strong><small>{{ $actor?->email }}</small></span>
         </summary>
         <div class="profile-menu-panel">
-            <a href="{{ route('profile.show') }}">{{ __('Mon profil') }}</a>
+            {{-- Les pages de la personne connectée. --}}
+            <a href="{{ route('profile.show') }}"><span class="material-symbols-outlined" aria-hidden="true">person</span><span>{{ __('Mon profil') }}</span></a>
+            <a href="{{ route('settings.show') }}"><span class="material-symbols-outlined" aria-hidden="true">settings</span><span>{{ __('Paramètres') }}</span></a>
             <form method="post" action="{{ route('logout') }}">@csrf<button class="secondary" type="submit">{{ __('Déconnexion') }}</button></form>
         </div>
     </details>

@@ -1,9 +1,11 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/data/session_organizations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/data/local_first_repository.dart';
 
+/// Les patients, les ordonnances et les remises de médicaments.
 class ClinicalSupplyService {
   ClinicalSupplyService({ApiClient? client}) {
     _client = client ?? ApiClient();
@@ -14,12 +16,34 @@ class ClinicalSupplyService {
   late final OfflineOperationService _operations;
   late final LocalFirstRepository _repository;
   final _storage = const FlutterSecureStorage();
-  Future<List<Map<String, dynamic>>> organizations() =>
-      _list('/organizations', 'offline_organizations');
-  Future<List<Map<String, dynamic>>> patients(String id) =>
-      _list('/organizations/$id/patients', 'offline_patients_$id');
+
+  /// Les organisations de la personne.
+  Future<List<Map<String, dynamic>>> organizations() => sessionOrganizations(
+    _storage,
+    () => _list('/organizations', 'offline_organizations'),
+  );
+
+  /// Les patients.
+  /// Les patients créés sans Internet sont ajoutés en tête, marqués
+  /// « offline_pending », tant qu'ils n'ont pas été envoyés.
+  Future<List<Map<String, dynamic>>> patients(String id) async {
+    final endpoint = '/organizations/$id/patients';
+    final known = await _list(endpoint, 'offline_patients_$id');
+    final waiting = await _operations.pendingPayloads(endpoint: endpoint);
+    final knownCodes = {for (final p in known) '${p['code']}'};
+    return [
+      for (final p in waiting)
+        if (!knownCodes.contains('${p['code']}'))
+          {...p, 'offline_pending': true, 'is_active': true},
+      ...known,
+    ];
+  }
+
+  /// Les ordonnances.
   Future<List<Map<String, dynamic>>> prescriptions(String id) =>
       _list('/organizations/$id/prescriptions', 'offline_prescriptions_$id');
+
+  /// Les remises de médicaments.
   Future<List<Map<String, dynamic>>> dispensations(String id) async {
     await sync();
     return _list(
@@ -28,6 +52,7 @@ class ClinicalSupplyService {
     );
   }
 
+  /// Les choix à proposer.
   Future<Map<String, List<Map<String, dynamic>>>> options(String id) async {
     final data = await _repository.document(
       collection: 'clinical.options',
@@ -37,17 +62,20 @@ class ClinicalSupplyService {
     return _optionMap(data);
   }
 
+  /// Crée un patient.
   Future<bool> createPatient(String id, Map<String, dynamic> data) {
     data['id'] ??= const Uuid().v4();
     data['client_reference'] ??= data['id'];
     return _sendOrQueue('/organizations/$id/patients', data);
   }
 
+  /// Crée une ordonnance.
   Future<bool> createPrescription(String id, Map<String, dynamic> data) {
     data['client_reference'] ??= const Uuid().v4();
     return _sendOrQueue('/organizations/$id/prescriptions', data);
   }
 
+  /// Dit oui à une ordonnance.
   Future<bool> validatePrescription(
     String id,
     String prescriptionId,
@@ -56,6 +84,8 @@ class ClinicalSupplyService {
     '/organizations/$id/prescriptions/$prescriptionId/validate',
     clinicalValidation,
   );
+
+  /// Reprend des médicaments remis.
   Future<bool> returnDispensation(
     String id,
     String dispensationId,
@@ -65,11 +95,13 @@ class ClinicalSupplyService {
     data,
   );
 
+  /// Remet des médicaments.
   Future<bool> dispense(String id, Map<String, dynamic> data) async {
     data['offline_uuid'] ??= const Uuid().v4();
     return _sendOrQueue('/organizations/$id/dispensations', data);
   }
 
+  /// Envoie, ou met en attente sans Internet.
   Future<bool> _sendOrQueue(String path, Map<String, dynamic> data) async {
     return _operations.execute(
       method: 'POST',
@@ -82,10 +114,14 @@ class ClinicalSupplyService {
     );
   }
 
+  /// Combien d'actions attendent d'être envoyées.
   Future<int> pendingCount() =>
       _operations.pendingCount(entityType: 'clinical');
+
+  /// Envoie ce qui attend.
   Future<void> sync() => _operations.synchronize();
 
+  /// Lit une liste.
   Future<List<Map<String, dynamic>>> _list(String path, String key) async {
     return _repository.list(
       collection: key,
@@ -96,6 +132,7 @@ class ClinicalSupplyService {
     );
   }
 
+  /// Range les choix.
   Map<String, List<Map<String, dynamic>>> _optionMap(Map<String, dynamic> d) =>
       {
         for (final key in ['sites', 'patients', 'prescriptions', 'products'])

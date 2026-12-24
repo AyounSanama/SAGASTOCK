@@ -1,65 +1,58 @@
+import '../../users/presentation/scoped_users_page.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_button.dart';
 import '../data/auth_service.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
-import '../../../core/localization/app_locale.dart';
+import '../../../core/localization/app_texts.dart';
 
+/// « Mon profil ».
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
+/// Ce que « ProfilePage » retient pendant qu'on s'en sert.
 class _ProfilePageState extends State<ProfilePage> {
   final _auth = AuthService();
   Map<String, dynamic>? _user;
+
+  /// Prénom et nom (coupés du nom complet si le compte n'a que celui-ci).
+  (String, String) get _names => splitPersonName(_user);
   bool _loading = true;
-  bool _savingLocale = false;
-  String _preferredLocale = 'fr';
   @override
   void initState() {
     super.initState();
     _load();
   }
 
+  /// Une information : son nom et sa valeur.
   Widget _information(String label, Object? value, IconData icon) {
     final text = '${value ?? ''}'.trim();
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(icon),
-      title: Text(label),
-      subtitle: Text(text.isEmpty ? 'Non renseign\u00e9' : text),
+      title: Text(tr(label)),
+      subtitle: Text(text.isEmpty ? tr('Non renseigné') : text),
     );
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     final user = await _auth.cachedUser();
     if (mounted) {
       setState(() {
         _user = user;
-        _preferredLocale = '${user?['preferred_locale'] ?? 'fr'}';
         _loading = false;
       });
-    }
-  }
-
-  Future<void> _saveLocale() async {
-    setState(() => _savingLocale = true);
-    await _auth.updatePreferredLocale(_preferredLocale);
-    AppLocale.apply(_preferredLocale);
-    if (mounted) {
-      setState(() => _savingLocale = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Préférence de langue enregistrée.')),
-      );
     }
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     drawer: const AppNavigationDrawer(),
-    appBar: AppBar(title: const Text('Mon profil')),
+    appBar: AppBar(title: Text(tr('Mon profil'))),
     body: _loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
@@ -87,7 +80,8 @@ class _ProfilePageState extends State<ProfilePage> {
                                   style: Theme.of(context).textTheme.titleLarge
                                       ?.copyWith(fontWeight: FontWeight.w800),
                                 ),
-                                Text('${_user?['role'] ?? ''}'),
+                                // Le rôle en français, jamais le code technique.
+                                Text(roleDisplayName(_user?['role'])),
                               ],
                             ),
                           ),
@@ -95,13 +89,13 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                       const Divider(height: 28),
                       _information(
-                        'Pr\u00e9nom',
-                        _user?['first_name'],
+                        'Prénom',
+                        _names.$1.isEmpty ? null : _names.$1,
                         Icons.badge_outlined,
                       ),
                       _information(
                         'Nom',
-                        _user?['last_name'],
+                        _names.$2.isEmpty ? null : _names.$2,
                         Icons.badge_outlined,
                       ),
                       _information(
@@ -110,9 +104,14 @@ class _ProfilePageState extends State<ProfilePage> {
                         Icons.email_outlined,
                       ),
                       _information(
-                        'T\u00e9l\u00e9phone',
+                        'Téléphone',
                         _user?['phone'],
                         Icons.phone_outlined,
+                      ),
+                      _information(
+                        'Adresse',
+                        _user?['address'],
+                        Icons.home_outlined,
                       ),
                       _information(
                         'Identifiant',
@@ -136,43 +135,12 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ),
               const SizedBox(height: 16),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Préférences',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 14),
-                      DropdownButtonFormField<String>(
-                        initialValue: _preferredLocale,
-                        decoration: const InputDecoration(
-                          labelText: 'Langue de l’interface',
-                          prefixIcon: Icon(Icons.language_outlined),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'fr',
-                            child: Text('Français'),
-                          ),
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _preferredLocale = value ?? 'fr'),
-                      ),
-                      const SizedBox(height: 12),
-                      AppButton.save(
-                        label: 'Enregistrer la langue',
-                        expanded: true,
-                        loading: _savingLocale,
-                        onPressed: _savingLocale ? null : _saveLocale,
-                      ),
-                    ],
-                  ),
-                ),
+              // Langue, apparence et double authentification ont leur page.
+              AppButton.view(
+                expanded: true,
+                label: 'Paramètres',
+                icon: Icons.settings_outlined,
+                onPressed: () => context.go('/profile/settings'),
               ),
               const SizedBox(height: 16),
               AppButton.edit(
@@ -195,3 +163,13 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
   );
 }
+
+/// Le nom français d'un rôle (« project_admin » → « Admin Projet »).
+String roleDisplayName(Object? code) => switch ('${code ?? ''}') {
+  'sago_admin' || 'owner' || 'platform_owner' => 'Admin Sago',
+  'coordination_admin' => 'Admin Coordination',
+  'project_admin' => 'Admin Projet',
+  'site_admin' => 'Admin Site de Dispensation',
+  'site_user' => 'Utilisateur du Site',
+  final other => other,
+};

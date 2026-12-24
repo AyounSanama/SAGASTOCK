@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
+// Garde les versions des modèles de réglages.
 return new class extends Migration
 {
     public function up(): void

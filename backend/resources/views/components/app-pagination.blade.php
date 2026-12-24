@@ -1,3 +1,4 @@
+{{-- Les boutons « page précédente » et « page suivante ». --}}
 @props(['paginator'])
 @if($paginator->hasPages())
 <nav class="app-pagination" aria-label="Pagination">

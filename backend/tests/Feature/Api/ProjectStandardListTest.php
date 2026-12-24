@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie la Liste Standard d'un projet. */
 class ProjectStandardListTest extends TestCase {
  use RefreshDatabase;
  protected function setUp():void { parent::setUp(); $this->seed(DatabaseSeeder::class); }

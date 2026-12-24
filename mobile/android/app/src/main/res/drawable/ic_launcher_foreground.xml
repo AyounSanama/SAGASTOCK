@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le dessin de l'icône : le logo PharmaCare, avec une marge tout autour.
+     Android découpe l'icône en rond, en carré ou en goutte : la marge garde
+     le logo entier (zone de protection de la charte). -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_logo"
+    android:inset="19%" />

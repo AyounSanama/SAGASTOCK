@@ -149,10 +149,8 @@ class StructureManagementTest extends TestCase
 
         $this->actingAs($user)
             ->get("/organizations/{$organization->id}/facilities/create")
-            ->assertOk()
-            ->assertSee('Nouvelle formation sanitaire')
-            ->assertSee('Enregistrer la formation sanitaire')
-            ->assertSee('Fil d’Ariane');
+            // L'ancienne page de création renvoie vers la page actuelle des FOSA.
+            ->assertRedirect(route('modules.health-facilities', ['organization_id' => $organization->id]));
 
         $this->actingAs($user)
             ->get("/organizations/{$organization->id}/structures")

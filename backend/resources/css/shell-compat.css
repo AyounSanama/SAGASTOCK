@@ -122,7 +122,7 @@
     body.pc-app .archive-list,
     body.pc-app .empty,
     body.pc-app .ref-box {
-        background: #fff !important;
+        background: var(--pc-color-surface) !important;
         border: 1px solid var(--pc-border) !important;
         border-radius: 16px !important;
         box-shadow: var(--pc-shadow) !important;
@@ -140,12 +140,31 @@
         width: 100%;
         min-height: 46px;
         padding: 11px 13px;
-        border: 1px solid #D5DCE7 !important;
+        border: 1px solid var(--pc-color-border) !important;
         border-radius: 12px !important;
-        background: #fff !important;
+        background: var(--pc-color-surface) !important;
         color: var(--pc-ink);
         font: inherit;
         transition: border-color .16s, box-shadow .16s;
+    }
+
+    /* Une case avec une icône à gauche : le texte commence après l'icône. */
+    body.pc-app .app-field__control--icon input:not([type="checkbox"]):not([type="radio"]),
+    body.pc-app input.app-search-input__control:not([type="checkbox"]):not([type="radio"]),
+    body.pc-app .pc-search input:not([type="checkbox"]):not([type="radio"]),
+    body.pc-app .search-wrap input:not([type="checkbox"]):not([type="radio"]) {
+        padding-left: 44px;
+    }
+
+    /* Une case avec un bouton à droite (l'œil du mot de passe) : le texte s'arrête avant. */
+    body.pc-app .profile-password input:not([type="checkbox"]):not([type="radio"]),
+    body.pc-app .password-field input:not([type="checkbox"]):not([type="radio"]) {
+        padding-right: 52px;
+    }
+
+    /* Une liste déroulante garde la place de sa flèche. */
+    body.pc-app .app-filter-bar select {
+        padding-right: 36px;
     }
 
     body.pc-app textarea {
@@ -156,12 +175,12 @@
     body.pc-app select:focus,
     body.pc-app textarea:focus {
         outline: none !important;
-        border-color: var(--pc-blue) !important;
-        box-shadow: 0 0 0 3px rgba(37, 99, 235, .12) !important
+        border-color: var(--pc-color-primary) !important;
+        box-shadow: var(--pc-focus-ring) !important
     }
 
     body.pc-app label {
-        color: #344054;
+        color: var(--pc-color-text-muted);
         font-size: 13px;
         font-weight: 750
     }
@@ -199,21 +218,26 @@
 
     body.pc-app button:focus-visible,
     body.pc-app a:focus-visible {
-        outline: 3px solid rgba(37, 99, 235, .23);
+        outline: 3px solid var(--pc-color-primary-strong);
         outline-offset: 2px
     }
 
-    body.pc-app button:not(.secondary):not(.danger):not(.success):not(.form-sheet-close):not(.logout-button):not(.nav-group-toggle):not(.oa-configure):not(.topbar-locale-option):not(.topbar-theme-toggle):not([data-toggle="password"]):not([data-password-toggle]):not([class*="btn-"]),
-    body.pc-app .button:not(.secondary):not(.danger):not(.success):not([class*="btn-"]),
+    body.pc-app button:not(.secondary):not(.danger):not(.success):not(.green):not(.form-sheet-close):not(.logout-button):not(.nav-group-toggle):not(.oa-configure):not(.topbar-theme-toggle):not([data-toggle="password"]):not([data-password-toggle]):not([class*="btn-"]):not([class*="app-button--"]):not(.app-action-menu *):not(.form-stepper *),
+    body.pc-app .button:not(.secondary):not(.danger):not(.success):not(.green):not([class*="btn-"]):not([class*="app-button--"]):not(.app-action-menu *):not(.form-stepper *),
     body.pc-app .btn-primary {
         background: var(--pc-color-primary-strong) !important;
         color: #fff !important;
         box-shadow: none !important;
     }
 
+    /* Les boutons sans fond gardent un contour visible, en clair et en sombre. */
+    body.pc-app .app-button--secondary { border: 1px solid var(--pc-color-control-border) !important; }
+    body.pc-app .app-button--outline { border: 2px solid var(--pc-color-primary-strong) !important; }
+    body.pc-app .app-button--danger-outline { border: 2px solid var(--pc-color-danger) !important; }
+
     body.pc-app .secondary,
     body.pc-app .btn-secondary {
-        background: #fff !important;
+        background: var(--pc-color-surface) !important;
         color: var(--pc-blue) !important;
         border: 2px solid var(--pc-blue) !important;
         box-shadow: none !important;
@@ -221,13 +245,13 @@
 
     body.pc-app .success,
     body.pc-app .btn-success {
-        background: var(--pc-green) !important;
+        background: var(--pc-status-success-solid) !important;
         color: #fff !important
     }
 
     body.pc-app .danger,
     body.pc-app .btn-danger {
-        background: #fff !important;
+        background: var(--pc-color-surface) !important;
         color: var(--pc-red) !important;
         border: 2px solid var(--pc-red) !important
     }
@@ -280,8 +304,9 @@
         border: 0 !important;
         border-radius: 999px !important;
         padding: 6px 10px !important;
-        background: rgba(107, 114, 128, .1) !important;
-        color: var(--pc-gray) !important;
+        /* Puce neutre : mêmes couleurs que sur le téléphone. */
+        background: var(--pc-status-neutral-bg) !important;
+        color: var(--pc-status-neutral-text) !important;
         font-size: 12px !important;
         font-weight: 800 !important
     }
@@ -298,7 +323,7 @@
         padding: 13px 15px !important;
         background: var(--pc-status-success-bg) !important;
         color: var(--pc-status-success-text) !important;
-        border: 1px solid rgba(22, 163, 74, .18)
+        border: 1px solid var(--pc-status-success-bg)
     }
 
     body.pc-app .notice.error,
@@ -312,7 +337,7 @@
         overflow: auto;
         border: 1px solid var(--pc-border);
         border-radius: 14px;
-        background: #fff
+        background: var(--pc-color-surface)
     }
 
     body.pc-app table {
@@ -323,8 +348,8 @@
 
     body.pc-app th {
         padding: 13px 14px !important;
-        background: #F0F4FA !important;
-        color: #536079 !important;
+        background: var(--pc-color-surface-subtle) !important;
+        color: var(--pc-color-text-muted) !important;
         font-size: 12px !important;
         font-weight: 800 !important;
         text-transform: uppercase;
@@ -334,14 +359,14 @@
 
     body.pc-app td {
         padding: 14px !important;
-        border-bottom: 1px solid #EDF0F4 !important;
+        border-bottom: 1px solid var(--pc-color-border) !important;
         color: var(--pc-ink);
         font-size: 13px !important;
         vertical-align: middle
     }
 
     body.pc-app tbody tr:hover {
-        background: #FAFBFD
+        background: var(--pc-color-surface-subtle)
     }
 
     body.pc-app tbody tr:last-child td {
@@ -397,19 +422,20 @@
     }
 
     body.pc-app .metrics .metric:nth-child(4n+2) {
-        background: var(--pc-color-text) !important
+        /* Fond foncé qui reste foncé en mode sombre (le texte est blanc). */
+        background: var(--pc-color-text-solid) !important
     }
 
     body.pc-app .metrics .metric:nth-child(4n+3) {
-        background: var(--pc-status-success-text) !important
+        background: var(--pc-status-success-solid) !important
     }
 
     body.pc-app .metrics .metric:nth-child(4n+4) {
-        background: var(--pc-status-info-text) !important
+        background: var(--pc-status-info-solid) !important
     }
 
     body.pc-app .metrics .metric:nth-child(n+5) {
-        background: #fff !important;
+        background: var(--pc-color-surface) !important;
         color: var(--pc-ink) !important;
         border: 1px solid var(--pc-border) !important
     }
@@ -437,7 +463,7 @@
         border: 1px solid var(--pc-border) !important;
         border-radius: 14px !important;
         padding: 14px !important;
-        background: #fff !important
+        background: var(--pc-color-surface) !important
     }
 
     body.pc-app .shortcut:hover {
@@ -451,23 +477,23 @@
         display: grid;
         place-items: center;
         border-radius: 12px;
-        background: rgba(37, 99, 235, .09);
+        background: var(--pc-status-info-bg);
         color: var(--pc-blue) !important
     }
 
     body.pc-app .shortcut:nth-child(3n+1) span {
-        background: rgba(255, 122, 0, .1);
-        color: var(--pc-orange) !important
+        background: var(--pc-color-primary-soft);
+        color: var(--pc-color-primary-text) !important
     }
 
     body.pc-app .shortcut:nth-child(3n+2) span {
-        background: rgba(22, 163, 74, .1);
+        background: var(--pc-status-success-bg);
         color: var(--pc-green) !important
     }
 
     body.pc-app .shortcut:nth-child(3n+3) span {
         background: var(--pc-color-primary-soft);
-        color: var(--pc-orange) !important
+        color: var(--pc-color-primary-text) !important
     }
 
     body.pc-app .dashboard-metric,
@@ -475,7 +501,7 @@
     body.pc-app .dashboard-metric.cyan,
     body.pc-app .dashboard-metric.orange,
     body.pc-app .dashboard-metric.red {
-        background: #fff !important;
+        background: var(--pc-color-surface) !important;
         color: var(--pc-ink) !important;
         border: 1px solid var(--pc-border) !important;
         box-shadow: var(--pc-shadow) !important
@@ -488,7 +514,7 @@
 
     body.pc-app .dashboard-metric .metric-icon {
         background: var(--pc-color-primary-soft) !important;
-        color: var(--pc-orange) !important;
+        color: var(--pc-color-primary-text) !important;
         border-color: var(--pc-color-primary-soft) !important
     }
 
@@ -503,14 +529,14 @@
     body.pc-app .dashboard-shortcut-icon.green,
     body.pc-app .dashboard-shortcut-icon.purple {
         background: var(--pc-color-primary-soft) !important;
-        color: var(--pc-orange) !important
+        color: var(--pc-color-primary-text) !important
     }
 
     body.pc-app .control-card-icon.blue,
     body.pc-app .control-card-icon.purple,
     body.pc-app .control-card-icon.cyan {
         background: var(--pc-color-primary-soft) !important;
-        color: var(--pc-orange) !important
+        color: var(--pc-color-primary-text) !important
     }
 
     .app-sidebar {
@@ -542,7 +568,7 @@
         width: 48px;
         height: 48px;
         object-fit: contain;
-        background: #fff;
+        background: var(--pc-color-surface);
         border-radius: 14px;
         padding: 2px;
         flex: 0 0 auto
@@ -558,8 +584,9 @@
         font-weight: 850
     }
 
+    /* Couleurs par défaut ; la barre latérale les remplace par celles de la connexion (design-system.css). */
     .brand-pharma {
-        color: var(--pc-color-primary)
+        color: #FFFFFF
     }
 
     .brand-care {
@@ -569,7 +596,7 @@
     .app-brand small {
         display: block;
         color: var(--pc-muted);
-        font-size: 9px;
+        font-size: 12px;
         white-space: nowrap;
         margin-top: 2px
     }
@@ -596,9 +623,10 @@
     .app-nav-label {
         padding: 12px 12px 7px;
         color: var(--pc-color-sidebar-text);
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: .12em;
+        /* Jamais moins de 12 px à l'écran (charte). */
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: .08em;
         text-transform: uppercase;
         white-space: nowrap
     }
@@ -618,8 +646,9 @@
         padding: 10px 12px;
         border-radius: 9px;
         color: var(--pc-color-sidebar-text);
-        font-size: 13px;
-        font-weight: 680;
+        /* Texte courant de la charte : Inter 14 px. */
+        font-size: 14px;
+        font-weight: 500;
         white-space: nowrap;
         transition: background .16s, color .16s
     }
@@ -632,6 +661,7 @@
     .app-sidebar nav a.active {
         background: var(--pc-color-sidebar-active);
         color: var(--pc-color-sidebar-active-text);
+        font-weight: 600;
         box-shadow: none
     }
 
@@ -641,7 +671,8 @@
         left: -12px;
         inset-block: 0;
         width: 3px;
-        background: var(--pc-color-primary)
+        /* Le trait de la ligne choisie : blanc sur le menu bleu. */
+        background: #FFFFFF
     }
 
     .app-sidebar nav a[aria-disabled="true"],
@@ -784,7 +815,7 @@
         .mobile-menu-open .nav-group-items {
             margin-left: 12px;
             padding-left: 8px;
-            border-left: 1px solid #E8EDF3
+            border-left: 1px solid var(--pc-color-border)
         }
     }
 
@@ -804,7 +835,7 @@
 
     .app-account small {
         color: var(--pc-muted);
-        font-size: 11px;
+        font-size: 12px;
         margin-top: 3px
     }
 
@@ -812,7 +843,7 @@
         width: 100%;
         margin-top: 11px;
         min-height: 40px !important;
-        background: #fff !important;
+        background: var(--pc-color-surface) !important;
         border: 1px solid var(--pc-red) !important;
         color: var(--pc-red) !important;
         box-shadow: none !important
@@ -833,7 +864,7 @@
 
     .app-account-profile:hover,
     .app-account-profile.active {
-        background: #F7F9FC
+        background: var(--pc-color-surface-subtle)
     }
 
     .app-account-profile .material-symbols-outlined,
@@ -849,7 +880,7 @@
         right: 0;
         height: var(--pc-layout-topbar);
         padding: 0 24px;
-        background: rgba(255, 255, 255, .96);
+        background: var(--pc-color-surface);
         backdrop-filter: blur(12px);
         border-bottom: 1px solid var(--pc-border);
         display: flex;
@@ -863,7 +894,7 @@
         height: var(--pc-size-icon-button) !important;
         min-height: var(--pc-size-icon-button) !important;
         padding: 0 !important;
-        background: #EEF2F7 !important;
+        background: var(--pc-color-surface-subtle) !important;
         color: var(--pc-ink) !important;
         border: 0 !important;
         box-shadow: none !important;
@@ -890,7 +921,7 @@
         min-height: 40px !important;
         padding: 8px 12px !important;
         border: 1px solid var(--pc-border) !important;
-        background: #fff !important;
+        background: var(--pc-color-surface) !important;
         color: var(--pc-ink) !important;
         box-shadow: none !important;
         white-space: nowrap
@@ -918,7 +949,7 @@
 
     .topbar-search input {
         padding-left: 42px !important;
-        background: #F0F4F8 !important;
+        background: var(--pc-color-surface-subtle) !important;
         border-color: transparent !important
     }
 
@@ -940,7 +971,7 @@
         display: grid;
         place-items: center;
         border-radius: 12px;
-        background: #F0F4F8;
+        background: var(--pc-color-surface-subtle);
         color: var(--pc-ink);
         position: relative;
         font-size: 19px
@@ -955,9 +986,9 @@
         display: grid;
         place-items: center;
         border-radius: 50%;
-        background: var(--pc-red);
+        background: var(--pc-status-danger-solid);
         color: #fff;
-        font-size: 10px
+        font-size: 12px
     }
 
     .topbar-profile {
@@ -974,10 +1005,10 @@
         display: grid;
         place-items: center;
         border-radius: 50%;
-        background: rgba(255, 122, 0, .12);
-        color: var(--pc-orange);
+        background: var(--pc-color-primary-soft);
+        color: var(--pc-color-primary-text);
         font-weight: 900;
-        border: 1px solid rgba(255, 122, 0, .25)
+        border: 1px solid color-mix(in srgb, var(--pc-color-primary) 25%, transparent)
     }
 
     .topbar-profile strong,
@@ -988,7 +1019,7 @@
 
     .topbar-profile small {
         color: var(--pc-muted);
-        font-size: 10px;
+        font-size: 12px;
         margin-top: 2px
     }
 
@@ -1032,8 +1063,8 @@
     .form-sheet-error {
         padding: 13px 15px;
         border-radius: 12px;
-        background: rgba(239, 68, 68, .09);
-        color: #C52E2E;
+        background: var(--pc-status-danger-bg);
+        color: var(--pc-status-danger-text);
         margin-bottom: 16px
     }
 

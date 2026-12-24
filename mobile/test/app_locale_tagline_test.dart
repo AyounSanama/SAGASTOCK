@@ -9,7 +9,10 @@ void main() {
     expect(AppLocale.tagline, 'Putting Patients at the Heart of Every Supply.');
 
     AppLocale.apply('fr');
-    expect(AppLocale.tagline, 'Placer le patient au cœur de chaque approvisionnement.');
+    expect(
+      AppLocale.tagline,
+      'Placer le patient au cœur de chaque approvisionnement.',
+    );
 
     // Langue non traduite : repli sur le français.
     AppLocale.apply('de');

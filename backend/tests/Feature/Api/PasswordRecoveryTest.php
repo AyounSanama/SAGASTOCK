@@ -1,11 +1,12 @@
 <?php
 namespace Tests\Feature\Api;
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
+use App\Notifications\ChoosePasswordNotification as ResetPassword; // l’e-mail en français (22/12/2026)
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Tests\TestCase;
+/** Vérifie le mot de passe oublié. */
 class PasswordRecoveryTest extends TestCase {
  use RefreshDatabase;
  public function test_forgot_password_response_does_not_disclose_account_existence():void {Notification::fake();$user=User::factory()->create();$known=$this->postJson('/api/v1/auth/forgot-password',['email'=>$user->email])->assertOk()->json('message');$unknown=$this->postJson('/api/v1/auth/forgot-password',['email'=>'absent@example.org'])->assertOk()->json('message');$this->assertSame($known,$unknown);Notification::assertSentTo($user,ResetPassword::class);}

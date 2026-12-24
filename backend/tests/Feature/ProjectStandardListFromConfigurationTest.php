@@ -62,46 +62,67 @@ class ProjectStandardListFromConfigurationTest extends TestCase
         return $product;
     }
 
-    public function test_generation_uses_the_project_configuration_and_the_care_level_hierarchy(): void
+    public function test_generation_follows_level_then_population_then_pathology(): void
     {
         $adults = $this->ref('target_population', 'ADULT', 'Adultes');
+        $children = $this->ref('target_population', 'U5', 'Enfants < 5 ans');
         $hiv = $this->ref('pathology', 'HIV', 'Infection à VIH');
-        $csi = $this->ref('facility_category', 'CSI', 'Centre de santé intégré');
+        $link = function (string $code, string $level, ?CatalogReference $population = null, ?CatalogReference $pathology = null): void {
+            $product = Product::create(['organization_id' => $this->organization->id, 'code' => $code, 'name' => $code, 'product_type' => 'medicine']);
+            ProductStandardMapping::create(['organization_id' => $this->organization->id, 'product_id' => $product->id, 'care_level_id' => $this->node($level),
+                'target_population_id' => $population?->id, 'pathology_id' => $pathology?->id]);
+        };
+        $link('ARV_ADULTE', 'PEC-VIH', $adults, $hiv);
+        $link('ARV_TOUS', 'PEC-VIH', null, $hiv);
+        $link('ARV_ENFANT', 'PEC-VIH', $children, $hiv);     // les enfants ne sont cochés que pour le Primaire
+        $link('SIROP', 'SSP', $children);
+        $link('COMPRIME', 'SSP', $adults);                   // les adultes ne sont pas cochés pour le Primaire
+        $link('VIH_PRIMAIRE', 'SSP', null, $hiv);            // le VIH n'est pas coché pour le Primaire
+        $link('REACTIF', 'PROG-LABO');                       // niveau non coché
 
-        $this->product('ARV', $this->node('SSP-PEC-VIH'), $hiv->id);          // programme retenu
-        $this->product('PARACETAMOL', $this->node('SSP'));                   // niveau parent : hérité
-        $this->product('RUTF', $this->node('SSP-PEC-MALNUT'));              // autre programme : exclu
-        $this->product('HOSPITAL_ONLY', $this->node('SSS'));                // autre niveau : exclu
+        $this->putJson("/api/v1/projects/{$this->project->id}/medical-configuration", ['levels' => [
+            ['care_level_id' => $this->node('PEC-VIH'), 'target_population_ids' => [$adults->id], 'pathologies' => [['pathology_id' => $hiv->id, 'target_population_ids' => [$adults->id]]]],
+            ['care_level_id' => $this->node('SSP'), 'target_population_ids' => [$children->id]],
+        ]])->assertOk();
 
-        $this->putJson("/api/v1/projects/{$this->project->id}/medical-configuration", [
-            'care_level_ids' => [$this->node('SSP-PEC-VIH')],
-            'target_population_ids' => [$adults->id],
-            'pathologies' => [['pathology_id' => $hiv->id, 'target_population_ids' => [$adults->id]]],
-        ])->assertOk();
+        // Rien à saisir : ni niveau, ni population, ni catégorie de FOSA.
+        $codes = collect($this->postJson("/api/v1/projects/{$this->project->id}/standard-list/generate")->assertOk()->json('products'))->pluck('code')->all();
+        $this->assertSame(['ARV_ADULTE', 'ARV_TOUS', 'SIROP'], $codes);
 
-        // Aucun niveau, population ni pathologie saisis : la configuration du projet s'applique.
-        $codes = collect($this->postJson("/api/v1/projects/{$this->project->id}/standard-list/generate", [
-            'facility_category_id' => $csi->id,
-        ])->assertOk()->json('products'))->pluck('code')->sort()->values()->all();
-
-        $this->assertSame(['ARV', 'PARACETAMOL'], $codes);
+        // Le site propose la même chose.
+        $this->actingAs($this->coordination)->post(route('projects.standard-list.generate', $this->project))->assertOk()
+            ->assertSee('ARV_ADULTE')->assertSee('SIROP')->assertDontSee('COMPRIME')->assertDontSee('Catégorie de formation sanitaire');
     }
 
-    public function test_selecting_a_whole_level_includes_its_programs(): void
+    public function test_an_unconfigured_project_gets_a_clear_message_and_foreign_choices_are_refused(): void
     {
-        $children = $this->ref('target_population', 'U5', 'Enfants < 5 ans');
-        $sam = $this->ref('pathology', 'MAS', 'Malnutrition aiguë sévère');
-        $csi = $this->ref('facility_category', 'CSI', 'Centre de santé intégré');
-        $this->product('RUTF', $this->node('SSP-PEC-MALNUT'), $sam->id);
+        $url = "/api/v1/projects/{$this->project->id}/standard-list/generate";
+        $this->postJson($url)->assertUnprocessable()->assertJsonValidationErrors('care_level_id');
 
-        $this->putJson("/api/v1/projects/{$this->project->id}/medical-configuration", [
-            'care_level_ids' => [$this->node('SSP')],
-            'target_population_ids' => [$children->id],
-            'pathologies' => [['pathology_id' => $sam->id, 'target_population_ids' => [$children->id]]],
+        $other = Organization::create(['code' => 'MSF', 'name' => 'MSF']);
+        $foreign = CatalogReference::create(['organization_id' => $other->id, 'reference_type' => 'target_population', 'code' => 'X', 'name' => 'Étrangère']);
+        $context = ['care_level_id' => $this->node('SSP'), 'target_population_ids' => [$foreign->id]];
+        $this->postJson($url, $context)->assertUnprocessable();
+        $this->actingAs($this->coordination)->post(route('projects.standard-list.generate', $this->project), $context)->assertStatus(422);
+    }
+
+    public function test_changing_only_a_care_level_also_asks_for_a_new_list(): void
+    {
+        $adults = $this->ref('target_population', 'ADULT', 'Adultes');
+        $product = $this->product('ARV', $this->node('PEC-VIH'));
+        $configure = fn (array $codes) => $this->putJson("/api/v1/projects/{$this->project->id}/medical-configuration", [
+            'levels' => array_map(fn (string $code) => ['care_level_id' => $this->node($code), 'target_population_ids' => [$adults->id]], $codes),
         ])->assertOk();
+        $url = "/api/v1/projects/{$this->project->id}/standard-list";
 
-        $this->postJson("/api/v1/projects/{$this->project->id}/standard-list/generate", ['facility_category_id' => $csi->id])
-            ->assertOk()->assertJsonPath('products.0.code', 'RUTF');
+        $configure(['PEC-VIH', 'SSP']);
+        $list = $this->postJson($url, ['code' => 'VIH_STD', 'name' => 'Liste VIH', 'product_ids' => [$product->id]])->assertCreated()->json('list.id');
+        $this->postJson("$url/$list/publish")->assertOk();
+        // Le même choix, dans un autre ordre, n'est pas un changement.
+        $configure(['SSP', 'PEC-VIH']);
+        $this->getJson($url)->assertJsonPath('needs_regeneration', false);
+        $configure(['SSP', 'PEC-VIH', 'PROG-LABO']);
+        $this->getJson($url)->assertJsonPath('needs_regeneration', true);
     }
 
     public function test_published_list_is_flagged_when_the_medical_configuration_changes(): void
@@ -110,9 +131,9 @@ class ProjectStandardListFromConfigurationTest extends TestCase
         $pregnant = $this->ref('target_population', 'PREG', 'Femmes enceintes');
         $hiv = $this->ref('pathology', 'HIV', 'Infection à VIH');
         $csi = $this->ref('facility_category', 'CSI', 'Centre de santé intégré');
-        $arv = $this->product('ARV', $this->node('SSP-PEC-VIH'), $hiv->id);
+        $arv = $this->product('ARV', $this->node('PEC-VIH'), $hiv->id);
         $config = fn (array $populations) => [
-            'care_level_ids' => [$this->node('SSP-PEC-VIH')],
+            'care_level_ids' => [$this->node('PEC-VIH')],
             'target_population_ids' => $populations,
             'pathologies' => [['pathology_id' => $hiv->id, 'target_population_ids' => [$adults->id]]],
         ];

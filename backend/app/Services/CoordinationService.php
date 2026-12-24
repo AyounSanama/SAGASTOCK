@@ -32,6 +32,7 @@ class CoordinationService
         'user.created' => 'a créé le compte',
         'user.suspended' => 'a suspendu le compte',
         'user.reactivated' => 'a réactivé le compte',
+        'user.unlocked' => 'a débloqué le compte',
         'project.created' => 'a créé le projet',
         'project.updated' => 'a modifié le projet',
     ];
@@ -42,6 +43,7 @@ class CoordinationService
         private readonly GovernanceService $governance,
     ) {}
 
+    /** Refuse si la personne n’est pas Admin Coordination. */
     public function assertCoordinator(User $actor): void
     {
         abort_unless($this->governance->roleCode($actor) === GovernanceService::COORDINATION_ADMIN, 403);
@@ -57,6 +59,7 @@ class CoordinationService
             ->orWhereHas('projects', fn (Builder $projects) => $projects->whereIn('projects.mission_id', $missionIds)));
     }
 
+    /** Retrouve une FOSA de cette coordination. */
     public function facility(User $actor, string $id): HealthFacility
     {
         $this->assertCoordinator($actor);
@@ -66,19 +69,23 @@ class CoordinationService
         return $facility;
     }
 
+    /** Dit oui à une FOSA qui attend. */
     public function validate(Request $request, HealthFacility $facility): void
     {
         $this->transition($request, $facility, [HealthFacility::STATUS_PENDING], 'facility.validated', [
             'validation_status' => HealthFacility::STATUS_VALIDATED,
             'validated_at' => now(), 'validated_by' => $request->user()->id, 'refusal_reason' => null,
         ], 'Seule une FOSA en attente peut être validée.');
+        app(OperationalNotifier::class)->facilityDecided($facility);
     }
 
+    /** Dit non à une FOSA, avec un motif. */
     public function refuse(Request $request, HealthFacility $facility, string $reason): void
     {
         $this->transition($request, $facility, [HealthFacility::STATUS_PENDING], 'facility.refused', [
             'validation_status' => HealthFacility::STATUS_REFUSED, 'refusal_reason' => $reason,
         ], 'Seule une FOSA en attente peut être refusée.');
+        app(OperationalNotifier::class)->facilityDecided($facility);
     }
 
     /** Suspension : les comptes de la FOSA perdent l'accès (EnsureAccountIsActive). */
@@ -90,6 +97,7 @@ class CoordinationService
         $this->facilityAccounts(collect([$facility->id]))->get()->each(fn (User $user) => $user->tokens()->delete());
     }
 
+    /** Remet une FOSA en service. */
     public function reactivate(Request $request, HealthFacility $facility): void
     {
         $this->transition($request, $facility, [HealthFacility::STATUS_SUSPENDED], 'facility.reactivated', [
@@ -112,6 +120,15 @@ class CoordinationService
             $target->tokens()->delete();
         }
         $this->audit->record($request, $active ? 'user.reactivated' : 'user.suspended', $target, ['is_active' => ! $active], ['is_active' => $active]);
+    }
+
+    /** Rouvrir la porte à une personne bloquée après 5 erreurs. Mêmes droits que pour désactiver un compte. */
+    public function unlockAccount(Request $request, User $target): void
+    {
+        Gate::forUser($request->user())->authorize('setActive', $target);
+        if (app(LoginGuardService::class)->unlock($target)) {
+            $this->audit->record($request, 'user.unlocked', $target);
+        }
     }
 
     /** Comptes que la Coordination peut suspendre ou réactiver. */
@@ -143,6 +160,10 @@ class CoordinationService
         if (! $user->is_active) {
             return ['label' => 'Suspendu', 'tone' => 'danger'];
         }
+        // 5 erreurs de connexion : la porte est fermée 15 minutes.
+        if ($user->locked_until?->isFuture()) {
+            return ['label' => 'Bloqué', 'tone' => 'danger'];
+        }
         if ($user->last_login_at === null || $user->must_change_password) {
             return ['label' => 'À activer', 'tone' => 'info'];
         }
@@ -172,7 +193,7 @@ class CoordinationService
                 ?? ($project->type === 'national_program' ? Project::NATIONAL_PROGRAM_DEFAULT_DONOR : null));
         });
 
-        $facilities = $this->facilities($actor)->with(['projects:id,code,name', 'facilityCategory:id,name', 'careLevel:id,name'])->orderBy('name')->get();
+        $facilities = $this->facilities($actor)->with(['projects:id,code,name', 'facilityCategory:id,name', 'careLevels:id,name'])->orderBy('name')->get();
         $accounts = $this->facilityAccounts($facilities->pluck('id'))->orderBy('name')->get();
         $coordinationAccounts = $this->manageableAccounts($actor)->whereDoesntHave('roles', fn (Builder $roles) => $roles->whereIn('roles.code', ['site_admin', 'site_user']))
             ->with(['roles' => fn ($query) => $query->whereIn('roles.code', ['project_admin', 'coordination_admin'])])->orderBy('name')->get();
@@ -218,43 +239,7 @@ class CoordinationService
     {
         $overview = $this->overview($actor, $mission);
         $facilities = $overview['facilities'];
-        $sites = Site::whereIn('health_facility_id', $facilities->pluck('id'))->pluck('health_facility_id', 'id');
-        $accountsByFacility = $overview['facility_accounts']->groupBy(fn (User $user) => $sites[$user->roles->first()?->pivot?->scope_id] ?? null);
-        $userIds = $overview['facility_accounts']->pluck('id');
-        $lastTokenUse = DB::table('personal_access_tokens')->where('tokenable_type', User::class)->whereIn('tokenable_id', $userIds)
-            ->groupBy('tokenable_id')->selectRaw('tokenable_id, max(last_used_at) as last_used_at')->pluck('last_used_at', 'tokenable_id');
-        $failures = \App\Models\ApiIdempotencyKey::whereIn('user_id', $userIds)->where('response_status', '>=', 400)
-            ->where('created_at', '>=', now()->subDays(self::SYNC_FAILURE_DAYS))
-            ->groupBy('user_id')->selectRaw('user_id, count(*) as total')->pluck('total', 'user_id');
-
-        $rows = $facilities->whereIn('validation_status', [HealthFacility::STATUS_VALIDATED, HealthFacility::STATUS_SUSPENDED])->map(function (HealthFacility $facility) use ($accountsByFacility, $lastTokenUse, $failures) {
-            $accounts = $accountsByFacility[$facility->id] ?? collect();
-            $lastContact = $accounts->flatMap(fn (User $user) => [$user->last_login_at, isset($lastTokenUse[$user->id]) ? \Illuminate\Support\Carbon::parse($lastTokenUse[$user->id]) : null])
-                ->filter()->max();
-            $failed = (int) $accounts->sum(fn (User $user) => $failures[$user->id] ?? 0);
-            $status = match (true) {
-                $facility->validation_status === HealthFacility::STATUS_SUSPENDED => 'suspended',
-                $failed > 0 => 'failed',
-                $lastContact === null => 'never',
-                $lastContact->lt(now()->subDays(self::SYNC_LATE_DAYS)) => 'late',
-                default => 'ok',
-            };
-
-            return [
-                'id' => $facility->id, 'code' => $facility->code, 'name' => $facility->name,
-                'category' => $facility->facilityCategory?->name,
-                'projects' => $facility->projects->pluck('code')->values(),
-                'project_ids' => $facility->projects->pluck('id')->values(),
-                'last_contact_at' => $lastContact?->toIso8601String(),
-                'last_contact_days' => $lastContact ? (int) $lastContact->diffInDays(now()) : null,
-                'failed_operations' => $failed,
-                'sync_status' => $status,
-                'sync_label' => [
-                    'ok' => 'À jour', 'late' => 'À surveiller', 'failed' => 'Échec de synchro',
-                    'never' => 'Jamais synchronisée', 'suspended' => 'Suspendue',
-                ][$status],
-            ];
-        })->values();
+        $rows = $this->syncRows($facilities, $overview['facility_accounts']);
 
         $projects = $overview['projects']->map(function (Project $project) use ($facilities, $rows) {
             $projectFacilities = $facilities->filter(fn ($facility) => $facility->projects->contains('id', $project->id));
@@ -307,6 +292,53 @@ class CoordinationService
         ];
     }
 
+    /**
+     * Synchronisation de chaque FOSA validée ou suspendue. Partagé par les
+     * tableaux de bord de la Coordination et de l'Admin Projet.
+     */
+    public function syncRows(Collection $facilities, ?Collection $accounts = null): Collection
+    {
+        // Les comptes des FOSA : on les cherche s'ils ne sont pas donnés.
+        $accounts ??= $this->facilityAccounts($facilities->pluck('id'))->get();
+        $sites = Site::whereIn('health_facility_id', $facilities->pluck('id'))->pluck('health_facility_id', 'id');
+        $accountsByFacility = $accounts->groupBy(fn (User $user) => $sites[$user->roles->first()?->pivot?->scope_id] ?? null);
+        $userIds = $accounts->pluck('id');
+        $lastTokenUse = DB::table('personal_access_tokens')->where('tokenable_type', User::class)->whereIn('tokenable_id', $userIds)
+            ->groupBy('tokenable_id')->selectRaw('tokenable_id, max(last_used_at) as last_used_at')->pluck('last_used_at', 'tokenable_id');
+        $failures = \App\Models\ApiIdempotencyKey::whereIn('user_id', $userIds)->where('response_status', '>=', 400)
+            ->where('created_at', '>=', now()->subDays(self::SYNC_FAILURE_DAYS))
+            ->groupBy('user_id')->selectRaw('user_id, count(*) as total')->pluck('total', 'user_id');
+
+        return $facilities->whereIn('validation_status', [HealthFacility::STATUS_VALIDATED, HealthFacility::STATUS_SUSPENDED])->map(function (HealthFacility $facility) use ($accountsByFacility, $lastTokenUse, $failures) {
+            $accounts = $accountsByFacility[$facility->id] ?? collect();
+            $lastContact = $accounts->flatMap(fn (User $user) => [$user->last_login_at, isset($lastTokenUse[$user->id]) ? \Illuminate\Support\Carbon::parse($lastTokenUse[$user->id]) : null])
+                ->filter()->max();
+            $failed = (int) $accounts->sum(fn (User $user) => $failures[$user->id] ?? 0);
+            $status = match (true) {
+                $facility->validation_status === HealthFacility::STATUS_SUSPENDED => 'suspended',
+                $failed > 0 => 'failed',
+                $lastContact === null => 'never',
+                $lastContact->lt(now()->subDays(self::SYNC_LATE_DAYS)) => 'late',
+                default => 'ok',
+            };
+
+            return [
+                'id' => $facility->id, 'code' => $facility->code, 'name' => $facility->name,
+                'category' => $facility->facilityCategory?->name,
+                'projects' => $facility->projects->pluck('code')->values(),
+                'project_ids' => $facility->projects->pluck('id')->values(),
+                'last_contact_at' => $lastContact?->toIso8601String(),
+                'last_contact_days' => $lastContact ? (int) $lastContact->diffInDays(now()) : null,
+                'failed_operations' => $failed,
+                'sync_status' => $status,
+                'sync_label' => [
+                    'ok' => 'À jour', 'late' => 'À surveiller', 'failed' => 'Échec de synchro',
+                    'never' => 'Jamais synchronisée', 'suspended' => 'Suspendue',
+                ][$status],
+            ];
+        })->values();
+    }
+
     /** Journal des actions de la Coordination : FOSA, comptes et projets de son périmètre. */
     public function journal(User $actor, ?int $days = null, int $limit = 50): Collection
     {
@@ -343,6 +375,7 @@ class CoordinationService
             });
     }
 
+    /** Change l’état de la FOSA et le note au journal, en une seule fois. */
     private function transition(Request $request, HealthFacility $facility, array $from, string $event, array $changes, string $message): void
     {
         abort_unless(in_array($facility->validation_status, $from, true), 422, $message);

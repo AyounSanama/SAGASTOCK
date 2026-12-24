@@ -8,6 +8,7 @@ import '../../../core/widgets/app_form_sheet.dart';
 
 import '../data/organization_service.dart';
 
+/// La page des projets d'une organisation.
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({
     required this.organizationId,
@@ -24,6 +25,7 @@ class ProjectsPage extends StatefulWidget {
   State<ProjectsPage> createState() => _ProjectsPageState();
 }
 
+/// Ce que « ProjectsPage » retient pendant qu'on s'en sert.
 class _ProjectsPageState extends State<ProjectsPage> {
   final _service = OrganizationService();
   List<Map<String, dynamic>> _projects = [];
@@ -36,6 +38,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     _load();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -60,6 +63,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
+  /// Ouvre la création.
   Future<void> _create() async {
     final code = TextEditingController();
     final name = TextEditingController();

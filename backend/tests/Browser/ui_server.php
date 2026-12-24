@@ -1,5 +1,5 @@
 <?php
-// Isolated browser fixture. Never loads the application's configured database.
+// Serveur d'essai séparé. Il n'ouvre jamais la vraie base de données.
 $root = dirname(__DIR__, 3);
 $database = $root.'/.tmp/pharmacare-stabilisation-browser.sqlite';
 foreach (['APP_ENV'=>'testing', 'APP_DEBUG'=>'true', 'APP_URL'=>'http://127.0.0.1:18765', 'DB_CONNECTION'=>'sqlite', 'DB_DATABASE'=>$database, 'DB_URL'=>'', 'SESSION_DRIVER'=>'file', 'CACHE_STORE'=>'array', 'QUEUE_CONNECTION'=>'sync'] as $key=>$value) {

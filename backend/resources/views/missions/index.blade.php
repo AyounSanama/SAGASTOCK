@@ -1,3 +1,4 @@
+{{-- La liste des coordinations. --}}
 @extends('layouts.portal')
 
 @section('title', ($isCoordination ? 'Ma Coordination' : 'Missions').' · PharmaCare')
@@ -22,7 +23,7 @@
 
 <x-app-card class="mission-workspace">
     @unless($isCoordination)<x-app-filter-bar :action="route('modules.missions')">
-        <x-app-search-input name="search" :value="request('search')" placeholder="Rechercher une mission…" />
+        <x-app-search-input data-suggest="missions" name="search" :value="request('search')" placeholder="Rechercher une mission…" />
         @if($organizations->count() > 1)
             <label class="app-filter-field"><span>Organisation</span><select name="organization_id"><option value="">Sélectionner</option>@foreach($organizations as $item)<option value="{{ $item->id }}" @selected($organization->id===$item->id)>{{ $item->name }}</option>@endforeach</select></label>
         @endif
@@ -45,13 +46,13 @@
                     <td>{{ $mission->manager_name ?: 'Non renseigné' }}<small>{{ $mission->phone }}</small></td>
                     <td>{{ $mission->projects_count }}</td>
                     <td><x-app-badge :variant="$mission->is_active ? 'success' : 'warning'">{{ $mission->is_active ? 'Active' : 'Inactive' }}</x-app-badge></td>
-                    <td><div class="mission-actions">
+                    <td><x-app-action-menu>
                         <x-app-icon-button href="{{ route('organizations.missions.show',[$organization,$mission]) }}" icon="visibility" label="Consulter" />
                         @if($canManage)
                             <x-app-icon-button icon="edit" label="Modifier" data-sheet-open="mission-edit-{{ $mission->id }}" />
-                            <form method="post" action="{{ route('organizations.missions.destroy',[$organization,$mission]) }}" onsubmit="return confirm('Archiver cette mission ?')">@csrf @method('DELETE')<x-app-icon-button type="submit" icon="archive" label="Archiver" variant="danger" /></form>
+                            <form method="post" action="{{ route('organizations.missions.destroy',[$organization,$mission]) }}" data-confirm="Archiver cette mission ?">@csrf @method('DELETE')<x-app-icon-button type="submit" icon="archive" label="Archiver" variant="danger" /></form>
                         @endif
-                    </div></td>
+                    </x-app-action-menu></td>
                 </tr>
             @empty
                 <tr><td colspan="7"><x-app-empty-state icon="flag" :title="$isCoordination ? 'Aucune coordination affectée' : 'Aucune mission'" :description="$isCoordination ? 'Contactez un Admin Sago pour rattacher ce compte à une coordination pays.' : 'Aucune mission ne correspond aux critères.'" /></td></tr>
@@ -76,7 +77,7 @@
 
 @if($archivedMissions->isNotEmpty())
 <x-app-card title="Missions archivées" class="mission-archives">
-    @foreach($archivedMissions as $mission)<div class="archive-row"><div><strong>{{ $mission->name }}</strong><small>{{ $mission->code }} · {{ $mission->country->name }}</small></div>@if($canManage)<form method="post" action="{{ route('organizations.missions.restore',[$organization,$mission->id]) }}" onsubmit="return confirm('Restaurer cette mission ?')">@csrf <x-app-button type="submit" variant="secondary" icon="restore">Restaurer</x-app-button></form>@endif</div>@endforeach
+    @foreach($archivedMissions as $mission)<div class="archive-row"><div><strong>{{ $mission->name }}</strong><small>{{ $mission->code }} · {{ $mission->country->name }}</small></div>@if($canManage)<form method="post" action="{{ route('organizations.missions.restore',[$organization,$mission->id]) }}" data-confirm="Restaurer cette mission ?">@csrf <x-app-button type="submit" variant="secondary" icon="restore">Restaurer</x-app-button></form>@endif</div>@endforeach
 </x-app-card>
 @endif
 
@@ -94,11 +95,11 @@
 
 @push('styles')
 <style>
-.mission-workspace,.mission-archives{margin-top:var(--pc-space-5)}.app-filter-field{display:grid;gap:5px;min-width:150px;color:var(--pc-color-text-muted);font-size:11px}.app-filter-field select{min-height:44px;border:1px solid var(--pc-color-border);border-radius:var(--pc-radius-md);padding:0 12px;background:#fff}.mission-actions{display:flex;gap:6px}.mission-actions form{margin:0}.app-data-table td small,.archive-row small,.mission-mobile-card small{display:block;margin-top:4px;color:var(--pc-color-text-muted)}.missions-mobile{display:none}.archive-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid var(--pc-color-border)}.sheet-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
-@media(max-width:760px){.missions-desktop{display:none}.missions-mobile{display:grid;gap:12px;margin-top:16px}.mission-mobile-card{padding:16px;border:1px solid var(--pc-color-border);border-radius:var(--pc-radius-lg);background:#fff}.mission-mobile-card header,.mission-mobile-card__facts{display:flex;align-items:center;justify-content:space-between;gap:10px}.mission-mobile-card__facts{margin:16px 0;color:var(--pc-color-text-muted);font-size:12px}.archive-row{align-items:flex-start;flex-direction:column}}
+.mission-workspace,.mission-archives{margin-top:var(--pc-space-5)}.app-filter-field{display:grid;gap:5px;min-width:150px;color:var(--pc-color-text-muted);font-size:12px}.app-filter-field select{min-height:44px;border:1px solid var(--pc-color-border);border-radius:var(--pc-radius-md);padding:0 12px;background:var(--pc-color-surface)}.mission-actions{display:flex;gap:6px}.mission-actions form{margin:0}.app-data-table td small,.archive-row small,.mission-mobile-card small{display:block;margin-top:4px;color:var(--pc-color-text-muted)}.missions-mobile{display:none}.archive-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid var(--pc-color-border)}.sheet-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+@media(max-width:760px){.missions-desktop{display:none}.missions-mobile{display:grid;gap:12px;margin-top:16px}.mission-mobile-card{padding:16px;border:1px solid var(--pc-color-border);border-radius:var(--pc-radius-lg);background:var(--pc-color-surface)}.mission-mobile-card header,.mission-mobile-card__facts{display:flex;align-items:center;justify-content:space-between;gap:10px}.mission-mobile-card__facts{margin:16px 0;color:var(--pc-color-text-muted);font-size:12px}.archive-row{align-items:flex-start;flex-direction:column}}
 </style>
 @endpush
 
 @if($errors->any() && old('form_context')==='mission-create')
-@push('scripts')<script>document.addEventListener('DOMContentLoaded',()=>document.getElementById('mission-create-sheet')?.showModal())</script>@endpush
+@push('scripts')<script nonce="{{ Vite::cspNonce() }}">document.addEventListener('DOMContentLoaded',()=>document.getElementById('mission-create-sheet')?.showModal())</script>@endpush
 @endif

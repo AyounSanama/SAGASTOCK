@@ -2,6 +2,10 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Services\AccountCountryService;
+use App\Support\AccountFields;
+use App\Http\Controllers\Concerns\RequiresPlatformAdmin;
+use App\Http\Controllers\Concerns\ChecksOrganizationAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\Country;
@@ -19,14 +23,18 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
+/** Les organisations (les ONG). */
 class OrganizationController extends Controller
 {
+    use RequiresPlatformAdmin;
+    use ChecksOrganizationAccess;
     public function __construct(
         private AuditService $audit,
         private UserScopeService $scopes,
         private CoordinationProvisioningService $coordinations,
     ) {}
 
+    /** Montre les organisations. */
     public function index(Request $request): View|RedirectResponse
     {
         $this->allow('organizations.view');
@@ -35,13 +43,14 @@ class OrganizationController extends Controller
         }
         $organizations = $this->scopes->organizations($request->user())->with('countries:id,iso2,name')
             ->when($request->string('search')->toString(), fn ($query, $search) => $query
-                ->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
+                ->whereContains(['name', 'code'], $search))
             ->orderBy('name')->paginate(20);
         $archivedOrganizations = $this->scopes->archivedOrganizations($request->user())->latest('deleted_at')->get();
         $countries = Country::where('is_active', true)->orderBy('name')->get(['id', 'iso2', 'name']);
         return view('organizations.index', compact('organizations', 'archivedOrganizations', 'countries'));
     }
 
+    /** Crée une organisation, après avoir vérifié les informations. */
     public function store(Request $request): RedirectResponse
     {
         $this->platformAdmin($request);
@@ -77,6 +86,7 @@ class OrganizationController extends Controller
         */
     }
 
+    /** Enregistre les changements. */
     public function update(Request $request, Organization $organization): RedirectResponse
     {
         $this->platformAdmin($request);
@@ -87,6 +97,7 @@ class OrganizationController extends Controller
         return back()->with('status', 'Organisation mise à jour.');
     }
 
+    /** Range une organisation aux archives. Rien n’est effacé. */
     public function destroy(Request $request, Organization $organization): RedirectResponse
     {
         $this->platformAdmin($request);
@@ -97,6 +108,7 @@ class OrganizationController extends Controller
         return back()->with('status', 'Organisation archivée.');
     }
 
+    /** Ressort l’élément des archives. */
     public function restore(Request $request, string $organization): RedirectResponse
     {
         $this->platformAdmin($request);
@@ -107,8 +119,11 @@ class OrganizationController extends Controller
         return back()->with('status', 'Organisation restaurée.');
     }
 
+    /** Vérifie les informations pour créer l’organisation et son administrateur. */
     private function creationData(Request $request): array
     {
+        // Le pays choisi pour l'administrateur sert à compléter son numéro de téléphone.
+        AccountFields::prepare($request, app(AccountCountryService::class)->forCountryId($request->input('admin_country_id') ?: $request->input('country_ids.0')), 'admin_');
         $data = $request->validate([
             'code' => ['required', 'alpha_dash', 'max:40', 'unique:organizations,code'],
             'name' => ['required', 'string', 'max:160'],
@@ -117,10 +132,10 @@ class OrganizationController extends Controller
             'address' => ['nullable', 'string', 'max:1000'], 'is_active' => ['nullable', 'boolean'],
             'geographic_access_type' => ['required', Rule::in(['single_country','multi_country'])],
             'country_ids' => ['required', 'array', 'min:1'], 'country_ids.*' => ['uuid', 'distinct', 'exists:countries,id'],
-            'admin_first_name' => ['required', 'string', 'max:80'], 'admin_last_name' => ['required', 'string', 'max:80'],
-            'admin_email' => ['required', 'email', 'max:190', 'unique:users,email'],
-            'admin_phone' => ['nullable', 'string', 'max:40'],
-            'admin_username' => ['required', 'alpha_dash', 'max:80', 'unique:users,username'],
+            'admin_first_name' => AccountFields::name(), 'admin_last_name' => AccountFields::name(),
+            'admin_email' => AccountFields::email(),
+            'admin_phone' => AccountFields::phone(),
+            'admin_username' => AccountFields::username(),
             'admin_country_id' => [
                 Rule::requiredIf($request->input('geographic_access_type') === 'multi_country'),
                 'nullable', 'uuid', 'exists:countries,id',
@@ -140,6 +155,7 @@ class OrganizationController extends Controller
         return [$organizationData, $data['country_ids'], $data];
     }
 
+    /** Vérifie les informations écrites dans le formulaire. */
     private function validated(Request $request, ?Organization $organization = null): array
     {
         $data = $request->validate([
@@ -158,22 +174,9 @@ class OrganizationController extends Controller
         return $data;
     }
 
+    /** Refuse si la personne n’a pas le droit demandé. */
     private function allow(string $permission): void
     {
         abort_unless(Auth::user()?->hasPermission($permission), 403);
-    }
-
-    private function platformAdmin(Request $request): void
-    {
-        abort_unless(
-            app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::SAGO_ADMIN
-                && $this->scopes->isPlatform($request->user()),
-            403,
-        );
-    }
-
-    private function accessible(Request $request, Organization $organization): void
-    {
-        abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
     }
 }

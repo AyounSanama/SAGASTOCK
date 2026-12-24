@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie l'aide de l'Admin Sago, côté téléphone. */
 class PlatformConfigurationApiTest extends TestCase
 {
     use RefreshDatabase;

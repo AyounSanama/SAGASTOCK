@@ -1,5 +1,3 @@
-const themeKey = 'pc-theme';
-
 window.pcTranslate = value => {
     const translations = window.PC_I18N?.texts;
     return window.PC_I18N?.locale === 'en' && translations?.[value]
@@ -7,9 +5,9 @@ window.pcTranslate = value => {
         : value;
 };
 
+// Mettre la page en clair ou en sombre (le calcul est dans components/appearance).
 function applyTheme(theme) {
-    const isDark = theme === 'dark';
-    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    const isDark = window.pcApplyTheme(theme) === 'dark';
 
     const toggle = document.querySelector('[data-theme-toggle]');
     if (toggle) {
@@ -54,30 +52,25 @@ function translateText(root) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    // AM-161 — Indicateur de connexion de la barre supérieure.
-    const connection = document.querySelector('[data-connection-status]');
-    const renderConnection = () => {
-        if (!connection) return;
-        const online = navigator.onLine;
-        connection.classList.toggle('is-offline', !online);
-        const label = connection.querySelector('[data-connection-label]');
-        if (label) label.textContent = window.pcTranslate ? window.pcTranslate(online ? 'En ligne' : 'Hors ligne') : (online ? 'En ligne' : 'Hors ligne');
-    };
-    window.addEventListener('online', renderConnection);
-    window.addEventListener('offline', renderConnection);
-    renderConnection();
+    // On montre l'apparence choisie par la personne.
+    applyTheme(window.PC_THEME || 'light');
+    // « Comme l'appareil » : si l'ordinateur passe en sombre le soir, la page suit.
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(window.PC_THEME));
 
-    let savedTheme = 'light';
-    // Mode sombre masqué en V1 : thème clair imposé, même si un choix est mémorisé.
-    if (window.PC_DARK_MODE) {
-        try { savedTheme = localStorage.getItem(themeKey) || 'light'; } catch (_) {}
-    }
-    applyTheme(savedTheme);
-
-    document.querySelector('[data-theme-toggle]')?.addEventListener('click', () => {
-        const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-        try { localStorage.setItem(themeKey, nextTheme); } catch (_) {}
-        applyTheme(nextTheme);
+    // Le bouton lune / soleil de la barre du haut.
+    document.querySelector('[data-theme-toggle]')?.addEventListener('click', event => {
+        const button = event.currentTarget;
+        window.PC_THEME = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        applyTheme(window.PC_THEME);
+        // Sur la page Paramètres, la bonne case se coche aussi.
+        const choice = document.querySelector(`.settings-choice input[value="${window.PC_THEME}"]`);
+        if (choice) choice.checked = true;
+        // On enregistre le choix sur le serveur : il suivra la personne sur tous ses appareils.
+        fetch(button.dataset.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': button.dataset.token },
+            body: JSON.stringify({ theme: window.PC_THEME }),
+        }).catch(() => {});
     });
 
     translateText(document.body);

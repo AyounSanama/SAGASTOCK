@@ -1,3 +1,4 @@
+{{-- La cloche et ses messages. --}}
 <details class="notification-center" data-notifications data-url="{{ route('notifications.index') }}" data-token="{{ csrf_token() }}">
     <summary class="topbar-icon" aria-label="Notifications">
         <span class="material-symbols-outlined" aria-hidden="true">notifications</span>

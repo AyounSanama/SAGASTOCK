@@ -4,6 +4,7 @@ namespace Tests\Feature\Web;
 
 use Tests\TestCase;
 
+/** Vérifie le cadre commun des pages. */
 class PortalShellMigrationTest extends TestCase
 {
     public function test_all_v1_role_pages_use_the_shared_portal_shell(): void

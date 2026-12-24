@@ -1,12 +1,15 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../../core/localization/app_texts.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
+import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
 import 'organization_creation_page.dart';
+import '../../../core/widgets/app_search_field.dart';
 
+/// La page des organisations.
 class OrganizationsPage extends StatefulWidget {
   const OrganizationsPage({super.key});
 
@@ -14,10 +17,12 @@ class OrganizationsPage extends StatefulWidget {
   State<OrganizationsPage> createState() => _OrganizationsPageState();
 }
 
+/// Ce que « OrganizationsPage » retient pendant qu'on s'en sert.
 class _OrganizationsPageState extends State<OrganizationsPage> {
   final _service = OrganizationService();
   final _search = TextEditingController();
   List<Map<String, dynamic>> _organizations = [];
+  bool _archived = false;
   bool _loading = true;
   String? _error;
 
@@ -33,13 +38,16 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
     super.dispose();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final values = await _service.list(search: _search.text.trim());
+      final values = await (_archived
+          ? _service.archivedOrganizations()
+          : _service.list(search: _search.text.trim()));
       if (mounted) setState(() => _organizations = values);
     } on DioException catch (error) {
       if (mounted) {
@@ -54,117 +62,43 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
     }
   }
 
-  /* Ancien mini-formulaire conservé temporairement dans l'historique Git.
-  Future<void> _legacyCreate() async {
-    final code = TextEditingController();
-    final name = TextEditingController();
-    final country = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    var saving = false;
-    final saved = await showAppFormSheet<bool>(
+  /// Une organisation revient des archives, avec ses coordinations et ses comptes.
+  Future<void> _restore(Map<String, dynamic> organization) async {
+    final confirmed = await showDialog<bool>(
       context: context,
-      title: 'Nouvelle organisation',
-      description:
-          'Renseignez les informations principales de l’organisation.',
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Form(
-            key: formKey,
-            child: Column(
-              children: [
-                TextFormField(
-                  controller: code,
-                  decoration: const InputDecoration(
-                    labelText: 'Code unique',
-                    prefixIcon: Icon(Icons.tag_rounded),
-                  ),
-                  validator: (value) =>
-                      value?.trim().isEmpty == true ? 'Champ obligatoire' : null,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: name,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom de l’organisation',
-                    prefixIcon: Icon(Icons.business_outlined),
-                  ),
-                  validator: (value) =>
-                      value?.trim().isEmpty == true ? 'Champ obligatoire' : null,
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: country,
-                  maxLength: 2,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: 'Code pays',
-                    hintText: 'Ex. CM',
-                    prefixIcon: Icon(Icons.public_rounded),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppButton.cancel(
-                        label: 'Annuler',
-                        onPressed: saving
-                            ? null
-                            : () => Navigator.pop(sheetContext, false),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: AppButton.add(
-                        label: 'Créer',
-                        icon: Icons.add_business_rounded,
-                        loading: saving,
-                        onPressed: () async {
-                          if (!(formKey.currentState?.validate() ?? false)) {
-                            return;
-                          }
-                          setSheetState(() => saving = true);
-                          try {
-                            await _service.create(
-                              code: code.text.trim(),
-                              name: name.text.trim(),
-                              countryCode: country.text.trim(),
-                            );
-                            if (sheetContext.mounted) {
-                              Navigator.pop(sheetContext, true);
-                            }
-                          } on DioException catch (error) {
-                            setSheetState(() => saving = false);
-                            if (!sheetContext.mounted) return;
-                            ScaffoldMessenger.of(sheetContext).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  error.response?.statusCode == 403
-                                      ? 'Vous n’avez pas la permission de créer une organisation.'
-                                      : 'Création impossible. Vérifiez les informations.',
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+      builder: (context) => AlertDialog(
+        title: Text(tr('Désarchiver cette organisation ?')),
+        content: Text('${organization['name']}'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(tr('Annuler')),
           ),
-        ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(tr('Désarchiver')),
+          ),
+        ],
       ),
     );
-    code.dispose();
-    name.dispose();
-    country.dispose();
-    if (saved == true) await _load();
+    if (confirmed != true) return;
+    var message = tr('Organisation désarchivée.');
+    try {
+      final online = await _service.restoreOrganization(
+        '${organization['id']}',
+      );
+      if (!online) message = pendingSyncMessage;
+    } on DioException {
+      message = tr('Action refusée. Vérifiez la connexion puis réessayez.');
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+    await _load();
   }
-  */
 
+  /// Ouvre la création.
   Future<void> _create() async {
     final result = await Navigator.of(context).push<Map<String, dynamic>>(
       MaterialPageRoute(builder: (_) => const OrganizationCreationPage()),
@@ -172,10 +106,14 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
     if (result == null || !mounted) return;
     await _load();
     if (!mounted) return;
+    // Créée sans Internet : elle partira au retour du réseau.
+    final queued = result['offline'] == true;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: const Text(
-          'Organisation et compte Admin Coordination créés avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
+        content: Text(
+          queued
+              ? 'Organisation enregistrée, en attente de synchronisation. Elle sera créée au retour du réseau.'
+              : 'Organisation et compte Admin Coordination créés avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
         ),
       ),
     );
@@ -209,20 +147,27 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
               ),
             ),
             const SizedBox(height: 18),
-            SearchBar(
+            AppSearchField(
               controller: _search,
-              hintText: 'Rechercher une organisation…',
-              leading: const Icon(Icons.search_rounded),
-              trailing: [
-                IconButton(
-                  tooltip: 'Rechercher',
-                  onPressed: _load,
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                ),
-              ],
+              hint: 'Rechercher une organisation…',
+              options: () => _organizations.map((item) => '${item['name']}'),
+              source: 'organizations',
               onSubmitted: (_) => _load(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilterChip(
+                avatar: const Icon(Icons.inventory_2_outlined, size: 18),
+                label: Text(tr('Archives')),
+                selected: _archived,
+                onSelected: (value) {
+                  _archived = value;
+                  _load();
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
             if (_loading)
               const Center(
                 child: Padding(
@@ -241,6 +186,8 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
                   onPressed: _load,
                 ),
               )
+            else if (_organizations.isEmpty && _archived)
+              Text(tr('Aucune organisation archivée.'))
             else if (_organizations.isEmpty)
               _MessageCard(
                 icon: Icons.business_outlined,
@@ -256,14 +203,7 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
               for (final organization in _organizations) ...[
                 _OrganizationCard(
                   organization: organization,
-                  onTap: () => context.push(
-                    '/organizations/${organization['id']}/missions',
-                    extra: organization['name'] as String,
-                  ),
-                  onFacilities: () => context.push(
-                    '/organizations/${organization['id']}/facilities',
-                    extra: organization['name'] as String,
-                  ),
+                  onRestore: _archived ? () => _restore(organization) : null,
                 ),
                 const SizedBox(height: 12),
               ],
@@ -274,15 +214,13 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
   }
 }
 
+/// La carte d'une organisation.
 class _OrganizationCard extends StatelessWidget {
-  const _OrganizationCard({
-    required this.organization,
-    required this.onTap,
-    required this.onFacilities,
-  });
+  const _OrganizationCard({required this.organization, this.onRestore});
   final Map<String, dynamic> organization;
-  final VoidCallback onTap;
-  final VoidCallback onFacilities;
+
+  /// Donné seulement dans les archives : faire revenir l'organisation.
+  final VoidCallback? onRestore;
 
   @override
   Widget build(BuildContext context) {
@@ -328,28 +266,17 @@ class _OrganizationCard extends StatelessWidget {
                     ],
                   ),
                 ),
-              ],
-            ),
-            const Divider(height: 22),
-            Row(
-              children: [
-                Expanded(
-                  child: AppButton.text(
-                    compact: true,
-                    label: 'Missions et projets',
-                    icon: Icons.account_tree_outlined,
-                    onPressed: onTap,
+                if (onRestore != null)
+                  PopupMenuButton<void>(
+                    tooltip: tr('Actions'),
+                    icon: const Icon(Icons.more_vert_rounded),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        onTap: onRestore,
+                        child: Text(tr('Désarchiver')),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: AppButton.view(
-                    compact: true,
-                    label: 'Formations sanitaires',
-                    icon: Icons.local_hospital_outlined,
-                    onPressed: onFacilities,
-                  ),
-                ),
               ],
             ),
           ],
@@ -359,6 +286,7 @@ class _OrganizationCard extends StatelessWidget {
   }
 }
 
+/// Une carte avec un message.
 class _MessageCard extends StatelessWidget {
   const _MessageCard({
     required this.icon,

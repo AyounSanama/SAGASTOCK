@@ -1,3 +1,4 @@
+{{-- Les ronds numérotés qui montrent l'étape. --}}
 @php
     $steps = [
         1 => 'Organisation / ONG', 2 => 'Mission', 3 => 'Projets',

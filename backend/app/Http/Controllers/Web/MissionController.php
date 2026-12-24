@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Http\Controllers\Concerns\DeniesCoordinationMutation;
+use App\Http\Controllers\Concerns\ChecksOrganizationAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Country;
 use App\Models\Mission;
@@ -17,10 +19,14 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
+/** Les coordinations (appelées « Mission » dans le code). */
 class MissionController extends Controller
 {
+    use DeniesCoordinationMutation;
+    use ChecksOrganizationAccess;
     public function __construct(private AuditService $audit, private UserScopeService $scopes) {}
 
+    /** Trouve l’organisation de la personne, puis montre les coordinations. */
     public function home(Request $request): View|RedirectResponse
     {
         $this->allow('missions.view');
@@ -33,13 +39,17 @@ class MissionController extends Controller
         if (app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::COORDINATION_ADMIN) {
             $missionId = $this->scopes->coordinationMissionIds($request->user())->first();
             if ($missionId) {
-                return redirect()->route('organizations.missions.show', [$organization, $missionId]);
+                // On garde l'onglet demandé (un message de la cloche ouvre « À valider »).
+                return redirect()->route('organizations.missions.show', [
+                    $organization, $missionId, ...array_filter($request->only('tab'), 'is_string'),
+                ]);
             }
         }
 
         return $this->index($request, $organization);
     }
 
+    /** Montre les coordinations. */
     public function index(Request $request, Organization $organization): View
     {
         $this->allow('missions.view');
@@ -61,7 +71,7 @@ class MissionController extends Controller
                     : $organization->projects()->count(),
             ],
             'missions' => $organization->missions()->when($isCoordination, fn ($query) => $query->whereIn('id', $missionIds))->with('country')->withCount('projects')
-                ->when($request->string('search')->toString(), fn ($query, $search) => $query->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
+                ->when($request->string('search')->toString(), fn ($query, $search) => $query->whereContains(['name', 'code'], $search))
                 ->when($request->filled('country_id'), fn ($query) => $query->where('country_id', $request->string('country_id')->toString()))
                 ->when($request->get('status') === 'active', fn ($query) => $query->where('is_active', true))
                 ->when($request->get('status') === 'inactive', fn ($query) => $query->where('is_active', false))
@@ -72,6 +82,7 @@ class MissionController extends Controller
         ]);
     }
 
+    /** Crée un pays, après avoir vérifié les informations. */
     public function storeCountry(Request $request): RedirectResponse
     {
         $this->allow('missions.manage');
@@ -85,6 +96,7 @@ class MissionController extends Controller
         return back()->with('status', 'Pays ajouté.');
     }
 
+    /** Montre les coordinations. */
     public function show(Request $request, Organization $organization, Mission $mission): View
     {
         $this->allow('missions.view');
@@ -125,6 +137,7 @@ class MissionController extends Controller
         ]);
     }
 
+    /** Crée une coordination, après avoir vérifié les informations. */
     public function store(Request $request, Organization $organization): RedirectResponse
     {
         $this->denyCoordinationMutation($request);
@@ -136,6 +149,7 @@ class MissionController extends Controller
         return back()->with('status', 'Mission créée.');
     }
 
+    /** Enregistre les changements. */
     public function update(Request $request, Organization $organization, Mission $mission): RedirectResponse
     {
         $this->denyCoordinationMutation($request);
@@ -149,6 +163,7 @@ class MissionController extends Controller
         return back()->with('status', 'Mission mise à jour.');
     }
 
+    /** Range une coordination aux archives. Rien n’est effacé. */
     public function destroy(Request $request, Organization $organization, Mission $mission): RedirectResponse
     {
         $this->denyCoordinationMutation($request);
@@ -161,6 +176,7 @@ class MissionController extends Controller
         return back()->with('status', 'Mission archivée.');
     }
 
+    /** Ressort l’élément des archives. */
     public function restore(Request $request, Organization $organization, string $mission): RedirectResponse
     {
         $this->denyCoordinationMutation($request);
@@ -174,6 +190,7 @@ class MissionController extends Controller
         return back()->with('status', 'Mission restaurée.');
     }
 
+    /** Vérifie les informations écrites dans le formulaire. */
     private function validated(Request $request, Organization $organization, ?Mission $mission = null): array
     {
         $data = $request->validate([
@@ -239,24 +256,15 @@ class MissionController extends Controller
             'filters' => ['search' => trim((string) $request->query('search')), 'project' => $request->query('project'), 'status' => $request->query('status')],
             'journal' => $service->journal($request->user(), $tab === 'journal' ? null : 7, $tab === 'journal' ? 100 : 6),
             'can_act' => ! $request->user()->read_only,
+            // Pour l'onglet Journal : les comptes bloqués et les activités suspectes.
+            'blocked' => $tab === 'journal' ? \App\Services\LoginGuardService::onlyLocked($service->manageableAccounts($request->user()))->with('roles')->orderBy('locked_until')->get() : collect(),
+            'alerts' => $tab === 'journal' ? app(\App\Services\SuspiciousActivityService::class)->alerts($request->user()) : collect(),
         ];
     }
 
+    /** Refuse si la personne n’a pas le droit demandé. */
     private function allow(string $permission): void
     {
         abort_unless(Auth::user()?->hasPermission($permission), 403);
-    }
-
-    private function accessible(Request $request, Organization $organization): void
-    {
-        abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
-    }
-
-    private function denyCoordinationMutation(Request $request): void
-    {
-        abort_if(
-            app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::COORDINATION_ADMIN,
-            403,
-        );
     }
 }

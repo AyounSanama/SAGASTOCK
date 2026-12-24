@@ -4,25 +4,67 @@ import '../../../core/access/session_scope.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/catalog_service.dart';
+import '../../../core/widgets/app_banner_bar.dart';
 import 'catalog_page.dart';
 
-class StandardListEntryPage extends StatelessWidget {
-  const StandardListEntryPage({super.key});
+/// Choisit la bonne page de Liste Standard selon le rôle.
+class StandardListEntryPage extends StatefulWidget {
+  const StandardListEntryPage({this.loadUser, super.key});
+
+  /// Lit la personne connectée. Remplacé dans les tests.
+  final Future<Map<String, dynamic>?> Function()? loadUser;
+
+  @override
+  State<StandardListEntryPage> createState() => _StandardListEntryPageState();
+}
+
+/// Ce que « StandardListEntryPage » retient : la lecture de la personne, faite une fois.
+class _StandardListEntryPageState extends State<StandardListEntryPage> {
+  late Future<Map<String, dynamic>?> _user;
+
+  @override
+  void initState() {
+    super.initState();
+    _user = _read();
+  }
+
+  /// Lit la personne connectée une seule fois (pas à chaque redessin).
+  Future<Map<String, dynamic>?> _read() =>
+      (widget.loadUser ?? AuthService().cachedUser)();
+
+  /// Relance la lecture après un échec.
+  Future<void> _retry() async => setState(() => _user = _read());
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
-    future: AuthService().cachedUser(),
+    future: _user,
     builder: (context, snapshot) {
-      if (!snapshot.hasData) {
+      if (snapshot.connectionState != ConnectionState.done) {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       }
-      return '${snapshot.data?['role'] ?? ''}'.toLowerCase() == 'project_admin'
-          ? ProjectStandardListPage(user: snapshot.data!)
+      final user = snapshot.data;
+      // Personne de connecté (ou lecture ratée) : on le dit au lieu de tourner sans fin.
+      if (snapshot.hasError || user == null) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Liste standard')),
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: _Message(
+              message:
+                  'Votre session est introuvable. Reconnectez-vous puis réessayez.',
+              retry: _retry,
+            ),
+          ),
+        );
+      }
+      return '${user['role'] ?? ''}'.toLowerCase() == 'project_admin'
+          ? ProjectStandardListPage(user: user)
           : const CatalogPage(initialTab: 2);
     },
   );
 }
 
+/// La Liste Standard du projet.
 class ProjectStandardListPage extends StatefulWidget {
   const ProjectStandardListPage({required this.user, super.key});
   final Map<String, dynamic> user;
@@ -32,6 +74,7 @@ class ProjectStandardListPage extends StatefulWidget {
       _ProjectStandardListPageState();
 }
 
+/// Ce que « ProjectStandardListPage » retient pendant qu'on s'en sert.
 class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
   final _service = CatalogService();
   bool _loading = true;
@@ -44,6 +87,7 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
     _load();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     if (mounted) {
       setState(() {
@@ -84,12 +128,19 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
     final published = versions
         .where((v) => '${v['status']}' == 'published')
         .firstOrNull;
-    final version = published ?? versions.firstOrNull;
+    // Seule la version publiée compte pour les FOSA : un brouillon reste caché.
+    final version = published;
     final products = (version?['products'] as List? ?? const [])
         .whereType<Map>()
         .toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Liste standard du projet')),
+      appBar: AppBannerBar(
+        overline: '${project?['name'] ?? 'Admin Projet'}',
+        title: 'Liste standard',
+        subtitle: published == null
+            ? null
+            : '${products.length} produit${products.length > 1 ? 's' : ''} · version ${published['version_number']}',
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -103,42 +154,20 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
             else if (_error != null)
               _Message(message: _error!, retry: _load)
             else ...[
-              Card(
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppTheme.orangeSoft,
-                    child: Icon(
-                      Icons.business_center_outlined,
-                      color: AppTheme.orange,
-                    ),
-                  ),
-                  title: Text(
-                    '${project?['name'] ?? 'Mon projet'}',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: Text('Code : ${project?['code'] ?? '—'}'),
-                ),
-              ),
-              const SizedBox(height: 16),
               if (list == null)
                 const _Message(
                   message:
                       'Aucune liste standard n’est encore publiée pour ce projet.',
                 )
               else ...[
+                // Le nom de la liste et son état : publiée ou encore en préparation.
                 Text(
-                  '${list['name'] ?? 'Liste standard'}',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  published == null
+                      ? 'En préparation par la Coordination : rien n’est encore en vigueur.'
+                      : '${list['name'] ?? 'Liste standard'} — en vigueur pour les FOSA du projet.',
+                  style: TextStyle(color: AppTheme.muted),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Version ${version?['version_number'] ?? '—'}',
-                  style: const TextStyle(color: AppTheme.muted),
-                ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 if (products.isEmpty)
                   const _Message(
                     message: 'Cette liste standard ne contient aucun produit.',
@@ -147,7 +176,7 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
                   ...products.map(
                     (product) => Card(
                       child: ListTile(
-                        leading: const Icon(
+                        leading: Icon(
                           Icons.medication_outlined,
                           color: AppTheme.orange,
                         ),
@@ -176,6 +205,7 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
   }
 }
 
+/// Un message au milieu de la page.
 class _Message extends StatelessWidget {
   const _Message({required this.message, this.retry});
   final String message;

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\ChecksPermissionAndOrganization;
+use App\Http\Controllers\Concerns\FindsUserSites;
 use App\Http\Controllers\Controller;
 use App\Models\Dispensation;
 use App\Models\DispensationItem;
@@ -11,8 +13,6 @@ use App\Models\Prescription;
 use App\Models\PrescriptionItem;
 use App\Models\Product;
 use App\Models\Site;
-use App\Models\StandardList;
-use App\Models\StandardListVersion;
 use App\Services\AuditService;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
@@ -23,19 +23,26 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use App\Support\FormFields;
+use App\Services\AccountCountryService;
 
+/** Les patients, leurs ordonnances et les médicaments remis. */
 class DispensationController extends Controller
 {
+    use ChecksPermissionAndOrganization;
+    use FindsUserSites;
     public function __construct(private UserScopeService $scopes, private StockLedgerService $ledger, private AuditService $audit) {}
 
+    /** Montre les patients que la personne peut voir. */
     public function patients(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'patients.view');
         return response()->json($this->patientQuery($request, $organization)
-            ->when($request->string('search')->toString(), fn ($q, $s) => $q->where(fn ($n) => $n->where('code', 'like', "%$s%")->orWhere('first_name', 'like', "%$s%")->orWhere('last_name', 'like', "%$s%")->orWhere('phone', 'like', "%$s%")))
+            ->when($request->string('search')->toString(), fn ($q, $s) => $q->whereContains(['code', 'first_name', 'last_name', 'phone'], $s))
             ->orderBy('last_name')->orderBy('first_name')->paginate(30));
     }
 
+    /** Montre les ordonnances et les remises d’un patient. */
     public function patientHistory(Request $request, Organization $organization, Patient $patient): JsonResponse
     {
         $this->access($request, $organization, 'patients.view');
@@ -45,6 +52,7 @@ class DispensationController extends Controller
             'dispensations' => $patient->dispensations()->with(['site', 'prescription', 'items.product', 'items.batch'])->latest('dispensed_at')->get()]);
     }
 
+    /** Crée un patient, après avoir vérifié les informations. */
     public function storePatient(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'patients.manage');
@@ -64,6 +72,7 @@ class DispensationController extends Controller
         return response()->json(['patient' => $patient], 201);
     }
 
+    /** Modifie le patient. */
     public function updatePatient(Request $request, Organization $organization, Patient $patient): JsonResponse
     {
         $this->access($request, $organization, 'patients.manage');
@@ -79,6 +88,7 @@ class DispensationController extends Controller
         return response()->json(['patient' => $patient]);
     }
 
+    /** Range le patient aux archives. Rien n’est effacé. */
     public function archivePatient(Request $request, Organization $organization, Patient $patient): JsonResponse
     {
         $this->access($request, $organization, 'patients.manage');
@@ -88,6 +98,7 @@ class DispensationController extends Controller
         return response()->json(status: 204);
     }
 
+    /** Ressort le patient des archives. */
     public function restorePatient(Request $request, Organization $organization, string $patient): JsonResponse
     {
         $this->access($request, $organization, 'patients.manage');
@@ -98,6 +109,7 @@ class DispensationController extends Controller
         return response()->json(['patient' => $model]);
     }
 
+    /** Montre les ordonnances. */
     public function prescriptions(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'prescriptions.view');
@@ -106,6 +118,7 @@ class DispensationController extends Controller
             ->when($request->input('status'), fn ($q, $v) => $q->where('status', $v))->latest('prescribed_on')->paginate(30));
     }
 
+    /** Crée une ordonnance, après avoir vérifié les informations. */
     public function storePrescription(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'prescriptions.manage');
@@ -120,12 +133,12 @@ class DispensationController extends Controller
         $data = $request->validate([
             'client_reference' => ['nullable', 'uuid', 'unique:prescriptions,client_reference'],
             'patient_id' => ['required', 'uuid'], 'site_id' => ['required', 'uuid'],
-            'reference' => ['required', 'max:80', Rule::unique('prescriptions')->where('organization_id', $organization->id)],
-            'prescribed_on' => ['required', 'date', 'before_or_equal:today'], 'prescriber_name' => ['required', 'string', 'max:190'],
-            'service_origin' => ['nullable', 'string', 'max:190'], 'attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+            'reference' => [...FormFields::label(80), Rule::unique('prescriptions')->where('organization_id', $organization->id)],
+            'prescribed_on' => FormFields::pastDate(), 'prescriber_name' => FormFields::name(190),
+            'service_origin' => ['nullable', 'string', 'max:190'], 'attachment' => FormFields::attachment(),
             'diagnosis' => ['nullable', 'string', 'max:2000'], 'notes' => ['nullable', 'string', 'max:2000'],
-            'items' => ['required', 'array', 'min:1'], 'items.*.product_id' => ['required', 'uuid'],
-            'items.*.quantity_prescribed' => ['required', 'numeric', 'gt:0'], 'items.*.dosage' => ['required', 'string', 'max:190'],
+            'items' => ['required', 'array', 'min:1', 'max:100'], 'items.*.product_id' => ['required', 'uuid'],
+            'items.*.quantity_prescribed' => FormFields::number(), 'items.*.dosage' => ['required', 'string', 'max:190'],
             'items.*.frequency' => ['required', 'string', 'max:120'], 'items.*.duration' => ['required', 'string', 'max:120'],
             'items.*.instructions' => ['nullable', 'string', 'max:1000'], 'items.*.substitution_authorized' => ['nullable', 'boolean'],
         ]);
@@ -153,6 +166,7 @@ class DispensationController extends Controller
         return response()->json(['prescription' => $prescription->fresh(['patient', 'site', 'items.product'])], 201);
     }
 
+    /** Dit oui à une ordonnance. */
     public function validatePrescription(Request $request, Organization $organization, Prescription $prescription): JsonResponse
     {
         $this->access($request, $organization, 'prescriptions.validate');
@@ -161,7 +175,7 @@ class DispensationController extends Controller
         $data = $request->validate([
             'decision' => ['required', Rule::in(['approve', 'reject'])],
             'clinical_validation_notes' => ['nullable', 'string', 'max:3000'],
-            'rejection_reason' => [Rule::requiredIf($request->input('decision') === 'reject'), 'nullable', 'string', 'min:5', 'max:3000'],
+            'rejection_reason' => [Rule::requiredIf($request->input('decision') === 'reject'), ...FormFields::reason('nullable', 3000)],
             'protocol_confirmed' => [Rule::requiredIf($request->input('decision') === 'approve'), 'boolean'],
             'dosage_confirmed' => [Rule::requiredIf($request->input('decision') === 'approve'), 'boolean'],
             'contraindications_checked' => [Rule::requiredIf($request->input('decision') === 'approve'), 'boolean'],
@@ -175,6 +189,7 @@ class DispensationController extends Controller
         return response()->json(['prescription' => $prescription->fresh(['patient', 'site', 'items.product'])]);
     }
 
+    /** Montre les remises de médicaments. */
     public function dispensations(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'dispensations.view');
@@ -183,6 +198,7 @@ class DispensationController extends Controller
             ->when($request->input('status'), fn ($q, $v) => $q->where('status', $v))->latest('dispensed_at')->paginate(30));
     }
 
+    /** Prépare les choix à proposer dans le formulaire. */
     public function options(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'dispensations.manage');
@@ -192,16 +208,18 @@ class DispensationController extends Controller
             'products' => $this->allowedProducts($request, $organization)->with('codes:id,product_id,code_type,value,is_primary')->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name'])]);
     }
 
+    /** Propose les lots qui périment en premier. */
     public function fefoSuggestion(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'dispensations.manage');
-        $data = $request->validate(['site_id' => ['required', 'uuid'], 'product_id' => ['required', 'uuid'], 'quantity' => ['required', 'numeric', 'gt:0']]);
+        $data = $request->validate(['site_id' => ['required', 'uuid'], 'product_id' => ['required', 'uuid'], 'quantity' => FormFields::number()]);
         $site = $this->site($request, $organization, $data['site_id']);
         $product = $this->allowedProducts($request, $organization)->findOrFail($data['product_id']);
         $allocations = $this->ledger->fefo($organization, $site, $product->id, (float) $data['quantity']);
         return response()->json(['requested_quantity' => (float) $data['quantity'], 'available_quantity' => $allocations->sum('suggested_quantity'), 'allocations' => $allocations]);
     }
 
+    /** Crée une remise de médicaments, après avoir vérifié les informations. */
     public function storeDispensation(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'dispensations.manage');
@@ -214,13 +232,13 @@ class DispensationController extends Controller
             return response()->json(['dispensation' => $existing->load(['patient', 'prescription', 'site', 'items.product', 'items.batch'])]);
         }
         $data = $request->validate([
-            'offline_uuid' => ['nullable', 'uuid'], 'reference' => ['required', 'max:80', Rule::unique('dispensations')->where('organization_id', $organization->id)],
+            'offline_uuid' => ['nullable', 'uuid'], 'reference' => [...FormFields::label(80), Rule::unique('dispensations')->where('organization_id', $organization->id)],
             'patient_id' => ['required', 'uuid'], 'prescription_id' => ['nullable', 'uuid'], 'site_id' => ['required', 'uuid'],
-            'attachment' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
+            'attachment' => FormFields::attachment(),
             'destination_type' => ['nullable', Rule::in(array_values(array_filter(['patient', 'hospital_service', config('pharmacare_v1.features.community_dispensation') ? 'community' : null, 'other'])))], 'destination_name' => ['nullable', 'string', 'max:190'],
-            'allow_partial' => ['nullable', 'boolean'], 'dispensed_at' => ['required', 'date', 'before_or_equal:now'], 'notes' => ['nullable', 'string', 'max:2000'],
-            'items' => ['required', 'array', 'min:1'], 'items.*.prescription_item_id' => ['nullable', 'uuid'],
-            'items.*.product_id' => ['required', 'uuid'], 'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'allow_partial' => ['nullable', 'boolean'], 'dispensed_at' => ['required', 'date', 'after_or_equal:2000-01-01', 'before_or_equal:now'], 'notes' => ['nullable', 'string', 'max:2000'],
+            'items' => ['required', 'array', 'min:1', 'max:100'], 'items.*.prescription_item_id' => ['nullable', 'uuid'],
+            'items.*.product_id' => ['required', 'uuid'], 'items.*.quantity' => FormFields::number(),
         ]);
         $patient = $this->patientQuery($request, $organization)->where('is_active', true)->findOrFail($data['patient_id']);
         $site = $this->site($request, $organization, $data['site_id']);
@@ -266,12 +284,13 @@ class DispensationController extends Controller
         return response()->json(['dispensation' => $dispensation->fresh(['patient', 'prescription', 'site', 'items.product', 'items.batch'])], 201);
     }
 
+    /** Reprend des médicaments déjà remis. */
     public function returnDispensation(Request $request, Organization $organization, Dispensation $dispensation): JsonResponse
     {
         $this->access($request, $organization, 'dispensations.manage');
         abort_unless($dispensation->organization_id === $organization->id && $this->siteIds($request, $organization)->contains($dispensation->site_id), 404);
-        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000'], 'items' => ['required', 'array', 'min:1'],
-            'items.*.dispensation_item_id' => ['required', 'uuid'], 'items.*.quantity' => ['required', 'numeric', 'gt:0']]);
+        $data = $request->validate(['reason' => FormFields::reason(), 'items' => ['required', 'array', 'min:1', 'max:500'],
+            'items.*.dispensation_item_id' => ['required', 'uuid'], 'items.*.quantity' => FormFields::number()]);
         DB::transaction(function () use ($data, $dispensation, $organization, $request) {
             foreach ($data['items'] as $row) {
                 $item = DispensationItem::where('dispensation_id', $dispensation->id)->findOrFail($row['dispensation_item_id']);
@@ -288,23 +307,25 @@ class DispensationController extends Controller
         return response()->json(['dispensation' => $dispensation->fresh(['items.product', 'items.batch'])]);
     }
 
+    /** Vérifie les informations d’un patient. */
     private function patientData(Request $request, Organization $organization, ?Patient $patient = null): array
     {
+        // « 699 11 22 33 » devient « +237 699112233 », avec le pays du site du patient.
+        $country = app(AccountCountryService::class);
+        $request->merge(['phone' => FormFields::tidyPhone($request->input('phone'), $country->forScope('site', $request->input('site_id') ?? $patient?->site_id) ?? $country->forUser($request->user()), $patient?->phone)]);
+
         return $request->validate(['id' => ['nullable', 'uuid', Rule::unique('patients')->ignore($patient?->id)], 'client_reference' => ['nullable', 'uuid', Rule::unique('patients')->ignore($patient?->id)], 'site_id' => ['nullable', 'uuid'], 'code' => ['required', 'alpha_dash', 'max:60', Rule::unique('patients')->where('organization_id', $organization->id)->ignore($patient?->id)],
-            'first_name' => ['required', 'string', 'max:120'], 'last_name' => ['required', 'string', 'max:120'], 'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
-            'sex' => ['nullable', Rule::in(['female', 'male', 'other', 'unknown'])], 'phone' => ['nullable', 'string', 'max:40'], 'external_identifier' => ['nullable', 'string', 'max:120'],
+            'first_name' => FormFields::name(120), 'last_name' => FormFields::name(120), 'date_of_birth' => FormFields::pastDate('nullable', '1900-01-01'),
+            'sex' => ['nullable', Rule::in(['female', 'male', 'other', 'unknown'])], 'phone' => FormFields::phone($patient?->phone), 'external_identifier' => ['nullable', 'string', 'max:120'],
             'address' => ['nullable', 'string', 'max:1000'], 'allergies' => ['nullable', 'string', 'max:2000'], 'clinical_notes' => ['nullable', 'string', 'max:3000'], 'is_active' => ['sometimes', 'boolean']]);
     }
-    private function access(Request $request, Organization $organization, string $permission): void { abort_unless($request->user()->hasPermission($permission), 403); abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404); }
+    /** Les patients que la personne a le droit de voir. */
     private function patientQuery(Request $request, Organization $organization): Builder
     {
-        $siteIds = $this->siteIds($request, $organization);
-        return Patient::where('organization_id', $organization->id)->where(function (Builder $query) use ($siteIds): void {
-            $query->whereIn('site_id', $siteIds)
-                ->orWhereHas('prescriptions', fn (Builder $q) => $q->whereIn('site_id', $siteIds))
-                ->orWhereHas('dispensations', fn (Builder $q) => $q->whereIn('site_id', $siteIds));
-        });
+        // La règle est écrite une seule fois, dans UserScopeService.
+        return $this->scopes->patients($request->user(), $organization);
     }
+    /** Retrouve le site du patient. */
     private function patientSite(Request $request, Organization $organization, ?string $siteId): Site
     {
         if ($siteId) return $this->site($request, $organization, $siteId);
@@ -314,25 +335,9 @@ class DispensationController extends Controller
         }
         return Site::findOrFail($ids->first());
     }
+    /** Les produits permis dans les sites de la personne (Liste standard). */
     private function allowedProducts(Request $request, Organization $organization): Builder
     {
-        $siteIds = $this->siteIds($request, $organization);
-        $projectIds = DB::table('health_facility_project')
-            ->join('sites', 'sites.health_facility_id', '=', 'health_facility_project.health_facility_id')
-            ->whereIn('sites.id', $siteIds)
-            ->pluck('health_facility_project.project_id')->unique();
-        $lists = StandardList::where('organization_id', $organization->id)
-            ->where('scope_type', 'project')->whereIn('scope_id', $projectIds)
-            ->where('is_active', true)->get(['id', 'allow_outside_list']);
-        $query = Product::where('organization_id', $organization->id);
-        if ($lists->isEmpty() || $lists->contains('allow_outside_list', true)) return $query;
-
-        $versionIds = StandardListVersion::whereIn('standard_list_id', $lists->pluck('id'))
-            ->where('status', 'published')->pluck('id');
-        $productIds = DB::table('standard_list_items')
-            ->whereIn('standard_list_version_id', $versionIds)->pluck('product_id');
-        return $query->whereIn('id', $productIds);
+        return app(\App\Services\SiteProductScope::class)->allowed($organization, $this->siteIds($request, $organization));
     }
-    private function siteIds(Request $request, Organization $organization) { return $this->scopes->sites($request->user())->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))->pluck('id'); }
-    private function site(Request $request, Organization $organization, string $id): Site { return $this->scopes->sites($request->user())->whereKey($id)->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))->firstOrFail(); }
 }

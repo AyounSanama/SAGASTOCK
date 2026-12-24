@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
+// Rend à la Coordination ses droits sur les coordinations.
 return new class extends Migration
 {
     public function up(): void

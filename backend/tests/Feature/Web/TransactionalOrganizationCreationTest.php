@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+/** Vérifie qu'une organisation se crée en entier, ou pas du tout. */
 class TransactionalOrganizationCreationTest extends TestCase
 {
     use RefreshDatabase;

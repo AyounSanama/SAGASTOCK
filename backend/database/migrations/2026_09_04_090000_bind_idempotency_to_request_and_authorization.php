@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+// Lie une demande déjà faite à son contenu et aux droits de la personne.
 return new class extends Migration
 {
     public function up(): void

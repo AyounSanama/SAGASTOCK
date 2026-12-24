@@ -74,8 +74,18 @@ class ProjectSupplySettingsTest extends TestCase
         $this->putJson($this->url($id), $this->payload(['status' => 'active', 'name' => 'Renommé', ...$settings]))->assertOk();
         $this->assertDatabaseCount('project_supply_settings_history', 1);
 
-        $this->putJson($this->url($id), $this->payload(['status' => 'active', ...$settings, 'safety_stock_months' => 3]))->assertOk();
+        $this->putJson($this->url($id), $this->payload(['status' => 'active', ...$settings, 'safety_stock_months' => 1.5]))->assertOk();
         $this->assertDatabaseCount('project_supply_settings_history', 2);
-        $this->assertDatabaseHas('project_supply_settings_history', ['project_id' => $id, 'safety_stock_months' => 3]);
+        $this->assertDatabaseHas('project_supply_settings_history', ['project_id' => $id, 'safety_stock_months' => 1.5]);
+    }
+
+    /** Décision D-06 : seulement 0,25 / 0,5 / 0,75 / 1 / 1,5 / 2 mois pour un projet aussi. */
+    public function test_project_safety_stock_follows_the_quarter_month_choices(): void
+    {
+        $settings = ['order_period_months' => 1, 'delivery_lead_time_months' => 2];
+        $this->postJson($this->url(), $this->payload(['status' => 'active', ...$settings, 'safety_stock_months' => 3]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.safety_stock_months.0', 'Le stock de sécurité doit être de 0,25 ; 0,5 ; 0,75 ; 1 ; 1,5 ou 2 mois.');
+        $this->postJson($this->url(), $this->payload(['status' => 'active', ...$settings, 'safety_stock_months' => 0.25]))->assertCreated();
     }
 }

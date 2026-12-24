@@ -1,10 +1,20 @@
+import 'dart:convert';
+
+import 'known_passwords.dart';
+
+/// La règle d'un bon mot de passe, la même que sur le serveur.
 class PasswordPolicy {
   const PasswordPolicy._();
 
-  static const int minimumLength = 6;
-  static const String helperText =
-      '6 caractères minimum avec majuscule, minuscule, chiffre et symbole.';
+  /// 8 caractères minimum partout (décision du porteur, 22/12/2026).
+  static const int minimumLength = 8;
 
+  /// Au-delà, le serveur ignorerait la fin du mot de passe.
+  static const int maximumBytes = 72;
+  static const String helperText =
+      '8 caractères minimum avec majuscule, minuscule, chiffre et symbole.';
+
+  /// Dit oui.
   static String? validate(String? value) {
     final password = value ?? '';
     if (password.length < minimumLength) {
@@ -21,6 +31,12 @@ class PasswordPolicy {
     }
     if (!RegExp(r'[^A-Za-z0-9]').hasMatch(password)) {
       return 'Ajoutez au moins un symbole';
+    }
+    if (utf8.encode(password).length > maximumBytes) {
+      return '$maximumBytes caractères au maximum';
+    }
+    if (isKnownPassword(password)) {
+      return 'Mot de passe trop connu, choisissez-en un autre';
     }
     return null;
   }

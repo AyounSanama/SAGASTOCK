@@ -2,9 +2,13 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/network/form_error.dart';
+import '../../../core/security/account_fields.dart';
 import '../../../core/security/password_policy.dart';
+import 'handed_password_dialog.dart';
 import '../../../core/sync/sync_bootstrap.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_form_sheet.dart';
@@ -13,7 +17,10 @@ import '../../organizations/data/organization_service.dart';
 import '../../structures/data/structure_service.dart';
 import '../../structures/presentation/facilities_page.dart';
 import '../data/user_service.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_search_field.dart';
 
+/// Les sites de cette FOSA.
 @visibleForTesting
 List<Map<String, dynamic>> sitesForFacility(
   Iterable<Map<String, dynamic>> sites,
@@ -29,11 +36,13 @@ List<Map<String, dynamic>> sitesForFacility(
   return unique.values.toList(growable: false);
 }
 
+/// Dit si l'endroit existe déjà sur le serveur.
 @visibleForTesting
 bool isPersistedScopeId(Object? value) => RegExp(
   r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
 ).hasMatch('$value');
 
+/// Les sites de cette FOSA déjà sur le serveur.
 List<Map<String, dynamic>> persistedSitesForFacility(
   Iterable<Map<String, dynamic>> sites,
   String facilityId,
@@ -42,12 +51,17 @@ List<Map<String, dynamic>> persistedSitesForFacility(
   facilityId,
 ).where((site) => isPersistedScopeId(site['id'])).toList(growable: false);
 
+/// La page des comptes que la personne peut voir.
 class ScopedUsersPage extends StatefulWidget {
-  const ScopedUsersPage({super.key});
+  const ScopedUsersPage({this.embedded = false, super.key});
+
+  /// Vrai quand la page est un onglet de « Projet & FOSA ».
+  final bool embedded;
   @override
   State<ScopedUsersPage> createState() => _ScopedUsersPageState();
 }
 
+/// Ce que « ScopedUsersPage » retient pendant qu'on s'en sert.
 class _ScopedUsersPageState extends State<ScopedUsersPage> {
   final _service = UserService();
   final _organizations = OrganizationService();
@@ -73,6 +87,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     super.dispose();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -150,14 +165,8 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     }
   }
 
+  /// Ouvre le formulaire.
   Future<void> _openForm([Map<String, dynamic>? user]) async {
-    if (_offline) {
-      _message(
-        'La gestion des comptes nécessite une connexion sécurisée au serveur.',
-        error: true,
-      );
-      return;
-    }
     if (_roles.isEmpty) {
       _message(
         'Aucun rôle ne peut être attribué par votre compte.',
@@ -167,15 +176,16 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     }
     final editing = user != null;
     final key = GlobalKey<FormState>();
-    final firstName = TextEditingController(
-      text: '${user?['first_name'] ?? ''}',
-    );
-    final lastName = TextEditingController(
-      text: '${user?['last_name'] ?? user?['name'] ?? ''}',
-    );
+    // Un compte ancien n'a qu'un nom complet (« Responsable FOSA ») : le premier
+    // mot devient le prénom, le reste le nom. Sinon le Prénom restait vide et
+    // « Enregistrer » refusait (vu au téléphone le 22/12/2026).
+    final (savedFirst, savedLast) = splitPersonName(user);
+    final firstName = TextEditingController(text: savedFirst);
+    final lastName = TextEditingController(text: savedLast);
     final username = TextEditingController(text: '${user?['username'] ?? ''}');
     final email = TextEditingController(text: '${user?['email'] ?? ''}');
     final phone = TextEditingController(text: '${user?['phone'] ?? ''}');
+    final address = TextEditingController(text: '${user?['address'] ?? ''}');
     final password = TextEditingController();
     final confirmation = TextEditingController();
     final currentRole = (user?['roles'] as List<dynamic>? ?? const [])
@@ -198,6 +208,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
       username.text,
       email.text,
       phone.text,
+      address.text,
       password.text,
       confirmation.text,
       roleId,
@@ -216,6 +227,9 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
           if (!scopes.any((item) => '${item['id']}' == scopeId)) {
             scopeId = scopes.isEmpty ? '' : '${scopes.first['id']}';
           }
+          // Règle H-2 : sans internet, ou pour un lieu pas encore envoyé,
+          // l'application fabrique le mot de passe et le montre une fois.
+          final handed = !editing && (_offline || !isPersistedScopeId(scopeId));
           if (roleCode != 'project_admin') {
             if (!_facilities.any((item) => '${item['id']}' == facilityId)) {
               facilityId = _facilities.isEmpty
@@ -251,7 +265,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                   decoration: const InputDecoration(
                                     labelText: 'Prénom *',
                                   ),
-                                  validator: _required,
+                                  validator: AccountFields.name,
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -261,7 +275,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                   decoration: const InputDecoration(
                                     labelText: 'Nom *',
                                   ),
-                                  validator: _required,
+                                  validator: AccountFields.name,
                                 ),
                               ),
                             ],
@@ -274,33 +288,38 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               labelText: 'Email *',
                               prefixIcon: Icon(Icons.email_outlined),
                             ),
-                            validator: (value) =>
-                                value == null || !value.contains('@')
-                                ? 'Adresse e-mail invalide'
-                                : null,
+                            validator: AccountFields.email,
                           ),
                           const SizedBox(height: 14),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextFormField(
-                                  controller: username,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Identifiant',
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextFormField(
-                                  controller: phone,
-                                  keyboardType: TextInputType.phone,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Téléphone',
-                                  ),
-                                ),
-                              ),
-                            ],
+                          TextFormField(
+                            controller: username,
+                            decoration: const InputDecoration(
+                              labelText: 'Identifiant',
+                            ),
+                            validator: (value) =>
+                                AccountFields.username(value, required: false),
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: phone,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Téléphone',
+                              helperText: AccountFields.phoneHelper,
+                            ),
+                            validator: (value) => AccountFields.phone(
+                              value,
+                              initial: '${user?['phone'] ?? ''}',
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: address,
+                            keyboardType: TextInputType.streetAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Adresse',
+                            ),
+                            validator: AccountFields.address,
                           ),
                           const SizedBox(height: 14),
                           if (editing)
@@ -313,7 +332,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               ),
                             )
                           else
-                            DropdownButtonFormField<int>(
+                            AppSelectField<int>(
                               initialValue: roleId,
                               decoration: const InputDecoration(
                                 labelText: 'Rôle *',
@@ -345,7 +364,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               child: Text(_currentScopeLabel(user, roleCode)),
                             )
                           else if (roleCode == 'project_admin')
-                            DropdownButtonFormField<String>(
+                            AppSelectField<String>(
                               initialValue: scopeId.isEmpty ? null : scopeId,
                               decoration: InputDecoration(
                                 labelText: 'Projet *',
@@ -365,7 +384,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                   : null,
                             ),
                           if (!editing && roleCode != 'project_admin') ...[
-                            DropdownButtonFormField<String>(
+                            AppSelectField<String>(
                               key: ValueKey('facility-$facilityId'),
                               initialValue: facilityId.isEmpty
                                   ? null
@@ -391,7 +410,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                   : null,
                             ),
                             const SizedBox(height: 14),
-                            DropdownButtonFormField<String>(
+                            AppSelectField<String>(
                               key: ValueKey('site-$facilityId-$scopeId'),
                               initialValue: scopeId.isEmpty ? null : scopeId,
                               decoration: const InputDecoration(
@@ -440,15 +459,8 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                 onPressed: facilityId.isEmpty || synchronizing
                                     ? null
                                     : () async {
-                                        if (sitesForFacility(
-                                          _sites,
-                                          facilityId,
-                                        ).isNotEmpty) {
-                                          setSheetState(
-                                            () => synchronizing = true,
-                                          );
-                                          final report =
-                                              await SyncBootstrap.syncNow();
+                                        // Relit les points de dispensation et choisit le dernier.
+                                        Future<void> refreshSites() async {
                                           final structures = await _structures
                                               .list(_organizationId!);
                                           final refreshedSites =
@@ -471,7 +483,6 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                             () => _sites = refreshedSites,
                                           );
                                           setSheetState(() {
-                                            synchronizing = false;
                                             final available =
                                                 persistedSitesForFacility(
                                                   refreshedSites,
@@ -481,17 +492,46 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                                 ? ''
                                                 : '${available.last['id']}';
                                           });
-                                          if (report.failed > 0 &&
-                                              sheetContext.mounted) {
-                                            ScaffoldMessenger.of(
-                                              sheetContext,
-                                            ).showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'La synchronisation a échoué. La donnée reste conservée pour une nouvelle tentative.',
-                                                ),
-                                              ),
+                                        }
+
+                                        // Petit message dans la fenêtre.
+                                        void notify(String text) {
+                                          if (!sheetContext.mounted) return;
+                                          ScaffoldMessenger.of(
+                                            sheetContext,
+                                          ).showSnackBar(
+                                            SnackBar(content: Text(text)),
+                                          );
+                                        }
+
+                                        if (sitesForFacility(
+                                          _sites,
+                                          facilityId,
+                                        ).isNotEmpty) {
+                                          setSheetState(
+                                            () => synchronizing = true,
+                                          );
+                                          // « finally » remet toujours le bouton,
+                                          // même si l'envoi ou la relecture échoue.
+                                          try {
+                                            final report =
+                                                await SyncBootstrap.syncNow();
+                                            await refreshSites();
+                                            if (report.failed > 0) {
+                                              notify(
+                                                'La synchronisation a échoué. La donnée reste conservée pour une nouvelle tentative.',
+                                              );
+                                            }
+                                          } catch (_) {
+                                            notify(
+                                              'La synchronisation n’a pas pu se faire. Vérifiez la connexion puis réessayez.',
                                             );
+                                          } finally {
+                                            if (sheetContext.mounted) {
+                                              setSheetState(
+                                                () => synchronizing = false,
+                                              );
+                                            }
                                           }
                                           return;
                                         }
@@ -507,33 +547,13 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                               service: _structures,
                                             );
                                         if (saved == null) return;
-                                        final structures = await _structures
-                                            .list(_organizationId!);
-                                        final refreshedSites = _deduplicateById(
-                                          (structures['sites']
-                                                      as List<dynamic>? ??
-                                                  const [])
-                                              .whereType<Map>()
-                                              .map(
-                                                (item) =>
-                                                    Map<String, dynamic>.from(
-                                                      item,
-                                                    ),
-                                              )
-                                              .toList(),
-                                        );
-                                        if (!sheetContext.mounted) return;
-                                        setState(() => _sites = refreshedSites);
-                                        setSheetState(() {
-                                          final available =
-                                              persistedSitesForFacility(
-                                                refreshedSites,
-                                                facilityId,
-                                              );
-                                          scopeId = available.isEmpty
-                                              ? ''
-                                              : '${available.last['id']}';
-                                        });
+                                        try {
+                                          await refreshSites();
+                                        } catch (_) {
+                                          notify(
+                                            'Le point de dispensation est enregistré, mais la liste n’a pas pu être relue. Réessayez.',
+                                          );
+                                        }
                                       },
                                 icon: Icon(
                                   sitesForFacility(
@@ -556,7 +576,11 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               ),
                             ),
                           ],
-                          if (!editing) ...[
+                          if (handed) ...[
+                            const SizedBox(height: 14),
+                            const _HandedPasswordNotice(),
+                          ],
+                          if (!editing && !handed) ...[
                             const SizedBox(height: 14),
                             TextFormField(
                               controller: password,
@@ -632,32 +656,31 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                         false)) {
                                       return;
                                     }
-                                    if (!editing &&
-                                        roleCode != 'project_admin' &&
-                                        !isPersistedScopeId(scopeId)) {
-                                      ScaffoldMessenger.of(
-                                        sheetContext,
-                                      ).showSnackBar(
-                                        const SnackBar(
-                                          content: Text(
-                                            'Synchronisez d’abord le point de dispensation avant de créer son utilisateur.',
-                                          ),
-                                        ),
-                                      );
-                                      return;
-                                    }
                                     setSheetState(() => saving = true);
                                     final payload = <String, dynamic>{
                                       'name':
-                                          '${firstName.text.trim()} ${lastName.text.trim()}'
+                                          '${AccountFields.tidy(firstName.text)} ${AccountFields.tidy(lastName.text)}'
                                               .trim(),
-                                      'first_name': firstName.text.trim(),
-                                      'last_name': lastName.text.trim(),
+                                      'first_name': AccountFields.tidy(
+                                        firstName.text,
+                                      ),
+                                      'last_name': AccountFields.tidy(
+                                        lastName.text,
+                                      ),
                                       'username': username.text.trim().isEmpty
                                           ? null
-                                          : username.text.trim(),
-                                      'email': email.text.trim(),
-                                      'phone': phone.text.trim(),
+                                          : AccountFields.tidyLower(
+                                              username.text,
+                                            ),
+                                      'email': AccountFields.tidyLower(
+                                        email.text,
+                                      ),
+                                      'phone': AccountFields.tidyOrNull(
+                                        phone.text,
+                                      ),
+                                      'address': AccountFields.tidyOrNull(
+                                        address.text,
+                                      ),
                                       'is_active': active,
                                       if (!editing) 'role_id': roleId,
                                       if (!editing)
@@ -672,29 +695,86 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                         'password_confirmation':
                                             confirmation.text,
                                     };
-                                    try {
-                                      final response = editing
-                                          ? await _service.update(
-                                              '${user['id']}',
-                                              payload,
-                                            )
-                                          : await _service.create(payload);
-                                      if (sheetContext.mounted) {
-                                        Navigator.pop(sheetContext, response);
-                                      }
-                                    } on DioException catch (error) {
+                                    // Petit message d'erreur dans la fenêtre.
+                                    void fail(String text) {
                                       if (!sheetContext.mounted) return;
                                       setSheetState(() => saving = false);
                                       ScaffoldMessenger.of(
                                         sheetContext,
                                       ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            error.response?.statusCode == 403
-                                                ? 'Rôle ou périmètre non autorisé.'
-                                                : _userCreationError(error),
-                                          ),
-                                        ),
+                                        SnackBar(content: Text(text)),
+                                      );
+                                    }
+
+                                    // Règle H-2 : le mot de passe est fabriqué ici
+                                    // et montré une fois ; seule l'empreinte part.
+                                    Future<void> createHanded() async {
+                                      try {
+                                        final account = await _service
+                                            .createWithHandedPassword(
+                                              payload,
+                                              preview: {
+                                                'roles': [
+                                                  _roles.firstWhere(
+                                                    (item) =>
+                                                        item['id'] == roleId,
+                                                  ),
+                                                ],
+                                              },
+                                            );
+                                        if (sheetContext.mounted) {
+                                          Navigator.pop(sheetContext, {
+                                            '_handed_password':
+                                                account.password,
+                                            '_synced': account.synced,
+                                            'name': payload['name'],
+                                          });
+                                        }
+                                      } on DioException catch (error) {
+                                        // Refus du serveur (adresse déjà prise…) quand internet est revenu.
+                                        fail(_userCreationError(error));
+                                      } catch (_) {
+                                        fail(
+                                          'Impossible de créer l’utilisateur. Veuillez réessayer.',
+                                        );
+                                      }
+                                    }
+
+                                    if (handed) {
+                                      await createHanded();
+                                      return;
+                                    }
+                                    try {
+                                      final response = editing
+                                          ? {
+                                              '_synced': await _service.update(
+                                                '${user['id']}',
+                                                payload,
+                                                current: user,
+                                              ),
+                                            }
+                                          : await _service.create(payload);
+                                      if (sheetContext.mounted) {
+                                        Navigator.pop(sheetContext, response);
+                                      }
+                                    } on DioException catch (error) {
+                                      // Serveur injoignable alors que le téléphone
+                                      // se croit en ligne : création H-2.
+                                      if (!editing &&
+                                          error.response == null &&
+                                          isPersistedScopeId(scopeId)) {
+                                        await createHanded();
+                                        return;
+                                      }
+                                      fail(
+                                        error.response?.statusCode == 403
+                                            ? 'Rôle ou périmètre non autorisé.'
+                                            : _userCreationError(error),
+                                      );
+                                    } catch (_) {
+                                      // Toute autre panne : le bouton revient.
+                                      fail(
+                                        'Impossible d’enregistrer. Veuillez réessayer.',
                                       );
                                     }
                                   },
@@ -715,18 +795,34 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     username.dispose();
     email.dispose();
     phone.dispose();
+    address.dispose();
     password.dispose();
     confirmation.dispose();
     if (result == null || !mounted) return;
+    final handedPassword = result['_handed_password'];
+    if (handedPassword is String) {
+      await showHandedPasswordDialog(
+        context,
+        personName: '${result['name']}',
+        password: handedPassword,
+        synced: result['_synced'] == true,
+      );
+      if (!mounted) return;
+      await _load();
+      return;
+    }
     await _load();
     if (!mounted) return;
     _message(
-      editing
+      result['_synced'] == false
+          ? 'Enregistré sur le téléphone. Envoi à la prochaine synchronisation.'
+          : editing
           ? 'Utilisateur modifié.'
           : 'Compte créé avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
     );
   }
 
+  /// Une phrase simple pour cette erreur.
   String _userCreationError(DioException error) {
     final data = error.response?.data;
     if (data is Map) {
@@ -743,6 +839,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     return 'Impossible de créer l’utilisateur. Veuillez réessayer.';
   }
 
+  /// Le nom de l'endroit.
   String _scopeLabel(Map<String, dynamic> scope, String roleCode) {
     if (roleCode == 'project_admin') return '${scope['name']}';
     final facility = scope['health_facility'] as Map?;
@@ -756,6 +853,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     return '$facilityName — ${scope['name']}${details.isEmpty ? '' : ' ($details)'}';
   }
 
+  /// Le nom de l'endroit actuel.
   String _currentScopeLabel(Map<String, dynamic>? user, String roleCode) {
     final id = _initialScopeId(user, roleCode);
     final source = roleCode == 'project_admin' ? _projects : _sites;
@@ -765,6 +863,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
         : _scopeLabel(match, roleCode);
   }
 
+  /// Enlève les doublons.
   static List<Map<String, dynamic>> _deduplicateById(
     List<Map<String, dynamic>> values,
   ) {
@@ -776,6 +875,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     return unique.values.toList(growable: false);
   }
 
+  /// L'endroit choisi au départ.
   String _initialScopeId(Map<String, dynamic>? user, String roleCode) {
     final roles = user?['roles'] as List<dynamic>? ?? const [];
     final role = roles.whereType<Map>().firstOrNull;
@@ -783,19 +883,14 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     return '${pivot?['scope_id'] ?? (roleCode == 'project_admin' ? (_projects.firstOrNull?['id'] ?? '') : (_sites.firstOrNull?['id'] ?? ''))}';
   }
 
+  /// La FOSA de ce site.
   String _facilityIdForSite(String siteId) {
     final site = _sites.where((item) => '${item['id']}' == siteId).firstOrNull;
     return '${site?['health_facility_id'] ?? (_facilities.firstOrNull?['id'] ?? '')}';
   }
 
-  String? _required(String? value) =>
-      value?.trim().isEmpty == true ? 'Champ obligatoire' : null;
-
+  /// Archive ou ressort, après confirmation.
   Future<void> _archiveOrRestore(Map<String, dynamic> user) async {
-    if (_offline) {
-      _message('Cette action nécessite une connexion sécurisée.', error: true);
-      return;
-    }
     if ('${user['id']}' == _currentUserId) {
       _message('Vous ne pouvez pas archiver votre propre compte.', error: true);
       return;
@@ -824,42 +919,149 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
       ),
     );
     if (confirmed != true) return;
-    restoring
-        ? await _service.restore('${user['id']}')
-        : await _service.archive('${user['id']}');
-    await _load();
-    _message(restoring ? 'Utilisateur restauré.' : 'Utilisateur archivé.');
-  }
-
-  Future<void> _resetPassword(Map<String, dynamic> user) async {
-    if (_offline) {
+    // Un refus du serveur ou une panne : on le dit, au lieu de ne rien faire.
+    final bool synced;
+    try {
+      synced = restoring
+          ? await _service.restore('${user['id']}')
+          : await _service.archive('${user['id']}');
+    } on DioException catch (error) {
       _message(
-        'La réinitialisation nécessite une connexion sécurisée.',
+        formErrorMessage(error, fallback: 'Action impossible pour ce compte.'),
         error: true,
       );
       return;
+    } catch (_) {
+      _message('Action impossible pour ce compte. Réessayez.', error: true);
+      return;
     }
-    await _service.resetPassword('${user['id']}');
-    if (!mounted) return;
+    await _load();
     _message(
-      'Mot de passe réinitialisé. L’utilisateur devra le modifier lors de sa prochaine connexion.',
+      !synced
+          ? 'Enregistré sur le téléphone. Envoi à la prochaine synchronisation.'
+          : restoring
+          ? 'Utilisateur restauré.'
+          : 'Utilisateur archivé.',
     );
   }
 
+  /// Réinitialise le mot de passe, après confirmation. En ligne, la personne
+  /// reçoit un e-mail pour choisir le sien ; sans Internet, règle H-2.
+  Future<void> _resetPassword(Map<String, dynamic> user) async {
+    // Toujours demander d'abord : l'ancien mot de passe ne marchera plus
+    // (défaut vu au téléphone le 22/12/2026 : le changement partait tout de suite).
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Réinitialiser le mot de passe ?'),
+        content: Text(
+          _offline
+              ? 'Un nouveau mot de passe va être fabriqué ici. Vous le remettrez en main propre à ${user['name']}.'
+              : '${user['name']} ne pourra plus se connecter avec son mot de passe actuel. '
+                    'Il recevra un e-mail pour choisir lui-même son nouveau mot de passe.',
+        ),
+        actions: [
+          AppButton.cancel(onPressed: () => Navigator.pop(context, false)),
+          AppButton.validate(
+            label: 'Réinitialiser',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (_offline) {
+      // Règle H-2 : nouveau mot de passe fabriqué ici, remis en main propre.
+      final account = await _service.resetPasswordWithHandedPassword(
+        '${user['id']}',
+      );
+      if (!mounted) return;
+      await showHandedPasswordDialog(
+        context,
+        personName: '${user['name']}',
+        password: account.password,
+        synced: account.synced,
+      );
+      return;
+    }
+    String? done;
+    try {
+      done = await _service.resetPassword('${user['id']}');
+    } on DioException catch (error) {
+      _message(
+        formErrorMessage(error, fallback: 'Réinitialisation impossible.'),
+        error: true,
+      );
+      return;
+    } catch (_) {
+      _message('Réinitialisation impossible. Réessayez.', error: true);
+      return;
+    }
+    if (!mounted) return;
+    _message(
+      done ??
+          'Mot de passe réinitialisé. ${user['name']} a reçu un e-mail pour choisir son nouveau mot de passe.',
+    );
+  }
+
+  /// Une phrase simple, ou un petit message.
   void _message(String text, {bool error = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: error ? AppTheme.red : AppTheme.green,
+        backgroundColor: AppColors.fill(error ? AppTheme.red : AppTheme.green),
         content: Text(text),
       ),
     );
   }
 
+  /// Le menu à trois points d'un compte. Le serveur dit ce qui est permis
+  /// (champ « can ») ; hors ligne, rien n'est proposé pour protéger les comptes.
+  Widget? _accountMenu(Map<String, dynamic> user) {
+    final can = user['can'] is Map
+        ? Map<String, dynamic>.from(user['can'] as Map)
+        : const <String, dynamic>{};
+    final actions = <(String, IconData, VoidCallback)>[
+      if (!_archived && can['update'] == true)
+        ('Modifier', Icons.edit_outlined, () => _openForm(user)),
+      if (!_archived && can['reset_password'] == true)
+        (
+          'Réinitialiser le mot de passe',
+          Icons.password_outlined,
+          () => _resetPassword(user),
+        ),
+      if (!_archived && can['delete'] == true)
+        ('Archiver', Icons.archive_outlined, () => _archiveOrRestore(user)),
+      if (_archived && can['restore'] == true)
+        ('Restaurer', Icons.restore_rounded, () => _archiveOrRestore(user)),
+    ];
+    if (actions.isEmpty) return null;
+    return PopupMenuButton<int>(
+      tooltip: 'Actions',
+      icon: const Icon(Icons.more_vert),
+      onSelected: (index) => actions[index].$3(),
+      itemBuilder: (context) => [
+        for (var index = 0; index < actions.length; index++)
+          PopupMenuItem<int>(
+            value: index,
+            child: Row(
+              children: [
+                Icon(actions[index].$2, size: 20),
+                const SizedBox(width: 12),
+                Text(actions[index].$1),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Utilisateurs et accès')),
-    floatingActionButton: _archived || _offline
+    appBar: widget.embedded
+        ? null
+        : AppBar(title: const Text('Comptes utilisateurs')),
+    floatingActionButton: _archived
         ? null
         : AppFab(
             onPressed: _loading ? null : _openForm,
@@ -868,16 +1070,13 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     body: RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        // En bas, 96 points de marge : le bouton « + » ne cache plus les
+        // trois points de la dernière fiche (vu au téléphone le 22/12/2026).
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
         children: [
+          // Le titre est déjà dans la barre du haut : une seule phrase d'aide ici.
           Text(
-            'Utilisateurs et accès',
-            style: Theme.of(
-              context,
-            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const Text(
-            'Gérez les comptes autorisés dans votre organisation.',
+            'Les comptes autorisés, leurs rôles et leurs accès.',
             style: TextStyle(color: AppTheme.muted),
           ),
           if (_offline)
@@ -885,24 +1084,18 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
               margin: const EdgeInsets.only(top: 12),
               padding: const EdgeInsets.all(10),
               color: AppTheme.blue.withValues(alpha: .08),
-              child: const Text(
-                'Mode hors connexion — consultation locale uniquement pour protéger les comptes.',
+              child: Text(
+                'Sans internet — vos changements sont gardés sur le téléphone et envoyés à la prochaine synchronisation.',
                 style: TextStyle(color: AppTheme.blue),
               ),
             ),
           const SizedBox(height: 16),
-          TextField(
+          AppSearchField(
             controller: _search,
-            textInputAction: TextInputAction.search,
+            hint: 'Rechercher un utilisateur…',
+            options: () => _users.map((item) => '${item['name']}'),
+            source: 'users',
             onSubmitted: (_) => _load(),
-            decoration: InputDecoration(
-              hintText: 'Rechercher un utilisateur…',
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: IconButton(
-                onPressed: _load,
-                icon: const Icon(Icons.arrow_forward_rounded),
-              ),
-            ),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -975,36 +1168,8 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                       '${user['email']}\n${(user['roles'] as List<dynamic>? ?? const []).whereType<Map>().map((role) => role['name']).join(', ')}',
                     ),
                     isThreeLine: true,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!_archived && !_offline)
-                          AppIconAction(
-                            icon: Icons.edit_outlined,
-                            tooltip: 'Modifier',
-                            color: AppActionColor.orange,
-                            onPressed: () => _openForm(user),
-                          ),
-                        if (!_archived && !_offline)
-                          AppIconAction(
-                            icon: Icons.password_outlined,
-                            tooltip: 'Réinitialiser le mot de passe',
-                            color: AppActionColor.blue,
-                            onPressed: () => _resetPassword(user),
-                          ),
-                        if (!_offline)
-                          AppIconAction(
-                            icon: _archived
-                                ? Icons.restore_rounded
-                                : Icons.archive_outlined,
-                            tooltip: _archived ? 'Restaurer' : 'Archiver',
-                            color: _archived
-                                ? AppActionColor.green
-                                : AppActionColor.red,
-                            onPressed: () => _archiveOrRestore(user),
-                          ),
-                      ],
-                    ),
+                    // Un seul menu à trois points, avec seulement ce que le serveur permet.
+                    trailing: _accountMenu(user),
                   ),
                 ),
               ),
@@ -1013,4 +1178,40 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
       ),
     ),
   );
+}
+
+/// Explique la règle H-2 dans le formulaire, à la place du mot de passe.
+class _HandedPasswordNotice extends StatelessWidget {
+  const _HandedPasswordNotice();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    color: AppTheme.orange.withValues(alpha: .06),
+    child: const Padding(
+      padding: EdgeInsets.all(14),
+      child: Row(
+        children: [
+          Icon(Icons.key_rounded),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Sans internet : l’application fabriquera le mot de passe et vous le montrera une seule fois. Remettez-le en main propre.',
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Le prénom et le nom d'un compte. Sans prénom ni nom enregistrés, on coupe le
+/// nom complet : premier mot = prénom, le reste = nom (un seul mot : le nom).
+(String, String) splitPersonName(Map<String, dynamic>? user) {
+  final first = '${user?['first_name'] ?? ''}'.trim();
+  final last = '${user?['last_name'] ?? ''}'.trim();
+  if (first.isNotEmpty || last.isNotEmpty) return (first, last);
+  final words = '${user?['name'] ?? ''}'.trim().split(RegExp(r'\s+'))
+    ..removeWhere((word) => word.isEmpty);
+  if (words.length < 2) return ('', words.join());
+  return (words.first, words.skip(1).join(' '));
 }

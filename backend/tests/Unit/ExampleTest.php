@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 class ExampleTest extends TestCase
 {
     /**
-     * A basic test example.
+     * Un premier test très simple.
      */
     public function test_that_true_is_true(): void
     {

@@ -13,15 +13,16 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+/** Vérifie la connexion et la déconnexion. */
 class AuthenticationTest extends TestCase
 {
     use RefreshDatabase;
 
     public function test_active_user_can_login_read_profile_and_logout(): void
     {
-        $user = User::factory()->create(['password' => 'Secret@123', 'is_active' => true]);
+        $user = User::factory()->create(['password' => 'Tabouret@123', 'is_active' => true]);
         $login = $this->postJson('/api/v1/auth/login', [
-            'email' => $user->email, 'password' => 'Secret@123', 'device_name' => 'Test Android',
+            'email' => $user->email, 'password' => 'Tabouret@123', 'device_name' => 'Test Android',
             'device_id' => '123e4567-e89b-12d3-a456-426614174000', 'platform' => 'android',
         ])->assertOk()->assertJsonStructure([
             'token',
@@ -40,9 +41,9 @@ class AuthenticationTest extends TestCase
 
     public function test_inactive_user_cannot_login(): void
     {
-        $user = User::factory()->create(['password' => 'Secret@123', 'is_active' => false]);
+        $user = User::factory()->create(['password' => 'Tabouret@123', 'is_active' => false]);
         $this->postJson('/api/v1/auth/login', [
-            'email' => $user->email, 'password' => 'Secret@123', 'device_name' => 'Test Android',
+            'email' => $user->email, 'password' => 'Tabouret@123', 'device_name' => 'Test Android',
             'device_id' => '123e4567-e89b-12d3-a456-426614174000', 'platform' => 'android',
         ])->assertUnprocessable();
     }
@@ -56,13 +57,13 @@ class AuthenticationTest extends TestCase
         ]);
         $user = User::factory()->create([
             'organization_id' => $organization->id,
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
             'is_active' => true,
         ]);
 
         $this->postJson('/api/v1/auth/login', [
             'email' => $user->email,
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
             'device_name' => 'Test Android',
             'device_id' => '123e4567-e89b-12d3-a456-426614174321',
             'platform' => 'android',
@@ -71,7 +72,7 @@ class AuthenticationTest extends TestCase
 
         $this->post('/login', [
             'login' => $user->email,
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
         ])->assertSessionHasErrors([
             'login' => 'L’organisation rattachée à ce compte est désactivée.',
         ]);
@@ -79,8 +80,8 @@ class AuthenticationTest extends TestCase
 
     public function test_web_login_redirects_every_active_user_to_independent_dashboard(): void
     {
-        $user = User::factory()->create(['password' => 'Secret@123', 'is_active' => true, 'must_change_password' => false]);
-        $this->post('/login', ['login' => $user->email, 'password' => 'Secret@123'])
+        $user = User::factory()->create(['password' => 'Tabouret@123', 'is_active' => true, 'must_change_password' => false]);
+        $this->post('/login', ['login' => $user->email, 'password' => 'Tabouret@123'])
             ->assertRedirect('/dashboard');
         $this->actingAs($user)->get('/dashboard')
             ->assertOk()
@@ -92,7 +93,7 @@ class AuthenticationTest extends TestCase
     public function test_web_login_still_redirects_to_shared_dashboard_after_configuration_completion(): void
     {
         $user = User::factory()->create([
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
             'is_active' => true,
             'must_change_password' => false,
         ]);
@@ -102,7 +103,7 @@ class AuthenticationTest extends TestCase
             'completed_by' => $user->id,
         ]);
 
-        $this->post('/login', ['login' => $user->email, 'password' => 'Secret@123'])
+        $this->post('/login', ['login' => $user->email, 'password' => 'Tabouret@123'])
             ->assertRedirect(route('dashboard'));
     }
 
@@ -123,13 +124,13 @@ class AuthenticationTest extends TestCase
         ]);
         $role->permissions()->attach($permission);
         $user = User::factory()->create([
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
             'is_active' => true,
             'must_change_password' => false,
         ]);
         $user->roles()->attach($role, ['scope_type' => 'platform']);
 
-        $this->post('/login', ['login' => $user->email, 'password' => 'Secret@123'])
+        $this->post('/login', ['login' => $user->email, 'password' => 'Tabouret@123'])
             ->assertRedirect(route('dashboard'));
     }
 
@@ -139,14 +140,14 @@ class AuthenticationTest extends TestCase
         $organization = Organization::create(['code' => 'SESSION', 'name' => 'Organisation session']);
         $facility = HealthFacility::create(['organization_id' => $organization->id, 'code' => 'F', 'name' => 'Centre', 'facility_type' => 'clinic']);
         $site = Site::create(['organization_id' => $organization->id, 'health_facility_id' => $facility->id, 'code' => 'S', 'name' => 'Site', 'site_type' => 'dispensing']);
-        $coordination = User::factory()->create(['password' => 'Secret@123', 'is_active' => true, 'organization_id' => $organization->id]);
+        $coordination = User::factory()->create(['password' => 'Tabouret@123', 'is_active' => true, 'organization_id' => $organization->id]);
         $coordination->roles()->attach(Role::where('code', 'coordination_admin')->firstOrFail(), ['scope_type' => 'organization', 'scope_id' => $organization->id]);
-        $siteAdmin = User::factory()->create(['password' => 'Secret@123', 'is_active' => true, 'organization_id' => $organization->id]);
+        $siteAdmin = User::factory()->create(['password' => 'Tabouret@123', 'is_active' => true, 'organization_id' => $organization->id]);
         $siteAdmin->roles()->attach(Role::where('code', 'site_admin')->firstOrFail(), ['scope_type' => 'site', 'scope_id' => $site->id]);
         $deviceId = '123e4567-e89b-12d3-a456-426614174999';
 
         $firstToken = $this->postJson('/api/v1/auth/login', [
-            'email' => $coordination->email, 'password' => 'Secret@123', 'device_name' => 'Téléphone partagé',
+            'email' => $coordination->email, 'password' => 'Tabouret@123', 'device_name' => 'Téléphone partagé',
             'device_id' => $deviceId, 'platform' => 'android',
         ])->assertOk()->assertJsonPath('user.role', 'coordination_admin')
             ->assertJsonFragment(['key' => 'missions'])
@@ -156,7 +157,7 @@ class AuthenticationTest extends TestCase
             ->assertJsonMissing(['key' => 'users'])->json('token');
 
         $second = $this->postJson('/api/v1/auth/login', [
-            'email' => $siteAdmin->email, 'password' => 'Secret@123', 'device_name' => 'Téléphone partagé',
+            'email' => $siteAdmin->email, 'password' => 'Tabouret@123', 'device_name' => 'Téléphone partagé',
             'device_id' => $deviceId, 'platform' => 'android',
         ])->assertOk()->assertJsonPath('user.role', 'site_admin')
             ->assertJsonMissing(['key' => 'users']);
@@ -180,7 +181,7 @@ class AuthenticationTest extends TestCase
         $country = \App\Models\Country::query()->where('is_active', true)->firstOrFail();
         $organization->countries()->attach($country->id);
         $user = User::factory()->create([
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
             'is_active' => true,
             'organization_id' => $organization->id,
         ]);
@@ -191,7 +192,7 @@ class AuthenticationTest extends TestCase
 
         $this->postJson('/api/v1/auth/login', [
             'email' => $user->email,
-            'password' => 'Secret@123',
+            'password' => 'Tabouret@123',
             'device_name' => 'Test Android',
             'device_id' => '123e4567-e89b-12d3-a456-426614174777',
             'platform' => 'android',

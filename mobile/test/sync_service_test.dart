@@ -1,3 +1,4 @@
+// Vérifie l'envoi de ce qui attendait.
 import 'dart:convert';
 
 import 'package:dio/dio.dart';

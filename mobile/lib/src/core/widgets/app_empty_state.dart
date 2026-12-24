@@ -2,8 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
 
+/// Ce qu'on montre quand il n'y a rien.
 class AppEmptyState extends StatelessWidget {
-  const AppEmptyState({super.key, required this.title, this.description, this.icon = Icons.inbox_outlined, this.action});
+  const AppEmptyState({
+    super.key,
+    required this.title,
+    this.description,
+    this.icon = Icons.inbox_outlined,
+    this.action,
+  });
 
   final String title;
   final String? description;
@@ -16,12 +23,16 @@ class AppEmptyState extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 36, color: AppColors.primaryStrong),
+        Icon(icon, size: 36, color: AppColors.primaryText),
         const SizedBox(height: AppSpacing.md),
         Text(title, style: AppTypography.title, textAlign: TextAlign.center),
         if (description != null) ...[
           const SizedBox(height: AppSpacing.xs),
-          Text(description!, style: AppTypography.secondary.copyWith(color: AppColors.textMuted), textAlign: TextAlign.center),
+          Text(
+            description!,
+            style: AppTypography.secondary.copyWith(color: AppColors.textMuted),
+            textAlign: TextAlign.center,
+          ),
         ],
         if (action != null) ...[const SizedBox(height: AppSpacing.lg), action!],
       ],

@@ -8,10 +8,12 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/** Garde l'Admin Sago hors des données de soins des organisations. */
 class EnforceSagoPlatformBoundary
 {
     use ResolvesAuthenticatedUser;
 
+    /** Refuse à l’Admin Sago les pages qui ne sont pas les siennes. */
     public function handle(Request $request, Closure $next): Response
     {
         $user = $this->authenticatedUser($request);

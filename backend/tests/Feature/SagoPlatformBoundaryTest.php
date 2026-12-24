@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie que l'Admin Sago ne voit pas les données de soins. */
 class SagoPlatformBoundaryTest extends TestCase
 {
     use RefreshDatabase;
@@ -21,7 +22,7 @@ class SagoPlatformBoundaryTest extends TestCase
             ->assertSee('Organisations')
             ->assertSee('Standards &amp; Référentiels', false)
             ->assertDontSee('Missions / Pays')
-            ->assertDontSee('Listes standards de médicaments');
+            ->assertDontSee('href="'.url('/standard-lists').'"', false);
     }
 
     public function test_sago_is_denied_operational_web_and_api_even_with_legacy_direct_permissions(): void

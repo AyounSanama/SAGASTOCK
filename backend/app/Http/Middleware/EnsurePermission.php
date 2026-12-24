@@ -7,8 +7,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/** Laisse passer seulement ceux qui ont le droit demandé. */
 class EnsurePermission
 {
+    /** Refuse si la personne n’a pas ce droit. */
     public function handle(Request $request, Closure $next, string $permission): Response|JsonResponse
     {
         if (! $request->user()) {

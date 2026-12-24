@@ -7,15 +7,24 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/database/app_database.dart';
+import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/sync/sync_bootstrap.dart';
 import '../../configuration/data/effective_configuration_service.dart';
 
+/// Tout ce qui touche au compte : connexion, déconnexion, mot de passe.
 class AuthService {
-  AuthService({ApiClient? client, FlutterSecureStorage? storage})
-    : _client = client ?? ApiClient(),
-      _storage = storage ?? const FlutterSecureStorage();
+  AuthService({
+    ApiClient? client,
+    FlutterSecureStorage? storage,
+    AppDatabase? database,
+  }) : _client = client ?? ApiClient(),
+       _storage = storage ?? const FlutterSecureStorage(),
+       _database = database;
   final ApiClient _client;
   final FlutterSecureStorage _storage;
+
+  /// La base du téléphone (une base de test dans les tests).
+  final AppDatabase? _database;
   static const _tokenKey = 'auth_token',
       _deviceKey = 'device_id',
       _userKey = 'cached_user',
@@ -33,19 +42,21 @@ class AuthService {
   static const preservedStorageKeys = {_deviceKey, localDatabaseKeyName};
   static const _maximumOfflineSession = Duration(days: 30);
 
+  /// Dit si quelqu'un est connecté.
   Future<bool> hasSession() async {
     final token = await _storage.read(key: _tokenKey);
     final user = await _storage.read(key: _userKey);
     return token != null && user != null;
   }
 
+  /// La personne gardée sur le téléphone.
   Future<Map<String, dynamic>?> cachedUser() async {
     final value = await _storage.read(key: _userKey);
     return value == null ? null : jsonDecode(value) as Map<String, dynamic>;
   }
 
-  /// Refreshes the authorization context when the API is reachable while
-  /// preserving the last valid identity for offline-first operation.
+  /// Redemande les droits de la personne quand le serveur répond.
+  /// Sans réseau, on garde la dernière identité connue pour continuer à travailler.
   Future<Map<String, dynamic>?> refreshedUser() async {
     try {
       final response = await _client.dio.get<Map<String, dynamic>>(
@@ -58,19 +69,23 @@ class AuthService {
         return user;
       }
     } catch (_) {
-      // The cached authorization context remains the source of truth offline.
+      // Sans réseau, les droits gardés dans le téléphone font foi.
     }
     return cachedUser();
   }
 
+  /// Joint la clé de la personne à la demande.
   Future<Options> _authorized() async {
     final token = await _storage.read(key: _tokenKey);
     return Options(headers: {'Authorization': 'Bearer $token'});
   }
 
+  /// Connecte la personne.
   Future<Map<String, dynamic>> login({
     required String email,
     required String password,
+    // Le code de la double authentification, seulement si le serveur le demande.
+    String? twoFactorCode,
   }) async {
     var deviceId = await _storage.read(key: _deviceKey);
     deviceId ??= const Uuid().v4();
@@ -89,9 +104,15 @@ class AuthService {
               : 'Android PharmaCare',
           'device_id': deviceId,
           'platform': Platform.isIOS ? 'ios' : 'android',
+          'two_factor_code': ?twoFactorCode,
         },
       );
     } on DioException catch (error) {
+      final data = error.response?.data;
+      // Le mot de passe est bon, mais il manque le code du téléphone.
+      if (data is Map && data['code'] == 'two_factor_required') {
+        throw const TwoFactorRequiredException();
+      }
       if (error.response != null) rethrow;
       if (await _hasOfflineCache()) {
         return _offlineLogin(
@@ -107,8 +128,7 @@ class AuthService {
     if (token == null || user == null) {
       throw StateError('R\u00e9ponse de connexion incompl\u00e8te.');
     }
-    // A successful online authentication starts a completely fresh identity
-    // context. No cache from the previous account may survive this point.
+    // Connexion réussie : on repart de zéro. Rien du compte d'avant ne doit rester.
     await clearAuthenticatedSession(revokeRemoteToken: false);
     await _storage.write(key: _tokenKey, value: token);
     await _storage.write(key: _userKey, value: jsonEncode(user));
@@ -128,7 +148,11 @@ class AuthService {
     await _storage.write(key: _userKey, value: jsonEncode(user));
     final pendingLocale = await _storage.read(key: _pendingLocaleKey);
     if (pendingLocale != null) {
-      await updatePreferredLocale(pendingLocale);
+      try {
+        await updatePreferredLocale(pendingLocale);
+      } catch (_) {
+        // Un refus du serveur ne doit jamais empêcher la connexion.
+      }
     }
     try {
       await EffectiveConfigurationService(
@@ -143,6 +167,7 @@ class AuthService {
     return user;
   }
 
+  /// Connecte sans Internet, si la personne est déjà venue sur ce téléphone.
   Future<Map<String, dynamic>> _offlineLogin({
     required String login,
     required String password,
@@ -172,6 +197,7 @@ class AuthService {
     return user;
   }
 
+  /// Fabrique une empreinte du mot de passe. Le mot de passe n'est jamais gardé.
   String _passwordVerifier({
     required String deviceId,
     required String login,
@@ -183,6 +209,7 @@ class AuthService {
         .toString();
   }
 
+  /// Demande le lien par e-mail.
   Future<String> forgotPassword(String email) async {
     final response = await _client.dio.post<Map<String, dynamic>>(
       '/auth/forgot-password',
@@ -192,6 +219,7 @@ class AuthService {
         'Si ce compte existe, un lien a \u00e9t\u00e9 envoy\u00e9.';
   }
 
+  /// Donne un nouveau mot de passe.
   Future<void> resetPassword({
     required String email,
     required String token,
@@ -208,6 +236,7 @@ class AuthService {
     );
   }
 
+  /// Dit s'il y a des données gardées.
   Future<bool> _hasOfflineCache() async {
     final user = await cachedUser();
     final token = await _storage.read(key: _tokenKey);
@@ -218,6 +247,7 @@ class AuthService {
         await _offlineSessionIsValid();
   }
 
+  /// Dit si l'on peut encore travailler sans Internet.
   Future<bool> _offlineSessionIsValid() async {
     final value = await _storage.read(key: _authenticatedAtKey);
     final authenticatedAt = value == null ? null : DateTime.tryParse(value);
@@ -226,6 +256,7 @@ class AuthService {
         _maximumOfflineSession;
   }
 
+  /// Change le mot de passe.
   Future<void> changePassword({
     required String currentPassword,
     required String password,
@@ -246,28 +277,154 @@ class AuthService {
     }
   }
 
+  /// L'apparence suit la personne : on la garde ici et sur le serveur.
+  /// Sans réseau, le choix est actif tout de suite sur ce téléphone et part
+  /// au serveur au retour d'Internet (file d'attente).
+  Future<void> updateTheme(String theme) async {
+    await _updateCachedUser({'theme_preference': theme});
+    try {
+      await _queue('PUT', '/auth/theme', {'theme_preference': theme});
+    } catch (_) {
+      // Refus du serveur : le choix reste actif sur ce téléphone.
+    }
+  }
+
+  /// Envoie une demande, ou la garde dans la file d'attente sans Internet.
+  /// Rend vrai si le serveur l'a reçue.
+  Future<bool> _queue(
+    String method,
+    String endpoint,
+    Map<String, dynamic> payload,
+  ) =>
+      OfflineOperationService(
+        client: _client,
+        storage: _storage,
+        database: _database,
+      ).execute(
+        method: method,
+        endpoint: endpoint,
+        payload: payload,
+        entityType: 'preferences',
+      );
+
+  /// Double authentification, étape 1 : le mot de passe, puis la clé secrète.
+  Future<String> startTwoFactor(String password) async {
+    final response = await _client.dio.post<Map<String, dynamic>>(
+      '/auth/two-factor',
+      data: {'current_password': password},
+      options: await _authorized(),
+    );
+    return '${response.data?['secret'] ?? ''}';
+  }
+
+  /// Étape 2 : un premier code juste. On reçoit les codes de secours.
+  Future<List<String>> confirmTwoFactor(String code) async {
+    final response = await _client.dio.post<Map<String, dynamic>>(
+      '/auth/two-factor/confirm',
+      data: {'code': code},
+      options: await _authorized(),
+    );
+    await _updateCachedUser({
+      'two_factor_enabled': true,
+      'two_factor_setup_required': false,
+    });
+    return (response.data?['recovery_codes'] as List<dynamic>? ?? const [])
+        .map((code) => '$code')
+        .toList();
+  }
+
+  /// Éteindre : il faut le mot de passe et un code.
+  Future<void> disableTwoFactor(String password, String code) async {
+    await _client.dio.delete<void>(
+      '/auth/two-factor',
+      data: {'current_password': password, 'code': code},
+      options: await _authorized(),
+    );
+    await _updateCachedUser({'two_factor_enabled': false});
+  }
+
+  /// Le journal d'audit (Admin Sago), une page à la fois. Chaque page lue
+  /// est gardée : sans Internet, on revoit la dernière copie.
+  Future<Map<String, dynamic>> auditLogs({
+    int page = 1,
+    String search = '',
+    bool suspicious = false,
+  }) => _readKept('/security/audits', {
+    'page': page,
+    if (search.isNotEmpty) 'search': search,
+    if (suspicious) 'suspicious': 1,
+  });
+
+  /// Les activités suspectes et les comptes bloqués en ce moment (Admin Sago),
+  /// avec la dernière copie quand il n'y a pas de réseau.
+  Future<Map<String, dynamic>> securityAlerts() =>
+      _readKept('/security/alerts', const {});
+
+  /// Lit sur le serveur et garde une copie dans le coffre du téléphone.
+  /// Sans réseau, rend la copie (ou une fiche vide si on n'a jamais lu).
+  Future<Map<String, dynamic>> _readKept(
+    String path,
+    Map<String, dynamic> query,
+  ) async {
+    final key = 'offline_read_$path${jsonEncode(query)}';
+    try {
+      final response = await _client.dio.get<Map<String, dynamic>>(
+        path,
+        queryParameters: query,
+        options: await _authorized(),
+      );
+      final data = response.data ?? const <String, dynamic>{};
+      await _storage.write(key: key, value: jsonEncode(data));
+      return data;
+    } on DioException catch (error) {
+      if (error.response != null) rethrow;
+      final kept = await _storage.read(key: key);
+      return kept == null
+          ? const <String, dynamic>{}
+          : (jsonDecode(kept) as Map).cast<String, dynamic>();
+    }
+  }
+
+  /// Débloquer, désactiver ou réactiver un compte Coordination (Admin Sago).
+  /// Rend faux si l'action attend le réseau (gardée sur le téléphone).
+  Future<bool> accountAction(String userId, String action) =>
+      OfflineOperationService(
+        client: _client,
+        storage: _storage,
+        database: _database,
+      ).execute(
+        method: 'POST',
+        endpoint: '/security/accounts/$userId/$action',
+        payload: const {},
+        entityType: 'account',
+      );
+
+  /// On corrige quelques cases de la fiche gardée dans le téléphone.
+  Future<void> _updateCachedUser(Map<String, dynamic> values) async {
+    final user = await cachedUser();
+    if (user == null) return;
+    await _storage.write(
+      key: _userKey,
+      value: jsonEncode({...user, ...values}),
+    );
+  }
+
+  /// Change la langue sur le serveur aussi.
   Future<void> updatePreferredLocale(String locale) async {
-    if (!const ['fr'].contains(locale)) {
+    if (!const ['fr', 'en'].contains(locale)) {
       throw ArgumentError.value(locale, 'locale', 'Langue non prise en charge');
     }
     final user = await cachedUser();
     if (user == null) throw StateError('Session locale absente.');
     user['preferred_locale'] = locale;
     await _storage.write(key: _userKey, value: jsonEncode(user));
-    await _storage.write(key: _pendingLocaleKey, value: locale);
-    try {
-      await _client.dio.put<void>(
-        '/auth/locale',
-        data: {'preferred_locale': locale},
-        options: await _authorized(),
-      );
-      await _storage.delete(key: _pendingLocaleKey);
-    } catch (_) {
-      // La préférence locale reste active hors connexion. Elle sera
-      // renvoyée au serveur lors d'une prochaine modification en ligne.
-    }
+    // Sans réseau, la langue part dans la file d'attente et sera envoyée
+    // au serveur au retour d'Internet. Un refus du serveur remonte.
+    await _queue('PUT', '/auth/locale', {'preferred_locale': locale});
+    await _storage.delete(key: _pendingLocaleKey);
   }
 
+  /// Les appareils reliés au compte.
   Future<List<Map<String, dynamic>>> devices() async {
     final response = await _client.dio.get<Map<String, dynamic>>(
       '/auth/devices',
@@ -277,6 +434,7 @@ class AuthService {
         .cast<Map<String, dynamic>>();
   }
 
+  /// Coupe un appareil.
   Future<void> revokeDevice(String id) async {
     await _client.dio.delete<void>(
       '/auth/devices/$id',
@@ -284,6 +442,7 @@ class AuthService {
     );
   }
 
+  /// Déconnecte la personne.
   Future<void> logout() async {
     final token = await _storage.read(key: _tokenKey);
     if (token != null) {
@@ -298,14 +457,15 @@ class AuthService {
         );
       } catch (_) {}
     }
+    // Une remise de médicaments en cours ne doit pas passer au collègue.
+    await _storage.delete(key: 'dispensation_draft');
     await clearAuthenticatedSession(revokeRemoteToken: false);
   }
 
-  /// Single logout/reset entry point for every authenticated feature.
+  /// Le seul endroit qui ferme la session, pour toute l'application.
   ///
-  /// The device identifier is deliberately preserved because it identifies
-  /// the physical installation, not the authenticated person. Every other
-  /// secure value and offline cache is identity-bound and is removed.
+  /// On garde le numéro de l'appareil : il désigne le téléphone, pas la personne.
+  /// Tout le reste appartient à la personne : on l'efface.
   Future<void> clearAuthenticatedSession({
     bool revokeRemoteToken = false,
     bool clearLocalData = false,
@@ -335,6 +495,7 @@ class AuthService {
     }
   }
 
+  /// Une phrase simple pour chaque erreur.
   static String messageFor(Object error) {
     if (error is OfflineAuthenticationException) {
       return 'Connexion hors ligne indisponible pour ces identifiants. Connectez-vous une première fois au serveur sur cet appareil.';
@@ -342,15 +503,15 @@ class AuthService {
     if (error is ServerUnavailableException) {
       return switch (error.type) {
         DioExceptionType.connectionTimeout =>
-          'Le serveur ne répond pas dans le délai prévu. Vérifiez que Laravel est démarré et que le port 8000 est autorisé par le pare-feu.',
+          'Le serveur ne répond pas pour le moment. Vérifiez votre connexion Internet puis réessayez.',
         DioExceptionType.receiveTimeout || DioExceptionType.sendTimeout =>
           'La communication avec le serveur a expiré. Vérifiez la qualité du réseau puis réessayez.',
         DioExceptionType.badCertificate =>
           'Le certificat de sécurité du serveur n’est pas valide.',
         DioExceptionType.connectionError =>
-          'Connexion au serveur impossible (${error.host}). Vérifiez que le téléphone et l’ordinateur utilisent le même réseau et que le port 8000 est ouvert.',
+          'Connexion au serveur impossible. Vérifiez votre connexion Internet puis réessayez.',
         _ =>
-          'Impossible de contacter le serveur (${error.host}). Vérifiez l’URL API et la connectivité de l’appareil.',
+          'Impossible de contacter le serveur. Vérifiez votre connexion Internet puis réessayez.',
       };
     }
     if (error is DioException && error.response?.statusCode == 422) {
@@ -374,14 +535,19 @@ class AuthService {
       }
       return 'Adresse e-mail ou mot de passe incorrect.';
     }
+    if (error is DioException && error.response?.statusCode == 429) {
+      return 'Trop d’essais. Attendez une minute puis réessayez.';
+    }
     return 'Connexion impossible. Vérifiez le serveur et réessayez.';
   }
 }
 
+/// L'erreur « impossible de se connecter sans Internet ».
 class OfflineAuthenticationException implements Exception {
   const OfflineAuthenticationException();
 }
 
+/// L'erreur « le serveur ne répond pas ».
 class ServerUnavailableException implements Exception {
   const ServerUnavailableException({
     required this.type,
@@ -400,4 +566,9 @@ class ServerUnavailableException implements Exception {
   final DioExceptionType type;
   final String host;
   final Object? cause;
+}
+
+/// Le serveur demande le code de la double authentification.
+class TwoFactorRequiredException implements Exception {
+  const TwoFactorRequiredException();
 }

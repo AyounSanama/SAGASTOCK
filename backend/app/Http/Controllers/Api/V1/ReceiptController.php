@@ -2,14 +2,16 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\FindsUserSites;
 use App\Http\Controllers\Controller;
 use App\Models\Batch;
 use App\Models\Organization;
-use App\Notifications\OperationalNotification;
 use App\Models\Receipt;
 use App\Models\Site;
 use App\Services\AuditService;
+use App\Services\OperationalNotifier;
 use App\Services\ModuleActivationService;
+use App\Services\SiteProductScope;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
 use Illuminate\Http\JsonResponse;
@@ -17,11 +19,15 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use App\Support\FormFields;
 
+/** Les réceptions : les produits qui arrivent. */
 class ReceiptController extends Controller
 {
+    use FindsUserSites;
     public function __construct(private StockLedgerService $ledger, private UserScopeService $scopes, private ModuleActivationService $modules, private AuditService $audit) {}
 
+    /** Montre les réceptions. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'stocks.view');
@@ -29,6 +35,7 @@ class ReceiptController extends Controller
         return response()->json(Receipt::with(['site', 'supplier', 'items.product', 'items.batch'])->where('organization_id', $organization->id)->whereIn('site_id', $this->siteIds($request, $organization))->latest('received_on')->paginate(30));
     }
 
+    /** Prépare les choix à proposer dans le formulaire. */
     public function options(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'receipts.manage');
@@ -36,25 +43,27 @@ class ReceiptController extends Controller
         return response()->json([
             'sites' => Site::with('healthFacility:id,name')->whereIn('id', $this->siteIds($request, $organization))->orderBy('name')->get(),
             'suppliers' => $organization->suppliers()->where('is_active', true)->orderBy('name')->get(),
-            'products' => $organization->products()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
+            // Seulement les médicaments de la Liste standard (décision du porteur, 22/12/2026).
+            'products' => app(SiteProductScope::class)->allowed($organization, $this->siteIds($request, $organization))->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
         ]);
     }
 
+    /** Crée une réception, après avoir vérifié les informations. */
     public function store(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'receipts.manage');
         $data = $request->validate([
             'site_id' => ['required', 'uuid'], 'supplier_id' => ['nullable', 'uuid'],
             'reference' => ['required', 'alpha_dash', 'max:60', Rule::unique('receipts')->where('organization_id', $organization->id)],
-            'order_reference' => ['nullable', 'string', 'max:100'], 'received_on' => ['required', 'date', 'before_or_equal:today'],
-            'notes' => ['nullable', 'string', 'max:2000'], 'items' => ['required', 'array', 'min:1'],
+            'order_reference' => FormFields::label(100, 'nullable'), 'received_on' => FormFields::pastDate(),
+            'notes' => ['nullable', 'string', 'max:2000'], 'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.batch_id' => ['nullable', 'uuid', 'required_without:items.*.product_id'],
             'items.*.product_id' => ['nullable', 'uuid', 'required_without:items.*.batch_id'],
-            'items.*.batch_number' => ['nullable', 'string', 'max:100', 'required_with:items.*.product_id'],
-            'items.*.expires_on' => ['nullable', 'date', 'after:today', 'required_with:items.*.product_id'],
-            'items.*.quantity_ordered' => ['nullable', 'numeric', 'gte:0'],
-            'items.*.quantity_received' => ['required', 'numeric', 'gt:0'], 'items.*.quantity_accepted' => ['required', 'numeric', 'gte:0'],
-            'items.*.quantity_rejected' => ['nullable', 'numeric', 'gte:0'], 'items.*.unit_cost' => ['nullable', 'numeric', 'gte:0'],
+            'items.*.batch_number' => [...FormFields::label(100, 'nullable'), 'required_with:items.*.product_id'],
+            'items.*.expires_on' => [...FormFields::expiry('nullable', future: true), 'required_with:items.*.product_id'],
+            'items.*.quantity_ordered' => FormFields::number('nullable', zero: true),
+            'items.*.quantity_received' => FormFields::number(), 'items.*.quantity_accepted' => FormFields::number(zero: true),
+            'items.*.quantity_rejected' => FormFields::number('nullable', zero: true), 'items.*.unit_cost' => FormFields::number('nullable', zero: true),
             'items.*.discrepancy_reason' => ['nullable', 'string', 'max:1000'],
         ]);
         $site = $this->site($request, $organization, $data['site_id']);
@@ -86,6 +95,11 @@ class ReceiptController extends Controller
                         'status' => 'available',
                     ])->save();
                 }
+                // Une réception n'accepte que les médicaments de la Liste standard
+                // de la FOSA (décision du porteur, 22/12/2026).
+                if (! app(SiteProductScope::class)->canEnter($organization, $site->id, $batch->product_id)) {
+                    throw ValidationException::withMessages(['items' => 'Ce médicament n’est pas dans la Liste standard de cette FOSA : ajoutez-le d’abord à la Liste standard.']);
+                }
                 $received = (float) $row['quantity_received'];
                 $accepted = (float) $row['quantity_accepted'];
                 $rejected = (float) ($row['quantity_rejected'] ?? 0);
@@ -110,6 +124,7 @@ class ReceiptController extends Controller
         return response()->json(['receipt' => $receipt->fresh('items')], 201);
     }
 
+    /** Dit oui à la réception : le stock monte. */
     public function validateReceipt(Request $request, Organization $organization, Receipt $receipt): JsonResponse
     {
         $this->access($request, $organization, 'receipts.manage');
@@ -124,30 +139,16 @@ class ReceiptController extends Controller
             $receipt->update(['status' => 'validated', 'validated_by' => $request->user()->id, 'validated_at' => now()]);
         });
         $this->audit->record($request, 'receipt.validated', $receipt);
-        $request->user()->notify(new OperationalNotification([
-            'title' => 'Réception validée',
-            'message' => "La réception {$receipt->reference} a crédité le stock.",
-            'category' => 'receipt',
-            'action_path' => '/receipts',
-        ]));
+        app(OperationalNotifier::class)->receiptValidated($receipt);
 
         return response()->json(['receipt' => $receipt->fresh(['items', 'site', 'supplier'])]);
     }
 
+    /** Vérifie le droit, et que l’organisation est bien à la personne. */
     private function access(Request $request, Organization $organization, string $permission): void
     {
         abort_unless($request->user()->hasPermission($permission), 403);
         abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
         abort_unless($this->modules->isEnabled('receipts', $organization->id) && $this->modules->isEnabled('stocks', $organization->id), 403);
-    }
-
-    private function siteIds(Request $request, Organization $organization)
-    {
-        return $this->scopes->sites($request->user())->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))->pluck('id');
-    }
-
-    private function site(Request $request, Organization $organization, string $id): Site
-    {
-        return $this->scopes->sites($request->user())->whereKey($id)->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))->firstOrFail();
     }
 }

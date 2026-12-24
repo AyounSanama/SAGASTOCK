@@ -1,3 +1,4 @@
+{{-- Le cadre de toutes les pages : menu, barre du haut, contenu. --}}
 <!doctype html>
 <html lang="{{ app()->getLocale() }}">
 
@@ -6,19 +7,6 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'PharmaCare')</title>
-
-    <script>
-        (() => {
-            try {
-                window.PC_DARK_MODE = @json((bool) config('pharmacare_v1.features.dark_mode'));
-                if (window.PC_DARK_MODE && localStorage.getItem('pc-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
-            } catch (_) {}
-        })();
-        window.PC_I18N = {
-            locale: @json(app()->getLocale()),
-            texts: @json(app()->getLocale() === 'en' ? __('ui.texts') : [])
-        };
-    </script>
 
     @stack('styles')
 @include('components.assets')

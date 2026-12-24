@@ -1,7 +1,13 @@
+/* Le premier script : il appelle les autres. */
 import './bootstrap';
+import './page-actions';
 import '../../public/js/pharmacare-portal.js';
 import '../../public/js/pharmacare-forms.js';
 import './sidebar';
 import './notifications';
 import './tables';
 import './ui-preferences';
+import './action-menu';
+import './suggestions';
+import './password-reveal';
+import './single-submit';

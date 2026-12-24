@@ -20,6 +20,7 @@ class AppLockGate extends StatefulWidget {
   State<AppLockGate> createState() => _AppLockGateState();
 }
 
+/// Ce que « AppLockGate » retient pendant qu'on s'en sert.
 class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
   final AppLock _lock = AppLock.instance;
   Timer? _timer;
@@ -45,15 +46,18 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// Appelé quand l'application passe devant ou derrière.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _evaluate();
   }
 
+  /// Décide s'il faut demander le code.
   Future<void> _evaluate() async {
     await _lock.evaluate(hasSession: await AuthService().hasSession());
   }
 
+  /// Le serveur redemande la connexion.
   Future<void> _onAuthenticationRequired() async {
     if (!SyncService.authenticationRequired.value || !mounted) return;
     SyncService.authenticationRequired.value = false;
@@ -72,6 +76,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     );
   }
 
+  /// Trop d'essais : c'est fermé.
   Future<void> _lockedOut() async {
     await AuthService().clearAuthenticatedSession();
     await _evaluate();
@@ -128,6 +133,7 @@ class PinScreen extends StatefulWidget {
   State<PinScreen> createState() => _PinScreenState();
 }
 
+/// Ce que « PinScreen » retient pendant qu'on s'en sert.
 class _PinScreenState extends State<PinScreen> {
   final _controller = TextEditingController();
   String? _first;
@@ -140,6 +146,7 @@ class _PinScreenState extends State<PinScreen> {
     super.dispose();
   }
 
+  /// Vérifie, puis envoie.
   Future<void> _submit() async {
     final pin = _controller.text.trim();
     if (!AppLock.isValidPin(pin)) {
@@ -200,10 +207,10 @@ class _PinScreenState extends State<PinScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.lock_outline,
                     size: 48,
-                    color: AppColors.primaryStrong,
+                    color: AppColors.primaryText,
                   ),
                   const SizedBox(height: 16),
                   Text(

@@ -14,10 +14,12 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
+/** Les rôles et leurs droits, sur le site. */
 class SecurityController extends Controller
 {
     public function __construct(private AuditService $audit, private UserScopeService $scopes) {}
 
+    /** Montre les rôles et leurs droits. */
     public function index(Request $request): View
     {
         $this->allow('roles.manage');
@@ -70,6 +72,7 @@ class SecurityController extends Controller
         ]);
     }
 
+    /** Crée un rôle, après avoir vérifié les informations. */
     public function store(Request $request): RedirectResponse
     {
         $this->allow('roles.manage');
@@ -97,6 +100,7 @@ class SecurityController extends Controller
         return redirect()->route('security.index', ['role' => $role->id])->with('status', 'Le rôle a été créé avec succès.');
     }
 
+    /** Enregistre les changements. */
     public function update(Request $request, Role $role): RedirectResponse
     {
         $this->allow('roles.manage');
@@ -120,6 +124,7 @@ class SecurityController extends Controller
         return redirect()->route('security.index', ['role' => $role->id])->with('status', 'Les modifications du rôle ont été enregistrées.');
     }
 
+    /** Supprime un rôle fait sur mesure. */
     public function destroy(Request $request, Role $role): RedirectResponse
     {
         $this->allow('roles.manage');
@@ -130,6 +135,7 @@ class SecurityController extends Controller
         return back()->with('status', 'Rôle supprimé.');
     }
 
+    /** Lit l’endroit choisi, écrit « type:identifiant ». */
     private function parseScope(string $scope): array
     {
         if ($scope === 'platform') return ['platform', null];
@@ -138,6 +144,7 @@ class SecurityController extends Controller
         return [$type, $id];
     }
 
+    /** Refuse si la personne n’a pas le droit demandé. */
     private function allow(string $permission): void
     {
         abort_unless(Auth::user()?->hasPermission($permission), 403);

@@ -1,3 +1,4 @@
+{{-- La page « ce module n'est pas encore ouvert ». --}}
 @extends('layouts.portal')
 @section('title', $moduleName.' · PharmaCare')
 @section('page-title', $moduleName)

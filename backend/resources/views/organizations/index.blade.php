@@ -1,3 +1,4 @@
+{{-- La page des organisations. --}}
 @extends('layouts.portal')
 
 @section('title', 'Organisations · PharmaCare')
@@ -72,7 +73,7 @@
         }
 
         .btn-secondary {
-            background: #fff;
+            background: var(--pc-color-surface);
             border-color: var(--line);
             color: var(--ink);
         }
@@ -127,7 +128,7 @@
             padding: 0 14px;
             border: 1px solid var(--line);
             border-radius: 12px;
-            background: #fff;
+            background: var(--pc-color-surface);
             color: var(--ink);
         }
 
@@ -142,7 +143,7 @@
         }
 
         .org-card {
-            background: #fff;
+            background: var(--pc-color-surface);
             border: 1px solid var(--line);
             border-radius: 17px;
             padding: 20px;
@@ -245,7 +246,7 @@
             border-radius: 11px;
             color: var(--ink);
             text-decoration: none;
-            background: #fff;
+            background: var(--pc-color-surface);
             transition: .17s;
         }
 
@@ -294,7 +295,7 @@
         }
 
         .empty {
-            background: #fff;
+            background: var(--pc-color-surface);
             border: 1px dashed var(--pc-color-border);
             border-radius: 16px;
             text-align: center;
@@ -314,7 +315,7 @@
         }
 
         .archive-list {
-            background: #fff;
+            background: var(--pc-color-surface);
             border: 1px solid var(--line);
             border-radius: 16px;
             overflow: hidden;
@@ -357,7 +358,7 @@
             padding: 12px;
             border: 1px solid var(--pc-color-border);
             border-radius: 11px;
-            background: #fff;
+            background: var(--pc-color-surface);
         }
 
         .field textarea {
@@ -458,7 +459,7 @@
     <form class="toolbar" method="get">
         <div class="search">
             <span>⌕</span>
-            <input class="control" name="search" value="{{ request('search') }}"
+            <input class="control" name="search" data-suggest="organizations" value="{{ request('search') }}"
                 placeholder="Rechercher une organisation par nom ou code…">
         </div>
         <button class="btn btn-secondary">Rechercher</button>
@@ -532,16 +533,16 @@
                         </a>
                     </div>
                     @endunless
-                    <div class="actions">
+                    <x-app-action-menu>
                         <button class="btn btn-secondary btn-sm" type="button"
-                            data-sheet-open="edit-organization-{{ $organization->id }}">✎ Modifier</button>
+                            data-sheet-open="edit-organization-{{ $organization->id }}">Modifier</button>
                         <form method="post" action="{{ route('organizations.destroy', $organization) }}"
-                            onsubmit="return confirm('Voulez-vous vraiment archiver cette organisation ? Ses données seront conservées.')">
+                            data-confirm="Voulez-vous vraiment archiver cette organisation ? Ses données seront conservées.">
                             @csrf
                             @method('DELETE')
                             <button class="btn btn-danger btn-sm">Archiver</button>
                         </form>
-                    </div>
+                    </x-app-action-menu>
                 </article>
             @endforeach
         </section>
@@ -562,10 +563,10 @@
                     <div>
                         <strong>{{ $organization->name }}</strong>
                         <div class="meta">{{ $organization->code }} · Archivée le
-                            {{ $organization->deleted_at?->format('d/m/Y H:i') }}</div>
+                            {{ $organization->deleted_at?->local()->format('d/m/Y H:i') }}</div>
                     </div>
                     <form method="post" action="{{ route('organizations.restore', $organization->id) }}"
-                        onsubmit="return confirm('Restaurer cette organisation dans la liste active ?')">
+                        data-confirm="Restaurer cette organisation dans la liste active ?">
                         @csrf
                         <button class="btn btn-secondary btn-sm">↻ Restaurer</button>
                     </form>
@@ -607,9 +608,13 @@
 
 @push('scripts')
     @if ($errors->any())
-        <script>
-            document.addEventListener('DOMContentLoaded', () => document.querySelector(
-                '[data-sheet-open="create-organization-sheet"]')?.click());
+        <script nonce="{{ Vite::cspNonce() }}">
+            // Après une erreur, on rouvre directement la fenêtre « Nouvelle organisation ».
+            // (Cliquer le bouton ne marchait pas : son écouteur n'existait pas encore.)
+            document.addEventListener('DOMContentLoaded', () => {
+                const sheet = document.getElementById('create-organization-sheet');
+                if (sheet && !sheet.open) sheet.showModal();
+            });
         </script>
     @endif
 @endpush

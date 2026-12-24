@@ -6,13 +6,18 @@ import '../../auth/data/auth_service.dart';
 import '../data/organization_service.dart';
 import 'project_medical_configuration.dart';
 
+/// « Mon projet » : la fiche du projet de la personne.
 class MyProjectPage extends StatefulWidget {
-  const MyProjectPage({super.key});
+  const MyProjectPage({this.embedded = false, super.key});
+
+  /// Vrai quand la page est un onglet de « Projet & FOSA » (pas de barre en haut).
+  final bool embedded;
 
   @override
   State<MyProjectPage> createState() => _MyProjectPageState();
 }
 
+/// Ce que « MyProjectPage » retient pendant qu'on s'en sert.
 class _MyProjectPageState extends State<MyProjectPage> {
   final _service = OrganizationService();
   bool _loading = true;
@@ -26,6 +31,7 @@ class _MyProjectPageState extends State<MyProjectPage> {
     _load();
   }
 
+  /// Charge la fiche du projet.
   Future<void> _load() async {
     if (mounted) {
       setState(() {
@@ -79,7 +85,7 @@ class _MyProjectPageState extends State<MyProjectPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Mon projet')),
+    appBar: widget.embedded ? null : AppBar(title: const Text('Mon projet')),
     body: RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -93,8 +99,11 @@ class _MyProjectPageState extends State<MyProjectPage> {
           else if (_error != null)
             _ErrorCard(message: _error!, retry: _load)
           else ...[
-            _ProjectHeader(project: _project),
-            const SizedBox(height: 16),
+            // En onglet, le nom du projet est déjà dans la bande du haut.
+            if (!widget.embedded) ...[
+              _ProjectHeader(project: _project),
+              const SizedBox(height: 16),
+            ],
             _InfoSection(project: _project),
             const SizedBox(height: 16),
             _RelationsSection(
@@ -118,11 +127,13 @@ class _MyProjectPageState extends State<MyProjectPage> {
     ),
   );
 
+  /// Range la réponse du serveur en fiches.
   static List<Map<String, dynamic>> _maps(dynamic value) => value is List
       ? value.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
       : const [];
 }
 
+/// Le nom et l'état du projet.
 class _ProjectHeader extends StatelessWidget {
   const _ProjectHeader({required this.project});
   final Map<String, dynamic> project;
@@ -132,7 +143,7 @@ class _ProjectHeader extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       child: Row(
         children: [
-          const CircleAvatar(
+          CircleAvatar(
             backgroundColor: AppTheme.orangeSoft,
             child: Icon(Icons.business_center_outlined, color: AppTheme.orange),
           ),
@@ -150,7 +161,7 @@ class _ProjectHeader extends StatelessWidget {
                 ),
                 Text(
                   'Code : ${project['code'] ?? '—'}',
-                  style: const TextStyle(color: AppTheme.muted),
+                  style: TextStyle(color: AppTheme.muted),
                 ),
               ],
             ),
@@ -166,21 +177,23 @@ class _ProjectHeader extends StatelessWidget {
   );
 }
 
+/// Les informations du projet.
 class _InfoSection extends StatelessWidget {
   const _InfoSection({required this.project});
   final Map<String, dynamic> project;
   @override
   Widget build(BuildContext context) {
     final mission = project['mission'] as Map?;
-    final country = mission?['country'] as Map?;
-    final organization = project['organization'] as Map?;
     return _Section(
       title: 'Informations générales',
       children: [
-        _Line('Organisation', '${organization?['name'] ?? '—'}'),
+        _Line(
+          'Statut',
+          '${project['status_label'] ?? (project['is_active'] == true ? 'Actif' : 'Inactif')}',
+        ),
+        _Line('Code', _orDash(project['code'])),
         _Line('Mise en œuvre', _orDash(project['implementing_partner'])),
-        _Line('Coordination / Mission', '${mission?['name'] ?? '—'}'),
-        _Line('Pays', '${country?['name'] ?? '—'}'),
+        _Line('Coordination', '${mission?['name'] ?? '—'}'),
         _Line('Date de début', '${project['starts_on'] ?? '—'}'),
         _Line('Date de fin', '${project['ends_on'] ?? '—'}'),
         _Line('Responsable', _orDash(project['responsible_name'])),
@@ -194,6 +207,7 @@ class _InfoSection extends StatelessWidget {
   }
 }
 
+/// Les bailleurs, programmes et FOSA du projet.
 class _RelationsSection extends StatelessWidget {
   const _RelationsSection({required this.title, required this.values});
   final String title;
@@ -202,7 +216,7 @@ class _RelationsSection extends StatelessWidget {
   Widget build(BuildContext context) => _Section(
     title: title,
     children: values.isEmpty
-        ? const [
+        ? [
             Text(
               'Aucun élément associé.',
               style: TextStyle(color: AppTheme.muted),
@@ -213,7 +227,7 @@ class _RelationsSection extends StatelessWidget {
                 (item) => ListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.check_circle_outline,
                     color: AppTheme.green,
                   ),
@@ -224,6 +238,7 @@ class _RelationsSection extends StatelessWidget {
   );
 }
 
+/// Les réglages de commande du projet.
 class _SupplySection extends StatelessWidget {
   const _SupplySection({required this.project});
   final Map<String, dynamic> project;
@@ -231,10 +246,7 @@ class _SupplySection extends StatelessWidget {
   Widget build(BuildContext context) => _Section(
     title: 'Paramètres d’approvisionnement',
     children: [
-      _Line(
-        'Périodicité de commande',
-        _months(project['order_period_months']),
-      ),
+      _Line('Périodicité de commande', _months(project['order_period_months'])),
       _Line(
         'Délai de livraison',
         _months(project['delivery_lead_time_months']),
@@ -242,10 +254,13 @@ class _SupplySection extends StatelessWidget {
       _Line('Stock de sécurité', _months(project['safety_stock_months'])),
     ],
   );
+
+  /// Écrit un nombre de mois.
   static String _months(dynamic value) =>
       value == null ? 'Non renseigné' : '$value mois';
 }
 
+/// Une partie de la page, avec son titre.
 class _Section extends StatelessWidget {
   const _Section({required this.title, required this.children});
   final String title;
@@ -269,6 +284,7 @@ class _Section extends StatelessWidget {
   );
 }
 
+/// Une ligne : un nom et sa valeur.
 class _Line extends StatelessWidget {
   const _Line(this.label, this.value);
   final String label;
@@ -280,7 +296,7 @@ class _Line extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: Text(label, style: const TextStyle(color: AppTheme.muted)),
+          child: Text(label, style: TextStyle(color: AppTheme.muted)),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -295,6 +311,7 @@ class _Line extends StatelessWidget {
   );
 }
 
+/// La carte montrée quand quelque chose ne marche pas.
 class _ErrorCard extends StatelessWidget {
   const _ErrorCard({required this.message, required this.retry});
   final String message;
@@ -315,6 +332,7 @@ class _ErrorCard extends StatelessWidget {
   );
 }
 
+/// Un tiret quand il n'y a rien.
 String _orDash(Object? value) {
   final text = '${value ?? ''}'.trim();
   return text.isEmpty ? '—' : text;

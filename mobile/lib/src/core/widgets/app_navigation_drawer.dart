@@ -3,7 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/data/auth_service.dart';
 import '../access/application_access.dart';
-import '../theme/app_theme.dart';
+import '../localization/app_texts.dart';
 import '../theme/app_tokens.dart';
 import 'pharmacare_wordmark.dart';
 
@@ -22,7 +22,63 @@ class AppNavigationDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return NavigationDrawer(
-      backgroundColor: Colors.white,
+      // Le même fond foncé que le menu du site.
+      backgroundColor: AppColors.sidebar,
+      // Toujours visibles en bas, même quand la liste est longue : avec la
+      // ligne « Rapports », « Déconnexion » sortait de l'écran (23/12/2026).
+      footer: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Divider(height: 1, color: AppColors.sidebarHover),
+          if (compact)
+            IconButton(
+              tooltip: 'Déconnexion',
+              style: _plainIcon,
+              icon: const Icon(Icons.logout_outlined),
+              onPressed: () async {
+                final router = GoRouter.of(context);
+                await AuthService().logout();
+                router.go('/login');
+              },
+            )
+          else ...[
+            ListTile(
+              iconColor: AppColors.sidebarText,
+              textColor: AppColors.sidebarText,
+              leading: const Icon(Icons.settings_outlined),
+              title: Text(
+                tr('Paramètres'),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onTap: () {
+                if (!persistent) Navigator.maybePop(context);
+                context.go('/profile/settings');
+              },
+            ),
+            ListTile(
+              iconColor: AppColors.sidebarText,
+              textColor: AppColors.sidebarText,
+              leading: const Icon(Icons.logout_rounded),
+              title: Text(
+                tr('Déconnexion'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              onTap: () async {
+                // On garde le guide des pages AVANT de fermer le menu :
+                // une fois le menu fermé, il n'est plus là pour nous envoyer
+                // vers la page de connexion (défaut trouvé le 22/12/2026).
+                final router = GoRouter.of(context);
+                if (!persistent) Navigator.maybePop(context);
+                await AuthService().logout();
+                router.go('/login');
+              },
+            ),
+          ],
+          // On laisse la place des boutons d'Android en bas de l'écran : sans
+          // ça, « Déconnexion » était caché dessous (vu le 22/12/2026).
+          SizedBox(height: 8 + MediaQuery.paddingOf(context).bottom),
+        ],
+      ),
       children: [
         if (!compact) const _BrandHeader(),
         if (onToggle != null)
@@ -32,6 +88,7 @@ class AppNavigationDrawer extends StatelessWidget {
               tooltip: compact
                   ? 'Agrandir la barre latérale'
                   : 'Réduire la barre latérale',
+              style: _plainIcon,
               onPressed: onToggle,
               icon: Icon(
                 compact
@@ -40,7 +97,7 @@ class AppNavigationDrawer extends StatelessWidget {
               ),
             ),
           ),
-        const Divider(height: 1),
+        Divider(height: 1, color: AppColors.sidebarHover),
         if (!compact) const _DrawerSection('NAVIGATION'),
         FutureBuilder<Map<String, dynamic>?>(
           future: AuthService().cachedUser(),
@@ -55,53 +112,40 @@ class AppNavigationDrawer extends StatelessWidget {
             ],
           ),
         ),
-        const Divider(height: 32),
-        if (compact)
-          IconButton(
-            tooltip: 'Déconnexion',
-            icon: const Icon(Icons.logout_outlined, color: AppTheme.danger),
-            onPressed: () async {
-              await AuthService().logout();
-              if (context.mounted) context.go('/login');
-            },
-          )
-        else
-          ListTile(
-            leading: const Icon(Icons.logout_rounded, color: AppTheme.danger),
-            title: const Text(
-              'Déconnexion',
-              style: TextStyle(
-                color: AppTheme.danger,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            onTap: () async {
-              if (!persistent) Navigator.maybePop(context);
-              await AuthService().logout();
-              if (context.mounted) context.go('/login');
-            },
-          ),
-        const SizedBox(height: 24),
       ],
     );
   }
 }
 
+/// Un bouton icône posé sur le menu foncé : pas de fond, dessin clair.
+final _plainIcon = IconButton.styleFrom(
+  foregroundColor: AppColors.sidebarText,
+  backgroundColor: Colors.transparent,
+);
+
+/// Le haut du menu, avec le logo : identique à la page de connexion
+/// (« Pharma » orange, « Care » vert), posé sur un bandeau de la couleur des
+/// cartes pour que ces couleurs restent lisibles, comme sur le site.
 class _BrandHeader extends StatelessWidget {
   const _BrandHeader();
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      padding: EdgeInsets.fromLTRB(
         AppSpacing.lg,
-        AppSpacing.xl,
+        AppSpacing.lg,
         AppSpacing.lg,
         AppSpacing.md,
       ),
       child: Row(
         children: [
-          Image.asset('assets/images/pharmacare-logo.png', width: 52),
+          Image.asset('assets/images/pharmacare-logo.png', width: 48),
           const SizedBox(width: AppSpacing.md),
           const Expanded(
             child: PharmaCareWordmark(fontSize: 19, textAlign: TextAlign.start),
@@ -112,6 +156,7 @@ class _BrandHeader extends StatelessWidget {
   }
 }
 
+/// Une ligne du menu.
 class _NavigationTile extends StatelessWidget {
   const _NavigationTile({
     required this.item,
@@ -132,12 +177,14 @@ class _NavigationTile extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
         child: IconButton(
-          tooltip: item.label,
+          tooltip: tr(item.label),
           isSelected: selected,
           style: IconButton.styleFrom(
-            foregroundColor: selected ? AppTheme.orange : AppTheme.ink,
+            foregroundColor: selected
+                ? AppColors.sidebarActiveText
+                : AppColors.sidebarText,
             backgroundColor: selected
-                ? AppTheme.orangeSoft
+                ? AppColors.sidebarActive
                 : Colors.transparent,
           ),
           onPressed: () => context.go(item.path),
@@ -151,39 +198,49 @@ class _NavigationTile extends StatelessWidget {
         vertical: 2,
       ),
       decoration: BoxDecoration(
-        color: selected ? AppTheme.orangeSoft : Colors.transparent,
+        color: selected ? AppColors.sidebarActive : Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadius.sm),
         border: Border(
           left: BorderSide(
-            color: selected ? AppTheme.primary : Colors.transparent,
+            // Le trait de la ligne choisie : blanc sur le menu bleu, comme sur le site.
+            color: selected ? AppColors.sidebarText : Colors.transparent,
             width: 3,
           ),
         ),
       ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-        minLeadingWidth: 28,
-        selected: selected,
-        selectedColor: AppTheme.orange,
-        iconColor: selected ? AppTheme.orange : AppTheme.gray,
-        textColor: selected ? AppTheme.orange : AppTheme.ink,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+      // Une couche transparente : on voit bien l'effet quand le doigt touche la ligne.
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+          minLeadingWidth: 28,
+          selected: selected,
+          selectedColor: AppColors.sidebarActiveText,
+          iconColor: selected
+              ? AppColors.sidebarActiveText
+              : AppColors.sidebarText,
+          textColor: selected
+              ? AppColors.sidebarActiveText
+              : AppColors.sidebarText,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+          ),
+          leading: Icon(item.icon),
+          title: Text(
+            tr(item.label),
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          onTap: () {
+            if (!persistent) Navigator.maybePop(context);
+            context.go(item.path);
+          },
         ),
-        leading: Icon(item.icon),
-        title: Text(
-          item.label,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        onTap: () {
-          if (!persistent) Navigator.maybePop(context);
-          context.go(item.path);
-        },
       ),
     );
   }
 }
 
+/// Un groupe de lignes du menu.
 class _DrawerSection extends StatelessWidget {
   const _DrawerSection(this.label);
 
@@ -194,10 +251,10 @@ class _DrawerSection extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 22, 20, 7),
       child: Text(
-        label,
+        tr(label),
         style: const TextStyle(
-          color: AppTheme.primaryDark,
-          fontSize: 11,
+          color: AppColors.sidebarText,
+          fontSize: 12,
           fontWeight: FontWeight.w800,
           letterSpacing: 1.1,
         ),

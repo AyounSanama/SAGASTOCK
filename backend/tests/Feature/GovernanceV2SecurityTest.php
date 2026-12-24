@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie les limites de chaque rôle. */
 class GovernanceV2SecurityTest extends TestCase
 {
     use RefreshDatabase;

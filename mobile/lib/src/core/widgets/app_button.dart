@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../localization/app_texts.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 
+/// Les sortes de boutons.
 enum AppButtonVariant {
   add,
   save,
@@ -16,6 +18,7 @@ enum AppButtonVariant {
   text,
 }
 
+/// Le bouton de toute l'application.
 class AppButton extends StatelessWidget {
   const AppButton({
     super.key,
@@ -192,17 +195,22 @@ class AppButton extends StatelessWidget {
   final bool compact;
   final bool trailingIcon;
 
+  /// Choisit la couleur.
   Color get _color => switch (variant) {
-    AppButtonVariant.add || AppButtonVariant.edit => AppTheme.orange,
+    // Comme sur le site : action principale orange, validation verte,
+    // danger rouge, lien orange, et tout le reste neutre.
+    AppButtonVariant.add ||
     AppButtonVariant.save ||
+    AppButtonVariant.text => AppTheme.orange,
+    AppButtonVariant.validate => AppTheme.green,
+    AppButtonVariant.delete || AppButtonVariant.archive => AppTheme.red,
+    AppButtonVariant.edit ||
+    AppButtonVariant.view ||
     AppButtonVariant.duplicate ||
-    AppButtonVariant.text => AppTheme.blue,
-    AppButtonVariant.validate || AppButtonVariant.view => AppTheme.green,
-    AppButtonVariant.delete ||
-    AppButtonVariant.archive ||
-    AppButtonVariant.cancel => AppTheme.red,
+    AppButtonVariant.cancel => AppTheme.blue,
   };
 
+  /// Un bouton rempli.
   bool get _filled => switch (variant) {
     AppButtonVariant.add ||
     AppButtonVariant.save ||
@@ -211,15 +219,27 @@ class AppButton extends StatelessWidget {
     _ => false,
   };
 
+  /// Bouton secondaire : contour gris fin, texte normal.
+  bool get _neutral => !_filled && _color == AppTheme.blue;
+
+  /// Un bouton sans fond.
   bool get _textOnly => variant == AppButtonVariant.text;
 
   @override
   Widget build(BuildContext context) {
     final callback = loading ? null : onPressed;
     final color = _color;
+    // « Précédent » et « Retour » montrent une flèche, pas la croix d'Annuler
+    // (vu au téléphone le 22/12/2026 dans la réception).
+    final icon =
+        variant == AppButtonVariant.cancel &&
+            this.icon == Icons.cancel_outlined &&
+            (label == 'Précédent' || label == 'Retour')
+        ? Icons.arrow_back_rounded
+        : this.icon;
     final height = AppSizes.buttonHeight;
     final foreground = _filled ? Colors.white : color;
-    const disabledForeground = AppColors.disabledText;
+    final disabledForeground = AppColors.disabledText;
     final content = loading
         ? SizedBox.square(
             dimension: 20,
@@ -236,7 +256,7 @@ class AppButton extends StatelessWidget {
                 Icon(icon, size: 18),
                 const SizedBox(width: AppSpacing.sm),
               ],
-              Flexible(child: Text(label, textAlign: TextAlign.center)),
+              Flexible(child: Text(tr(label), textAlign: TextAlign.center)),
               if (icon != null && trailingIcon) ...[
                 const SizedBox(width: AppSpacing.sm),
                 Icon(icon, size: 18),
@@ -251,14 +271,15 @@ class AppButton extends StatelessWidget {
       ),
       elevation: const WidgetStatePropertyAll(0),
       shape: WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
       ),
-      textStyle: const WidgetStatePropertyAll(
-        AppTypography.button,
-      ),
+      textStyle: const WidgetStatePropertyAll(AppTypography.button),
       foregroundColor: WidgetStateProperty.resolveWith(
-        (states) =>
-            states.contains(WidgetState.disabled) ? disabledForeground : foreground,
+        (states) => states.contains(WidgetState.disabled)
+            ? disabledForeground
+            : foreground,
       ),
       backgroundColor: WidgetStateProperty.resolveWith((states) {
         if (!_filled) return Colors.transparent;
@@ -266,20 +287,28 @@ class AppButton extends StatelessWidget {
           return AppColors.disabledSurface;
         }
         if (states.contains(WidgetState.pressed)) {
-          return Color.alphaBlend(const Color(0x33000000), color);
+          return Color.alphaBlend(
+            const Color(0x33000000),
+            AppColors.fill(color),
+          );
         }
         if (states.contains(WidgetState.hovered)) {
-          return Color.alphaBlend(const Color(0x14000000), color);
+          return Color.alphaBlend(
+            const Color(0x14000000),
+            AppColors.fill(color),
+          );
         }
-        return color;
+        return AppColors.fill(color);
       }),
       side: WidgetStateProperty.resolveWith((states) {
         if (_filled || _textOnly) return BorderSide.none;
         return BorderSide(
           color: states.contains(WidgetState.disabled)
               ? AppColors.border
+              : _neutral
+              ? AppColors.controlBorder
               : color,
-          width: 2,
+          width: _neutral ? 1 : 2,
         );
       }),
       overlayColor: WidgetStatePropertyAll(color.withValues(alpha: .10)),
@@ -291,7 +320,11 @@ class AppButton extends StatelessWidget {
     } else if (_filled) {
       button = FilledButton(onPressed: callback, style: style, child: content);
     } else {
-      button = OutlinedButton(onPressed: callback, style: style, child: content);
+      button = OutlinedButton(
+        onPressed: callback,
+        style: style,
+        child: content,
+      );
     }
 
     if (expanded) button = SizedBox(width: double.infinity, child: button);
@@ -304,6 +337,7 @@ class AppButton extends StatelessWidget {
   }
 }
 
+/// La couleur d'une action : enregistrer, archiver, annuler…
 enum AppActionColor { orange, blue, green, red, purple, gray }
 
 extension on AppActionColor {
@@ -317,6 +351,7 @@ extension on AppActionColor {
   };
 }
 
+/// Un bouton qui n'a qu'une image.
 class AppIconButton extends StatelessWidget {
   const AppIconButton({
     super.key,
@@ -340,10 +375,16 @@ class AppIconButton extends StatelessWidget {
       tooltip: tooltip,
       onPressed: loading ? null : onPressed,
       style: ButtonStyle(
-        minimumSize: const WidgetStatePropertyAll(Size.square(AppSizes.iconButton)),
-        fixedSize: const WidgetStatePropertyAll(Size.square(AppSizes.iconButton)),
+        minimumSize: const WidgetStatePropertyAll(
+          Size.square(AppSizes.iconButton),
+        ),
+        fixedSize: const WidgetStatePropertyAll(
+          Size.square(AppSizes.iconButton),
+        ),
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+          ),
         ),
         backgroundColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.disabled)
@@ -355,7 +396,9 @@ class AppIconButton extends StatelessWidget {
               ? AppColors.disabledText
               : actionColor,
         ),
-        overlayColor: WidgetStatePropertyAll(actionColor.withValues(alpha: .14)),
+        overlayColor: WidgetStatePropertyAll(
+          actionColor.withValues(alpha: .14),
+        ),
       ),
       icon: loading
           ? SizedBox.square(
@@ -370,9 +413,12 @@ class AppIconButton extends StatelessWidget {
   }
 }
 
-@Deprecated('Utiliser AppIconButton. Cet alias sera supprimé après la migration.')
+@Deprecated(
+  'Utiliser AppIconButton. Cet alias sera supprimé après la migration.',
+)
 typedef AppIconAction = AppIconButton;
 
+/// Le bouton rond qui flotte en bas de l'écran.
 class AppFab extends StatelessWidget {
   const AppFab({
     super.key,
@@ -392,7 +438,7 @@ class AppFab extends StatelessWidget {
     return FloatingActionButton(
       onPressed: onPressed,
       tooltip: tooltip,
-      backgroundColor: color.value,
+      backgroundColor: AppColors.fill(color.value),
       foregroundColor: Colors.white,
       shape: const CircleBorder(),
       child: Icon(icon),

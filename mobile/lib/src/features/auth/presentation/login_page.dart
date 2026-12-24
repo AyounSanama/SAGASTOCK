@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/access/application_access.dart';
-import '../../../core/config/app_config.dart';
 import '../../../core/localization/app_locale.dart';
+import '../../../core/localization/app_texts.dart';
+import '../../../core/theme/app_appearance.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_text_field.dart';
@@ -12,27 +13,35 @@ import '../../../core/widgets/pharmacare_wordmark.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../data/auth_service.dart';
 
+/// La page de connexion.
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
+/// Ce que « LoginPage » retient pendant qu'on s'en sert.
 class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _code = TextEditingController();
   final _auth = AuthService();
   bool _loading = false;
+
+  /// Vrai quand le serveur a demandé le code du téléphone.
+  bool _needsCode = false;
   String? _error;
 
   @override
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _code.dispose();
     super.dispose();
   }
 
+  /// Vérifie, puis envoie.
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -43,11 +52,16 @@ class _LoginPageState extends State<LoginPage> {
       final user = await _auth.login(
         email: _email.text.trim(),
         password: _password.text,
+        twoFactorCode: _needsCode ? _code.text.trim() : null,
       );
       if (mounted) {
         AppLocale.apply('${user['preferred_locale'] ?? 'fr'}');
+        AppAppearance.apply(user['theme_preference'] as String?);
         context.go(ApplicationAccess.landingPath(user));
       }
+    } on TwoFactorRequiredException {
+      // Le mot de passe est bon : on montre la case du code.
+      if (mounted) setState(() => _needsCode = true);
     } catch (error) {
       if (mounted) setState(() => _error = AuthService.messageFor(error));
     } finally {
@@ -71,11 +85,17 @@ class _LoginPageState extends State<LoginPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Image.asset(
-                        'assets/images/pharmacare-logo.png',
-                        height: 52,
-                        fit: BoxFit.contain,
-                        semanticLabel: 'Logo PharmaCare',
+                      // L'image a un fond blanc : on arrondit ses coins pour le mode sombre.
+                      Center(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.asset(
+                            'assets/images/pharmacare-logo.png',
+                            height: 52,
+                            fit: BoxFit.contain,
+                            semanticLabel: 'Logo PharmaCare',
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 2),
                       const PharmaCareWordmark(fontSize: 26),
@@ -84,6 +104,7 @@ class _LoginPageState extends State<LoginPage> {
                         builder: (context, _, _) => Text(
                           AppLocale.tagline,
                           textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.textMuted),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -99,20 +120,42 @@ class _LoginPageState extends State<LoginPage> {
                         prefixIcon: Icons.mail_outline,
                         validator: (value) =>
                             value == null || value.trim().isEmpty
-                            ? 'Adresse e-mail ou identifiant requis'
+                            ? tr('Adresse e-mail ou identifiant requis')
                             : null,
                       ),
                       const SizedBox(height: 8),
                       AppPasswordField(
                         label: 'Mot de passe',
                         controller: _password,
+                        // Caché au départ ; l'œil permet de voir ce qu'on écrit.
                         textInputAction: TextInputAction.done,
                         autofillHints: const [AutofillHints.password],
                         validator: (value) => value == null || value.isEmpty
-                            ? 'Mot de passe requis'
+                            ? tr('Mot de passe requis')
                             : null,
                         onSubmitted: (_) => _submit(),
                       ),
+                      if (_needsCode) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          tr(
+                            'Écrivez le code affiché par votre application d’authentification, ou un code de secours.',
+                          ),
+                          style: AppTypography.secondary,
+                        ),
+                        const SizedBox(height: 8),
+                        AppTextField(
+                          label: 'Code à 6 chiffres',
+                          controller: _code,
+                          prefixIcon: Icons.shield_outlined,
+                          autofillHints: const [AutofillHints.oneTimeCode],
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? tr('Code requis')
+                              : null,
+                          onSubmitted: (_) => _submit(),
+                        ),
+                      ],
                       if (_error != null)
                         Container(
                           margin: const EdgeInsets.only(top: AppSpacing.sm),
@@ -127,7 +170,7 @@ class _LoginPageState extends State<LoginPage> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.error_outline,
                                 size: 18,
                                 color: AppColors.danger,
@@ -135,7 +178,7 @@ class _LoginPageState extends State<LoginPage> {
                               const SizedBox(width: AppSpacing.sm),
                               Expanded(
                                 child: Text(
-                                  _error!,
+                                  tr(_error!),
                                   style: AppTypography.secondary.copyWith(
                                     color: AppColors.danger,
                                   ),
@@ -161,16 +204,6 @@ class _LoginPageState extends State<LoginPage> {
                         expanded: true,
                         onPressed: _submit,
                       ),
-                      // Builds de test : adresse du serveur modifiable.
-                      if (AppConfig.runtimeOverrideAllowed)
-                        Center(
-                          child: AppButton.text(
-                            compact: true,
-                            label: 'Paramètres serveur',
-                            icon: Icons.dns_outlined,
-                            onPressed: () => context.push('/server-settings'),
-                          ),
-                        ),
                     ],
                   ),
                 ),

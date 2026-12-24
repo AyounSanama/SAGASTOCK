@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
 
+/// La barre des filtres.
 class AppFilterBar extends StatelessWidget {
-  const AppFilterBar({super.key, required this.children, this.actions = const []});
+  const AppFilterBar({
+    super.key,
+    required this.children,
+    this.actions = const [],
+  });
 
   final List<Widget> children;
   final List<Widget> actions;
@@ -33,16 +38,33 @@ class AppFilterBar extends StatelessWidget {
         child: compact
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [fields, if (actions.isNotEmpty) ...[const SizedBox(height: AppSpacing.md), Wrap(spacing: AppSpacing.sm, runSpacing: AppSpacing.sm, children: actions)]],
+                children: [
+                  fields,
+                  if (actions.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: actions,
+                    ),
+                  ],
+                ],
               )
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
-                children: [Expanded(child: fields), if (actions.isNotEmpty) ...[const SizedBox(width: AppSpacing.md), Wrap(spacing: AppSpacing.sm, children: actions)]],
+                children: [
+                  Expanded(child: fields),
+                  if (actions.isNotEmpty) ...[
+                    const SizedBox(width: AppSpacing.md),
+                    Wrap(spacing: AppSpacing.sm, children: actions),
+                  ],
+                ],
               ),
       );
     },
   );
 
+  /// Met un espace entre les éléments.
   static List<Widget> _separated(List<Widget> values) => [
     for (var index = 0; index < values.length; index++) ...[
       if (index > 0) const SizedBox(height: AppSpacing.md),

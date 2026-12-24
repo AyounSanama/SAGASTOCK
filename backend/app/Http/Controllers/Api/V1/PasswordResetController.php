@@ -8,15 +8,19 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rules\Password as PasswordRule;
 use App\Support\PasswordPolicy;
+/** Le mot de passe oublié. */
 class PasswordResetController extends Controller {
+    /** Envoie le lien par e-mail. La réponse ne dit jamais si le compte existe. */
     public function forgot(Request $request): JsonResponse {
+        $request->merge(['email'=>mb_strtolower(trim((string) $request->string('email')))]);
         $data=$request->validate(['email'=>['required','email']]);
         Password::sendResetLink(['email'=>$data['email']]);
         return response()->json(['message'=>'Si un compte correspond à cette adresse, un lien de réinitialisation a été envoyé.']);
     }
+    /** Enregistre le nouveau mot de passe. */
     public function reset(Request $request): JsonResponse {
+        $request->merge(['email'=>mb_strtolower(trim((string) $request->string('email')))]);
         $data=$request->validate(['email'=>['required','email'],'token'=>['required','string'],'password'=>['required','confirmed',PasswordPolicy::rule()]]);
         $status=Password::reset($data,function(User $user,string $password){$user->forceFill(['password'=>Hash::make($password),'must_change_password'=>false,'password_changed_at'=>now()])->setRememberToken(Str::random(60));$user->save();$user->tokens()->delete();event(new PasswordReset($user));});
         if($status!==Password::PASSWORD_RESET)return response()->json(['message'=>'Le lien est invalide ou a expiré.'],422);

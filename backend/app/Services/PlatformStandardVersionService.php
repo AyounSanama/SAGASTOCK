@@ -8,8 +8,10 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
+/** Garde les versions d'un modèle de réglages. */
 class PlatformStandardVersionService
 {
+    /** Crée la première version. */
     public function createInitial(PlatformStandard $standard, User $actor, ?string $notes = null): PlatformStandardVersion
     {
         return $standard->versions()->create([
@@ -18,6 +20,7 @@ class PlatformStandardVersionService
         ]);
     }
 
+    /** Met à jour le brouillon, ou en crée un. */
     public function captureDraft(PlatformStandard $standard, User $actor, ?string $notes = null): PlatformStandardVersion
     {
         $latest = $standard->versions()->latest('version_number')->first();
@@ -33,6 +36,7 @@ class PlatformStandardVersionService
         ]);
     }
 
+    /** Met le brouillon en service et range l’ancienne version. */
     public function publish(PlatformStandard $standard, PlatformStandardVersion $version, User $actor): void
     {
         if ($version->platform_standard_id !== $standard->id || $version->status !== 'draft') {
@@ -46,6 +50,7 @@ class PlatformStandardVersionService
         });
     }
 
+    /** Revient à une ancienne version. */
     public function rollback(PlatformStandard $standard, PlatformStandardVersion $source, User $actor, ?string $notes = null): PlatformStandardVersion
     {
         if ($source->platform_standard_id !== $standard->id || $source->status !== 'archived') {
@@ -65,6 +70,7 @@ class PlatformStandardVersionService
         });
     }
 
+    /** Une photo du modèle à cet instant. */
     private function snapshot(PlatformStandard $standard): array
     {
         return $standard->only(['category', 'code', 'name', 'description', 'definition', 'is_active']);

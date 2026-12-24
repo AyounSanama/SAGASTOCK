@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../database/app_database.dart';
 
+/// Déplace les envois d'une ancienne version vers la nouvelle file d'attente.
 class LegacyOutboxMigrator {
   LegacyOutboxMigrator({
     required this.database,
@@ -26,8 +27,11 @@ class LegacyOutboxMigrator {
     'offline_clinical_outbox_v2': 'clinical',
     'offline_inventory_outbox': 'inventories',
     'offline_order_outbox': 'orders',
+    // Les réceptions gardées par l'ancienne version (coffre du téléphone).
+    'offline_receipt_outbox': 'receipts',
   };
 
+  /// Déplace les anciens envois, une seule fois.
   Future<int> migrate() async {
     final cachedUser = await _read('cached_user');
     if (cachedUser == null) return 0;
@@ -79,16 +83,20 @@ class LegacyOutboxMigrator {
     return migrated;
   }
 
+  /// Retrouve l'organisation dans l'adresse.
   String? _organizationFrom(String endpoint) =>
       RegExp(r'/organizations/([^/]+)').firstMatch(endpoint)?.group(1);
 
+  /// Dit si l'identifiant a la bonne forme.
   bool _validUuid(String value) => RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
   ).hasMatch(value);
 
+  /// Lit dans le coffre du téléphone.
   Future<String?> _read(String key) =>
       _readSecureValue?.call(key) ?? _storage.read(key: key);
 
+  /// Efface du coffre du téléphone.
   Future<void> _delete(String key) =>
       _deleteSecureValue?.call(key) ?? _storage.delete(key: key);
 }

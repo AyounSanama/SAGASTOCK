@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Http\Controllers\Concerns\ChecksStockAccess;
+use App\Http\Controllers\Concerns\FindsUserSites;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\Site;
@@ -17,11 +19,18 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Illuminate\View\View;
+use App\Support\FormFields;
 
+/** Le stock : entrées, sorties, transferts et lots bloqués. */
 class StockController extends Controller
 {
-    private const MOVEMENT_LABELS = [
+    use ChecksStockAccess;
+    use FindsUserSites;
+    /** Le nom en français de chaque type de mouvement (aussi utilisé par le tableau de bord). */
+    public const MOVEMENT_LABELS = [
         'opening' => 'Stock initial',
         'receipt' => 'Réception pharmaceutique',
         'entry' => 'Autre entrée',
@@ -38,6 +47,7 @@ class StockController extends Controller
         'destruction' => 'Destruction',
     ];
 
+    /** Trouve l’organisation de la personne, puis montre le stock. */
     public function home(Request $request): RedirectResponse
     {
         $organization = $this->scopes->organizations($request->user())
@@ -51,6 +61,7 @@ class StockController extends Controller
 
     public function __construct(private StockLedgerService $ledger, private UserScopeService $scopes, private ModuleActivationService $modules, private AuditService $audit) {}
 
+    /** Montre le stock. */
     public function index(Request $request, Organization $organization): View
     {
         $this->access($request, $organization, 'stocks.view');
@@ -58,32 +69,33 @@ class StockController extends Controller
         $sites = Site::with('healthFacility')->whereIn('id', $siteIds)->orderBy('name')->get();
         $balanceQuery = StockBalance::where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
             ->when($request->input('site_id'), fn ($q, $id) => $q->where('site_id', $id))
-            ->when($request->string('search')->toString(), fn ($q, $search) => $q->whereHas('product', fn ($p) => $p->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%")))
+            ->when($request->string('search')->toString(), fn ($q, $search) => $q->whereHas('product', fn ($p) => $p->whereContains(['name', 'code'], $search)))
             ->when($request->boolean('available_only'), fn ($q) => $q->whereRaw('(theoretical_quantity - reserved_quantity) > 0'))
             ->when($request->input('expiry'), function ($q, $expiry) {
                 $q->whereHas('batch', fn ($batch) => match ($expiry) {
-                    'expired' => $batch->whereDate('expires_on', '<', today()),
-                    'soon' => $batch->whereBetween('expires_on', [today(), today()->addMonths(3)]),
+                    'expired' => $batch->whereDate('expires_on', '<', \App\Support\LocalTime::today()),
+                    'soon' => $batch->whereBetween('expires_on', [\App\Support\LocalTime::today(), \App\Support\LocalTime::today()->addMonths(3)]),
                     default => $batch,
                 });
             });
         $balances = (clone $balanceQuery)->with(['site', 'product', 'batch'])->orderByDesc('last_movement_at')->paginate(25)->withQueryString();
-        $movements = StockMovement::with(['site', 'product', 'batch'])->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
+        $movements = StockMovement::with(['site', 'product', 'batch'])->withExists('compensation')->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
             ->when($request->input('site_id'), fn ($q, $id) => $q->where('site_id', $id))
             ->when($request->input('movement_type'), fn ($q, $type) => $q->where('movement_type', $type))
             ->latest('validated_at')->limit(50)->get();
         $stats = [
             'lines' => (clone $balanceQuery)->count(),
             'quantity' => (float) (clone $balanceQuery)->sum('theoretical_quantity'),
-            'expiring' => (clone $balanceQuery)->whereHas('batch', fn ($q) => $q->whereBetween('expires_on', [today(), today()->addMonths(3)]))->count(),
-            'expired' => (clone $balanceQuery)->whereHas('batch', fn ($q) => $q->whereDate('expires_on', '<', today()))->count(),
+            'expiring' => (clone $balanceQuery)->whereHas('batch', fn ($q) => $q->whereBetween('expires_on', [\App\Support\LocalTime::today(), \App\Support\LocalTime::today()->addMonths(3)]))->count(),
+            'expired' => (clone $balanceQuery)->whereHas('batch', fn ($q) => $q->whereDate('expires_on', '<', \App\Support\LocalTime::today()))->count(),
         ];
         $fefoPriorities = StockBalance::with(['site', 'product', 'batch'])->where('stock_balances.organization_id', $organization->id)->whereIn('stock_balances.site_id', $siteIds)
             ->whereRaw('(stock_balances.theoretical_quantity - stock_balances.reserved_quantity) > 0')
-            ->whereHas('batch', fn ($q) => $q->where('status', 'available')->whereDate('expires_on', '>=', today()))
+            ->whereHas('batch', fn ($q) => $q->where('status', 'available')->whereDate('expires_on', '>=', \App\Support\LocalTime::today()))
             ->join('batches', 'batches.id', '=', 'stock_balances.batch_id')
             ->orderBy('batches.expires_on')->select('stock_balances.*')->limit(8)->get();
-        $movementProducts = $organization->products()->with([
+        // Seulement les médicaments de la Liste standard des sites (et ceux encore en stock).
+        $movementProducts = app(\App\Services\SiteProductScope::class)->forMovements($organization, $siteIds)->with([
             'batches' => fn ($q) => $q->whereIn('status', ['available', 'quarantine'])->orderBy('expires_on'),
         ])->where('is_active', true)->orderBy('name')->get();
         $transfers = Transfer::with(['sourceSite', 'destinationSite', 'items.product', 'items.batch'])
@@ -97,6 +109,7 @@ class StockController extends Controller
         return view('stocks.index', compact('organization', 'sites', 'balances', 'movements', 'stats', 'fefoPriorities', 'movementProducts', 'transfers', 'holds') + ['movementLabels' => self::MOVEMENT_LABELS]);
     }
 
+    /** Ouvre la page pour créer un mouvement de stock. */
     public function createMovement(Request $request, Organization $organization): View
     {
         $this->access($request, $organization, 'stocks.manage');
@@ -105,38 +118,52 @@ class StockController extends Controller
         return view('stocks.create-movement', [
             'organization' => $organization,
             'sites' => Site::with('healthFacility')->whereIn('id', $siteIds)->orderBy('name')->get(),
-            'products' => $organization->products()->with(['batches' => fn ($q) => $q->whereIn('status', ['available', 'quarantine'])->orderBy('expires_on')])->where('is_active', true)->orderBy('name')->get(),
+            'products' => app(\App\Services\SiteProductScope::class)->forMovements($organization, $siteIds)->with(['batches' => fn ($q) => $q->whereIn('status', ['available', 'quarantine'])->orderBy('expires_on')])->where('is_active', true)->orderBy('name')->get(),
             'movementLabels' => self::MOVEMENT_LABELS,
         ]);
     }
 
+    /** Crée un mouvement de stock, après avoir vérifié les informations. */
     public function storeMovement(Request $request, Organization $organization): RedirectResponse
     {
         $this->access($request, $organization, 'stocks.manage');
-        $data = $request->validate(['site_id' => ['required', 'uuid'], 'batch_id' => ['required', 'uuid'], 'movement_type' => ['required', 'in:opening,receipt,entry,issue,return_in,return_out,adjustment_in,adjustment_out,loss,damage,expiry,quarantine,quarantine_release,destruction'], 'quantity' => ['required', 'numeric', 'gt:0'], 'reason' => ['nullable', 'string', 'max:2000']]);
+        $data = $request->validate(['site_id' => ['required', 'uuid'], ...\App\Services\StockBatchResolver::rules(), 'movement_type' => ['required', 'in:opening,receipt,entry,issue,return_in,return_out,adjustment_in,adjustment_out,loss,damage,expiry,quarantine,quarantine_release,destruction'], 'quantity' => FormFields::number(), 'reason' => ['nullable', 'string', 'max:2000']]);
         if (in_array($data['movement_type'], ['adjustment_in', 'adjustment_out', 'loss', 'damage', 'expiry', 'quarantine', 'destruction'], true)) {
-            $request->validate(['reason' => ['required', 'string', 'min:5']]);
+            $request->validate(['reason' => FormFields::reason()]);
         }
         $site = $this->site($request, $organization, $data['site_id']);
-        $batch = $organization->batches()->findOrFail($data['batch_id']);
-        $movement = $this->ledger->record($organization, $site, $batch, $data['movement_type'], $data['quantity'], $request->user()->id, ['reason' => $data['reason'] ?? null]);
+        $batch = app(\App\Services\StockBatchResolver::class)->resolve($organization, $data);
+        $movement = $this->explain(fn () => $this->ledger->recordFromForm($organization, $site, $batch, $data['movement_type'], $data['quantity'], $request->user()->id, $data['reason'] ?? null));
         $this->audit->record($request, 'stock.movement.validated', $movement);
 
         return redirect()->route('organizations.stocks.index', $organization)
             ->with('status', 'Mouvement validé et solde du stock recalculé avec succès.');
     }
 
+    /** Un refus du stock (déjà compensé, inventaire en cours…) devient une phrase sur la page. */
+    private function explain(\Closure $action): mixed
+    {
+        try {
+            return $action();
+        } catch (HttpException $refusal) {
+            throw_unless(in_array($refusal->getStatusCode(), [422, 423], true) && $refusal->getMessage() !== '', $refusal);
+            throw ValidationException::withMessages(['movement' => $refusal->getMessage()]);
+        }
+    }
+
+    /** Corrige une erreur avec un mouvement contraire. On n’efface jamais. */
     public function compensate(Request $request, Organization $organization, StockMovement $movement): RedirectResponse
     {
         $this->access($request, $organization, 'stocks.adjust');
         abort_unless($movement->organization_id === $organization->id && $this->siteIds($request, $organization)->contains($movement->site_id), 404);
-        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000']]);
-        $correction = $this->ledger->compensate($movement, $data['reason'], $request->user()->id);
+        $data = $request->validate(['reason' => FormFields::reason()]);
+        $correction = $this->explain(fn () => $this->ledger->compensate($movement, $data['reason'], $request->user()->id));
         $this->audit->record($request, 'stock.movement.compensated', $correction, [], ['original_id' => $movement->id]);
 
         return back()->with('status', 'Mouvement compensatoire créé ; le registre original est conservé.');
     }
 
+    /** Crée un transfert, après avoir vérifié les informations. */
     public function storeTransfer(Request $request, Organization $organization): RedirectResponse
     {
         $this->access($request, $organization, 'transfers.manage');
@@ -145,7 +172,7 @@ class StockController extends Controller
             'source_site_id' => ['required', 'uuid', 'different:destination_site_id'],
             'destination_site_id' => ['required', 'uuid'],
             'batch_id' => ['required', 'uuid'],
-            'quantity' => ['required', 'numeric', 'gt:0'],
+            'quantity' => FormFields::number(),
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
         $source = $this->site($request, $organization, $data['source_site_id']);
@@ -169,6 +196,7 @@ class StockController extends Controller
         return back()->with('status', 'Transfert créé en brouillon.');
     }
 
+    /** Fait partir le transfert : le stock baisse au départ. */
     public function dispatchTransfer(Request $request, Organization $organization, Transfer $transfer): RedirectResponse
     {
         $this->access($request, $organization, 'transfers.manage');
@@ -179,6 +207,7 @@ class StockController extends Controller
         return back()->with('status', 'Transfert expédié et stock source débité.');
     }
 
+    /** Reçoit le transfert : le stock monte à l’arrivée. */
     public function receiveTransfer(Request $request, Organization $organization, Transfer $transfer): RedirectResponse
     {
         $this->access($request, $organization, 'transfers.manage');
@@ -190,54 +219,35 @@ class StockController extends Controller
         return back()->with('status', 'Transfert réceptionné et stock destination crédité.');
     }
 
+    /** Bloque des boîtes : personne ne peut les utiliser. */
     public function storeHold(Request $request, Organization $organization): RedirectResponse
     {
         $this->access($request, $organization, 'stocks.adjust');
         $data = $request->validate([
             'site_id' => ['required', 'uuid'], 'batch_id' => ['required', 'uuid'],
             'hold_type' => ['required', Rule::in(['quarantine', 'destruction'])],
-            'quantity' => ['required', 'numeric', 'gt:0'],
-            'reason' => ['required', 'string', 'min:5', 'max:2000'],
+            'quantity' => FormFields::number(),
+            'reason' => FormFields::reason(),
         ]);
         $site = $this->site($request, $organization, $data['site_id']);
         $batch = $organization->batches()->findOrFail($data['batch_id']);
-        $movement = $this->ledger->record($organization, $site, $batch, $data['hold_type'], $data['quantity'], $request->user()->id, ['reason' => $data['reason']]);
-        $hold = StockHold::create([
-            ...$data, 'organization_id' => $organization->id, 'created_by' => $request->user()->id,
-            'status' => $data['hold_type'] === 'destruction' ? 'completed' : 'active',
-        ]);
+        [$movement, $hold] = $this->explain(fn () => $this->ledger->hold($organization, $site, $batch, $data['hold_type'], $data['quantity'], $request->user()->id, $data['reason']));
         $this->audit->record($request, 'stock.hold.created', $hold, [], ['movement_id' => $movement->id]);
 
         return back()->with('status', $data['hold_type'] === 'destruction' ? 'Destruction enregistrée.' : 'Lot placé en quarantaine.');
     }
 
+    /** Débloque des boîtes. */
     public function releaseHold(Request $request, Organization $organization, StockHold $hold): RedirectResponse
     {
         $this->access($request, $organization, 'stocks.adjust');
         abort_unless($hold->organization_id === $organization->id && $this->siteIds($request, $organization)->contains($hold->site_id), 404);
         abort_unless($hold->hold_type === 'quarantine' && $hold->status === 'active', 422, 'Seule une quarantaine active peut être libérée.');
-        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:2000']]);
-        $movement = $this->ledger->record($organization, $hold->site, $hold->batch, 'quarantine_release', $hold->quantity, $request->user()->id, ['reason' => $data['reason']]);
+        $data = $request->validate(['reason' => FormFields::reason()]);
+        $movement = $this->explain(fn () => $this->ledger->record($organization, $hold->site, $hold->batch, 'quarantine_release', $hold->quantity, $request->user()->id, ['reason' => $data['reason'], 'reference_type' => 'stock_hold', 'reference_id' => $hold->id]));
         $hold->update(['status' => 'released', 'released_by' => $request->user()->id, 'released_at' => now()]);
         $this->audit->record($request, 'stock.hold.released', $hold, [], ['movement_id' => $movement->id, 'reason' => $data['reason']]);
 
         return back()->with('status', 'Quarantaine libérée et quantité réintégrée au stock.');
-    }
-
-    private function access(Request $request, Organization $organization, string $permission): void
-    {
-        abort_unless($request->user()->hasPermission($permission), 403);
-        abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(), 404);
-        abort_unless($this->modules->isEnabled('stocks', $organization->id), 403, 'Le module Stocks est désactivé.');
-    }
-
-    private function siteIds(Request $request, Organization $organization)
-    {
-        return $this->scopes->sites($request->user())->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))->pluck('id');
-    }
-
-    private function site(Request $request, Organization $organization, string $id): Site
-    {
-        return $this->scopes->sites($request->user())->whereKey($id)->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))->firstOrFail();
     }
 }

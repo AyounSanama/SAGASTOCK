@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
+/** Vérifie les réglages écrits à la main. */
 class ManualOrganizationConfigurationTest extends TestCase
 {
     use RefreshDatabase;

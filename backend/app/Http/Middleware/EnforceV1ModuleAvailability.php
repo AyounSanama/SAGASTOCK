@@ -8,10 +8,18 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/** Ferme les modules qui ne font pas partie de la version 1. */
 class EnforceV1ModuleAvailability
 {
     use ResolvesAuthenticatedUser;
 
+    /** Vrai si la page « Produits » du site est fermée à ce rôle (la FOSA). */
+    public static function hidesProductsPage(?string $role): bool
+    {
+        return in_array($role, [GovernanceService::SITE_ADMIN, GovernanceService::SITE_USER], true);
+    }
+
+    /** Laisse passer les modules ouverts, refuse les autres. */
     public function handle(Request $request, Closure $next): Response
     {
         $user = $this->authenticatedUser($request);
@@ -28,7 +36,7 @@ class EnforceV1ModuleAvailability
 
         // FOSA : menu « Produits » masqué (P-07). L'API catalogue reste ouverte :
         // le mobile en a besoin pour la dispensation, les entrées et l'inventaire.
-        if (in_array($role, [GovernanceService::SITE_ADMIN, GovernanceService::SITE_USER], true) && $path === 'products') {
+        if ($path === 'products' && self::hidesProductsPage($role)) {
             return $this->refuse($request);
         }
 
@@ -42,11 +50,20 @@ class EnforceV1ModuleAvailability
             return $this->refuse($request);
         }
 
+        // Admin Projet et inventaires : il lit, valide ou refuse seulement.
+        // Créer, démarrer, compter et soumettre restent à la FOSA (22/12/2026).
+        if ($role === GovernanceService::PROJECT_ADMIN && ! $request->isMethodSafe()
+            && preg_match('#^(?:api/v1/)?organizations/[^/]+/inventories(?:/|$)#', $path)
+            && ! preg_match('#/inventories/[^/]+/validate$#', $path)) {
+            return $this->refuse($request);
+        }
+
         if ($this->isInfrastructurePath($path) || $this->isAllowed($request, $role, $path)) return $next($request);
 
         return $this->refuse($request);
     }
 
+    /** Répond que ce module n’est pas encore ouvert. */
     private function refuse(Request $request): Response
     {
         $message = 'Ce module n’est pas disponible dans la version de test actuelle de PharmaCare.';
@@ -55,6 +72,7 @@ class EnforceV1ModuleAvailability
             : response()->view('errors.403', ['message' => $message], 403);
     }
 
+    /** Dit si cette adresse est ouverte dans la version 1. */
     private function isAllowed(Request $request, string $role, string $path): bool
     {
         if (str_starts_with($path, 'api/')) {
@@ -82,10 +100,13 @@ class EnforceV1ModuleAvailability
         }
         if (preg_match('#^organizations/[^/]+/catalog/lists(?:/|$)#', $path)) return true;
         if (preg_match('#^organizations/[^/]+/catalog(?:/|$)#', $path)) return false;
+        // Les adresses longues permises à ce rôle (liste dans config/pharmacare_v1.php).
+        if (collect(config("pharmacare_v1.web_patterns.$role", []))->contains(fn ($pattern) => preg_match($pattern, $path) === 1)) return true;
         $root = explode('/', $path)[0] ?? '';
         return in_array($root, config("pharmacare_v1.web_paths.$role", []), true);
     }
 
+    /** Les adresses toujours ouvertes : connexion, mot de passe oublié… */
     private function isInfrastructurePath(string $path): bool
     {
         return $path === '' || preg_match('#^(?:login|logout|forgot-password|reset-password|change-password|up|sanctum)(?:/|$)#', $path) === 1;

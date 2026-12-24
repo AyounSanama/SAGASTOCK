@@ -18,8 +18,9 @@ class EnforcePasswordChange
 
     private const API_ALLOWED = ['api/v1/auth/password', 'api/v1/auth/logout', 'api/v1/auth/me', 'api/v1/health'];
 
-    private const WEB_ALLOWED = ['profile', 'profile/password', 'profile/locale', 'logout'];
+    private const WEB_ALLOWED = ['profile', 'profile/password', 'profile/locale', 'profile/theme', 'logout'];
 
+    /** Tant que le mot de passe est provisoire, seule la page de changement s’ouvre. */
     public function handle(Request $request, Closure $next): Response
     {
         $user = $this->authenticatedUser($request);

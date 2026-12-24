@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+// Dit si une organisation travaille dans un ou plusieurs pays.
 return new class extends Migration {
     public function up(): void
     {

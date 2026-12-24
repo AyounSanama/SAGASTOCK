@@ -18,6 +18,7 @@ class EnsureAccountIsActive
 {
     use ResolvesAuthenticatedUser;
 
+    /** Déconnecte la personne si son compte est fermé. */
     public function handle(Request $request, Closure $next): Response
     {
         $user = $this->authenticatedUser($request);
@@ -41,6 +42,7 @@ class EnsureAccountIsActive
         return redirect()->route('login')->withErrors(['login' => $reason]);
     }
 
+    /** Dit pourquoi le compte est fermé, ou rien s’il est ouvert. */
     public static function blockingReason(User $user): ?string
     {
         if (! $user->is_active || $user->trashed()) {

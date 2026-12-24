@@ -1,3 +1,4 @@
+// Vérifie le formulaire d'une FOSA.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/features/structures/presentation/facilities_page.dart';
 

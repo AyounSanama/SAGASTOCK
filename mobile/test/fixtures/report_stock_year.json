@@ -1,0 +1,125 @@
+{
+    "type": "stock",
+    "title": "Stock et consommation",
+    "period": {
+        "kind": "year",
+        "kind_label": "Annuel",
+        "label": "Année 2026",
+        "start": "2026-01-01",
+        "end": "2026-12-31"
+    },
+    "generated_at": "2026-12-22T15:31:38+00:00",
+    "generated_by": "Responsable FOSA",
+    "scope": {
+        "organization": "ONG Essai Santé",
+        "sites": [
+            "Pharmacie Essai Cameroun"
+        ],
+        "label": "Pharmacie Essai Cameroun"
+    },
+    "summary": [
+        {
+            "label": "Sorties de la période",
+            "value": 0,
+            "unit": "unités"
+        },
+        {
+            "label": "Entrées de la période",
+            "value": 0,
+            "unit": "unités"
+        },
+        {
+            "label": "Stock en fin de période",
+            "value": 0,
+            "unit": "unités"
+        }
+    ],
+    "sections": [
+        {
+            "title": "Consommation par produit",
+            "columns": [
+                {
+                    "key": "code",
+                    "label": "Code",
+                    "type": "text"
+                },
+                {
+                    "key": "product",
+                    "label": "Produit",
+                    "type": "text"
+                },
+                {
+                    "key": "opening",
+                    "label": "Stock initial",
+                    "type": "quantity"
+                },
+                {
+                    "key": "entries",
+                    "label": "Entrées",
+                    "type": "quantity"
+                },
+                {
+                    "key": "exits",
+                    "label": "Sorties",
+                    "type": "quantity"
+                },
+                {
+                    "key": "adjustments",
+                    "label": "Ajustements",
+                    "type": "quantity"
+                },
+                {
+                    "key": "closing",
+                    "label": "Stock final",
+                    "type": "quantity"
+                }
+            ],
+            "rows": [],
+            "totals": {
+                "code": "Total",
+                "opening": 0,
+                "entries": 0,
+                "exits": 0,
+                "adjustments": 0,
+                "closing": 0
+            },
+            "empty": "Aucun mouvement de stock."
+        },
+        {
+            "title": "Lots en stock à ce jour",
+            "columns": [
+                {
+                    "key": "product",
+                    "label": "Produit",
+                    "type": "text"
+                },
+                {
+                    "key": "batch",
+                    "label": "Lot",
+                    "type": "text"
+                },
+                {
+                    "key": "expires_on",
+                    "label": "Péremption",
+                    "type": "date"
+                },
+                {
+                    "key": "site",
+                    "label": "Site",
+                    "type": "text"
+                },
+                {
+                    "key": "quantity",
+                    "label": "Quantité",
+                    "type": "quantity"
+                }
+            ],
+            "rows": [],
+            "totals": {
+                "product": "Total",
+                "quantity": 0
+            },
+            "empty": "Aucun lot en stock."
+        }
+    ]
+}

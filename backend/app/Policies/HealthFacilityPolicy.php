@@ -20,6 +20,7 @@ class HealthFacilityPolicy
         private readonly GovernanceService $governance,
     ) {}
 
+    /** Peut voir cette FOSA ? Sinon, on répond « introuvable ». */
     public function view(User $actor, HealthFacility $facility): Response
     {
         return $this->scopes->facilityIds($actor)->contains($facility->id) ? Response::allow() : Response::denyAsNotFound();

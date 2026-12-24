@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/connectivity/connectivity_service.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_badge.dart';
+import '../../../core/widgets/account_actions_menu.dart';
 import '../../users/presentation/coordination_account_sheet.dart';
 import '../data/coordination_service.dart';
 
@@ -12,12 +13,16 @@ import '../data/coordination_service.dart';
 class CoordinationPage extends StatefulWidget {
   const CoordinationPage({
     this.organizationId,
+    this.initialTab = 0,
     this.service,
     this.connectivity,
     super.key,
   });
 
   final String? organizationId;
+
+  /// L'onglet à ouvrir en premier (1 : « À valider »).
+  final int initialTab;
   final CoordinationService? service;
   final ConnectivityService? connectivity;
 
@@ -25,13 +30,18 @@ class CoordinationPage extends StatefulWidget {
   State<CoordinationPage> createState() => _CoordinationPageState();
 }
 
+/// Ce que « CoordinationPage » retient pendant qu'on s'en sert.
 class _CoordinationPageState extends State<CoordinationPage>
     with SingleTickerProviderStateMixin {
   late final CoordinationService _service =
       widget.service ?? CoordinationService();
   late final ConnectivityService _connectivity =
       widget.connectivity ?? ConnectivityService();
-  late final TabController _tabs = TabController(length: 4, vsync: this);
+  late final TabController _tabs = TabController(
+    length: 4,
+    initialIndex: widget.initialTab,
+    vsync: this,
+  );
   Map<String, dynamic> _data = const {};
   bool _loading = true;
   bool _online = true;
@@ -41,15 +51,24 @@ class _CoordinationPageState extends State<CoordinationPage>
   @override
   void initState() {
     super.initState();
+    // Glisser d'un onglet à l'autre redessine l'écran (bouton « + »).
+    _tabs.addListener(_onTabChanged);
     _load();
   }
 
   @override
   void dispose() {
+    _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
     super.dispose();
   }
 
+  /// L'onglet a changé : on redessine pour montrer ou cacher le bouton « + ».
+  void _onTabChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -77,30 +96,43 @@ class _CoordinationPageState extends State<CoordinationPage>
     }
   }
 
+  /// Range la réponse en lignes.
   List<Map<String, dynamic>> _list(String key) =>
       (_data[key] as List? ?? const [])
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .toList(growable: false);
 
+  /// Les chiffres.
   Map<String, dynamic> get _stats =>
       Map<String, dynamic>.from(_data['stats'] as Map? ?? const {});
+
+  /// La coordination.
   Map<String, dynamic> get _mission =>
       Map<String, dynamic>.from(_data['mission'] as Map? ?? const {});
+
+  /// Dit si la personne peut agir.
   bool get _canAct => _data['can_act'] == true;
+
+  /// Les FOSA qui attendent.
   List<Map<String, dynamic>> get _pending => _list('facilities')
       .where((facility) => facility['validation_status'] == 'pending')
       .toList(growable: false);
 
-  Future<void> _run(Future<void> Function() action, String success) async {
+  /// Fait l'action, montre le résultat, puis recharge.
+  /// [action] rend vrai si le serveur a reçu la décision, faux si elle
+  /// attend le réseau (gardée sur le téléphone).
+  Future<void> _run(Future<bool> Function() action, String success) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await action();
+      final online = await action();
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(success)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(online ? success : CoordinationService.queuedMessage),
+        ),
+      );
       await _load();
     } on CoordinationActionException catch (error) {
       if (mounted) {
@@ -113,15 +145,18 @@ class _CoordinationPageState extends State<CoordinationPage>
     }
   }
 
+  /// Demande le motif.
   Future<String?> _askReason({
     required String title,
     required String help,
     required String confirm,
   }) => showDialog<String>(
     context: context,
-    builder: (context) => _ReasonDialog(title: title, help: help, confirm: confirm),
+    builder: (context) =>
+        _ReasonDialog(title: title, help: help, confirm: confirm),
   );
 
+  /// Dit non, avec un motif.
   Future<void> _refuse(Map<String, dynamic> facility) async {
     final reason = await _askReason(
       title: 'Refuser ${facility['name']}',
@@ -136,6 +171,7 @@ class _CoordinationPageState extends State<CoordinationPage>
     );
   }
 
+  /// Met en pause, avec un motif.
   Future<void> _suspend(Map<String, dynamic> facility) async {
     final reason = await _askReason(
       title: 'Suspendre ${facility['name']}',
@@ -150,35 +186,30 @@ class _CoordinationPageState extends State<CoordinationPage>
     );
   }
 
-  Future<void> _toggleAccount(Map<String, dynamic> account) async {
-    final active = account['is_active'] == true;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(active ? 'Suspendre ce compte ?' : 'Réactiver ce compte ?'),
-        content: Text('${account['name']} (${account['username']})'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(active ? 'Suspendre' : 'Réactiver'),
-          ),
-        ],
+  /// Allume, éteint ou débloque un compte.
+  Future<void> _accountAction(
+    Map<String, dynamic> account,
+    AccountAction action,
+  ) {
+    final id = '${account['id']}';
+    return switch (action) {
+      AccountAction.unlock => _run(
+        () => _service.unlockAccount(id),
+        'Compte débloqué. La personne peut se reconnecter.',
       ),
-    );
-    if (confirmed != true) return;
-    await _run(
-      () => _service.setAccountActive('${account['id']}', active: !active),
-      active ? 'Compte suspendu.' : 'Compte réactivé.',
-    );
+      AccountAction.suspend => _run(
+        () => _service.setAccountActive(id, active: false),
+        'Compte désactivé.',
+      ),
+      AccountAction.reactivate => _run(
+        () => _service.setAccountActive(id, active: true),
+        'Compte réactivé.',
+      ),
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    final country = '${_mission['country'] ?? ''}';
     final facilities = _list('facilities');
     final accounts = _list('accounts');
     return Scaffold(
@@ -210,9 +241,7 @@ class _CoordinationPageState extends State<CoordinationPage>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          country.isEmpty
-                              ? 'Admin Coordination'
-                              : 'Admin Coordination, $country',
+                          'Admin Coordination',
                           style: const TextStyle(
                             color: AppColors.sidebarText,
                             fontSize: 13,
@@ -255,7 +284,7 @@ class _CoordinationPageState extends State<CoordinationPage>
               width: double.infinity,
               color: AppColors.infoSurface,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: const Text(
+              child: Text(
                 'Hors ligne : données de la dernière synchronisation.',
                 style: TextStyle(color: AppColors.infoText),
               ),
@@ -281,6 +310,7 @@ class _CoordinationPageState extends State<CoordinationPage>
     );
   }
 
+  /// On tire vers le bas pour recharger.
   Widget _refreshable(List<Widget> children) => RefreshIndicator(
     onRefresh: _load,
     child: ListView(
@@ -289,6 +319,7 @@ class _CoordinationPageState extends State<CoordinationPage>
     ),
   );
 
+  /// L'onglet des projets.
   List<Widget> _projectsTab() {
     final pending = _stats['pending'] as int? ?? 0;
     final projects = _list('projects');
@@ -314,9 +345,14 @@ class _CoordinationPageState extends State<CoordinationPage>
           onAction: () => setState(() => _tabs.animateTo(1)),
         ),
       if (projects.isEmpty)
-        const _Message(text: 'Aucun projet ni programme dans cette coordination.'),
+        const _Message(
+          text: 'Aucun projet ni programme dans cette coordination.',
+        ),
       for (final project in projects)
         _Card(
+          // Toucher un projet ouvre « Configuration des projets » : Voir,
+          // Modifier, Configuration médicale (défaut vu au téléphone le 22/12/2026).
+          onTap: () => context.go('/projects'),
           children: [
             _TitleRow(
               title: '${project['code']}',
@@ -345,7 +381,7 @@ class _CoordinationPageState extends State<CoordinationPage>
                 if (project['donor_name'] != null)
                   Text(
                     '${project['donor_name']}',
-                    style: const TextStyle(color: AppColors.textMuted),
+                    style: TextStyle(color: AppColors.textMuted),
                   ),
               ],
             ),
@@ -359,27 +395,35 @@ class _CoordinationPageState extends State<CoordinationPage>
     ];
   }
 
+  /// L'onglet « À valider ».
   List<Widget> _pendingTab() => [
     const _Muted(CoordinationService.offlineMessage),
     const SizedBox(height: 10),
-    if (_pending.isEmpty) const _Message(text: 'Aucune FOSA n’attend votre validation.'),
+    if (_pending.isEmpty)
+      const _Message(text: 'Aucune FOSA n’attend votre validation.'),
     for (final facility in _pending)
       _Card(
         children: [
           _TitleRow(
             title: '${facility['name']}',
-            badge: const AppBadge(label: 'En attente', variant: AppBadgeVariant.info),
+            badge: const AppBadge(
+              label: 'En attente',
+              variant: AppBadgeVariant.info,
+            ),
           ),
           const SizedBox(height: 6),
           _Muted(
             'Projet ${_projectCodes(facility)}, déclarée${facility['declared_by'] != null ? ' par ${facility['declared_by']}' : ''} le ${_date(facility['created_at'])}',
           ),
           _Muted(
-            [facility['category'], facility['care_level']]
-                .where((value) => value != null)
-                .join(', '),
+            [
+              facility['category'],
+              facility['care_level'],
+            ].where((value) => value != null).join(', '),
           ),
-          _Muted('Liste Standard générée : ${facility['standard_list_count'] ?? 0} produits'),
+          _Muted(
+            'Liste Standard générée : ${facility['standard_list_count'] ?? 0} produits',
+          ),
           if (_canAct) ...[
             const SizedBox(height: 12),
             Row(
@@ -388,7 +432,7 @@ class _CoordinationPageState extends State<CoordinationPage>
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.dangerText,
-                      side: const BorderSide(color: AppColors.dangerText),
+                      side: BorderSide(color: AppColors.dangerText),
                       minimumSize: const Size.fromHeight(46),
                     ),
                     onPressed: _busy ? null : () => _refuse(facility),
@@ -405,7 +449,8 @@ class _CoordinationPageState extends State<CoordinationPage>
                     onPressed: _busy
                         ? null
                         : () => _run(
-                            () => _service.validateFacility('${facility['id']}'),
+                            () =>
+                                _service.validateFacility('${facility['id']}'),
                             'FOSA validée. L’Admin Projet peut créer ses comptes.',
                           ),
                     icon: const Icon(Icons.check, size: 18),
@@ -426,8 +471,10 @@ class _CoordinationPageState extends State<CoordinationPage>
       ),
   ];
 
+  /// L'onglet des FOSA.
   List<Widget> _facilitiesTab(List<Map<String, dynamic>> facilities) => [
-    if (facilities.isEmpty) const _Message(text: 'Aucune FOSA dans cette coordination.'),
+    if (facilities.isEmpty)
+      const _Message(text: 'Aucune FOSA dans cette coordination.'),
     for (final facility in facilities)
       _Card(
         children: [
@@ -437,17 +484,28 @@ class _CoordinationPageState extends State<CoordinationPage>
           ),
           const SizedBox(height: 4),
           _Muted(
-            '${_projectCodes(facility)} · ${facility['category'] ?? '—'} · ${_accountCount(facility)}',
+            // La catégorie n'apparaît que si elle est connue (pas de « — » au milieu).
+            [
+              _projectCodes(facility),
+              if (facility['category'] != null) '${facility['category']}',
+              _accountCount(facility),
+            ].join(' · '),
           ),
-          if (facility['refusal_reason'] != null && facility['validation_status'] == 'refused')
+          if (facility['refusal_reason'] != null &&
+              facility['validation_status'] == 'refused')
             _Muted('Motif du refus : ${facility['refusal_reason']}'),
-          if (facility['suspension_reason'] != null && facility['validation_status'] == 'suspended')
+          if (facility['suspension_reason'] != null &&
+              facility['validation_status'] == 'suspended')
             _Muted('Motif de la suspension : ${facility['suspension_reason']}'),
           for (final account in _accounts(facility))
             _AccountRow(
               account: account,
-              subtitle: '${account['role']} · ${account['username']}',
-              onToggle: _canAct && !_busy ? () => _toggleAccount(account) : null,
+              // Sans identifiant, on montre l'adresse e-mail (jamais « null »).
+              subtitle:
+                  '${account['role']} · ${account['username'] ?? account['email'] ?? '—'}',
+              onAction: _canAct && !_busy
+                  ? (action) => _accountAction(account, action)
+                  : null,
             ),
           if (_canAct) ...[
             const SizedBox(height: 8),
@@ -457,7 +515,7 @@ class _CoordinationPageState extends State<CoordinationPage>
                 'validated' => OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.dangerText,
-                    side: const BorderSide(color: AppColors.dangerText),
+                    side: BorderSide(color: AppColors.dangerText),
                   ),
                   onPressed: _busy ? null : () => _suspend(facility),
                   child: const Text('Suspendre la FOSA'),
@@ -466,7 +524,8 @@ class _CoordinationPageState extends State<CoordinationPage>
                   onPressed: _busy
                       ? null
                       : () => _run(
-                          () => _service.reactivateFacility('${facility['id']}'),
+                          () =>
+                              _service.reactivateFacility('${facility['id']}'),
                           'FOSA réactivée.',
                         ),
                   child: const Text('Réactiver la FOSA'),
@@ -483,6 +542,7 @@ class _CoordinationPageState extends State<CoordinationPage>
       ),
   ];
 
+  /// L'onglet des comptes.
   List<Widget> _accountsTab(List<Map<String, dynamic>> accounts) => [
     const _Muted(
       'Vous pouvez créer des comptes Admin Projet et Coordination (lecture seule). Les comptes FOSA sont créés par les Admin Projet.',
@@ -492,7 +552,9 @@ class _CoordinationPageState extends State<CoordinationPage>
       Align(
         alignment: Alignment.centerLeft,
         child: FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.primaryStrong),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.primaryStrong,
+          ),
           onPressed: () async {
             final created = await openCoordinationAccountSheet(
               context,
@@ -514,13 +576,17 @@ class _CoordinationPageState extends State<CoordinationPage>
           _AccountRow(
             account: account,
             title: true,
-            subtitle: '${account['role']}\n${account['email'] ?? account['username']}',
-            onToggle: _canAct && !_busy ? () => _toggleAccount(account) : null,
+            subtitle:
+                '${account['role']}\n${account['email'] ?? account['username']}',
+            onAction: _canAct && !_busy
+                ? (action) => _accountAction(account, action)
+                : null,
           ),
         ],
       ),
   ];
 
+  /// Ouvre la fiche.
   void _showDetail(Map<String, dynamic> facility) => showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -546,44 +612,79 @@ class _CoordinationPageState extends State<CoordinationPage>
           _Line('Niveau de soins', facility['care_level']),
           _Line(
             'Localisation',
-            [facility['locality'], facility['district'], facility['region']]
-                .where((value) => value != null && '$value'.isNotEmpty)
-                .join(', '),
+            [
+              facility['locality'],
+              facility['district'],
+              facility['region'],
+            ].where((value) => value != null && '$value'.isNotEmpty).join(', '),
           ),
           const _Section('Paramètres d’approvisionnement'),
-          _Line('Périodicité de commande', '${facility['order_period_months'] ?? '—'} mois'),
-          _Line('Délai de livraison', '${facility['delivery_lead_time_months'] ?? '—'} mois'),
-          _Line('Stock de sécurité', '${_months(facility['safety_stock_months'])} mois'),
+          _Line(
+            'Périodicité de commande',
+            '${facility['order_period_months'] ?? '—'} mois',
+          ),
+          _Line(
+            'Délai de livraison',
+            '${facility['delivery_lead_time_months'] ?? '—'} mois',
+          ),
+          _Line(
+            'Stock de sécurité',
+            '${_months(facility['safety_stock_months'])} mois',
+          ),
           const _Section('Population cible'),
-          _ChipWrap((facility['target_populations'] as List? ?? const []).map((e) => '$e')),
+          _ChipWrap(
+            (facility['target_populations'] as List? ?? const []).map(
+              (e) => '$e',
+            ),
+          ),
           const _Section('Pathologies et activités'),
-          _ChipWrap((facility['pathologies'] as List? ?? const []).map((e) => '$e')),
+          _ChipWrap(
+            (facility['pathologies'] as List? ?? const []).map((e) => '$e'),
+          ),
           const SizedBox(height: 12),
-          _Muted('Liste Standard générée : ${facility['standard_list_count'] ?? 0} produits'),
+          _Muted(
+            'Liste Standard générée : ${facility['standard_list_count'] ?? 0} produits',
+          ),
         ],
       ),
     ),
   );
 
+  /// La pastille d'état de la FOSA.
   static AppBadge _facilityBadge(String status) => switch (status) {
-    'pending' => const AppBadge(label: 'En attente', variant: AppBadgeVariant.info),
-    'validated' => const AppBadge(label: 'Validée', variant: AppBadgeVariant.success),
-    'refused' => const AppBadge(label: 'Refusée', variant: AppBadgeVariant.danger),
-    'suspended' => const AppBadge(label: 'Suspendue', variant: AppBadgeVariant.danger),
+    'pending' => const AppBadge(
+      label: 'En attente',
+      variant: AppBadgeVariant.info,
+    ),
+    'validated' => const AppBadge(
+      label: 'Validée',
+      variant: AppBadgeVariant.success,
+    ),
+    'refused' => const AppBadge(
+      label: 'Refusée',
+      variant: AppBadgeVariant.danger,
+    ),
+    'suspended' => const AppBadge(
+      label: 'Suspendue',
+      variant: AppBadgeVariant.danger,
+    ),
     _ => AppBadge(label: status),
   };
 
+  /// Les comptes.
   static List<Map<String, dynamic>> _accounts(Map<String, dynamic> facility) =>
       (facility['accounts'] as List? ?? const [])
           .whereType<Map>()
           .map((item) => Map<String, dynamic>.from(item))
           .toList(growable: false);
 
+  /// Combien de comptes.
   static String _accountCount(Map<String, dynamic> facility) {
     final count = _accounts(facility).length;
     return count == 0 ? 'Aucun compte' : '$count compte${count > 1 ? 's' : ''}';
   }
 
+  /// Les codes des projets.
   static String _projectCodes(Map<String, dynamic> facility) {
     final codes = (facility['projects'] as List? ?? const [])
         .whereType<Map>()
@@ -592,6 +693,7 @@ class _CoordinationPageState extends State<CoordinationPage>
     return codes.isEmpty ? '—' : codes;
   }
 
+  /// Écrit une date.
   static String _date(Object? value) {
     final date = DateTime.tryParse('${value ?? ''}')?.toLocal();
     if (date == null) return '—';
@@ -599,6 +701,7 @@ class _CoordinationPageState extends State<CoordinationPage>
     return '${two(date.day)}/${two(date.month)}/${date.year}';
   }
 
+  /// Écrit un nombre de mois.
   static String _months(Object? value) {
     final number = num.tryParse('${value ?? ''}');
     if (number == null) return '—';
@@ -608,6 +711,7 @@ class _CoordinationPageState extends State<CoordinationPage>
   }
 }
 
+/// Un onglet avec un nombre.
 class _CountTab extends StatelessWidget {
   const _CountTab(this.label, this.count);
   final String label;
@@ -623,12 +727,12 @@ class _CountTab extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: AppColors.surface,
             borderRadius: BorderRadius.circular(AppRadius.pill),
           ),
           child: Text(
             '${count ?? 0}',
-            style: const TextStyle(
+            style: TextStyle(
               color: AppColors.text,
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -640,8 +744,13 @@ class _CountTab extends StatelessWidget {
   );
 }
 
+/// La fenêtre qui demande le motif.
 class _ReasonDialog extends StatefulWidget {
-  const _ReasonDialog({required this.title, required this.help, required this.confirm});
+  const _ReasonDialog({
+    required this.title,
+    required this.help,
+    required this.confirm,
+  });
   final String title;
   final String help;
   final String confirm;
@@ -650,6 +759,7 @@ class _ReasonDialog extends StatefulWidget {
   State<_ReasonDialog> createState() => _ReasonDialogState();
 }
 
+/// Ce que « _ReasonDialog » retient pendant qu'on s'en sert.
 class _ReasonDialogState extends State<_ReasonDialog> {
   final _controller = TextEditingController();
   String? _error;
@@ -683,11 +793,15 @@ class _ReasonDialogState extends State<_ReasonDialog> {
         child: const Text('Annuler'),
       ),
       FilledButton(
-        style: FilledButton.styleFrom(backgroundColor: AppColors.dangerText),
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.fill(AppColors.dangerText),
+        ),
         onPressed: () {
           final reason = _controller.text.trim();
           if (reason.length < 5) {
-            setState(() => _error = 'Le motif doit contenir au moins 5 caractères.');
+            setState(
+              () => _error = 'Le motif doit contenir au moins 5 caractères.',
+            );
             return;
           }
           Navigator.pop(context, reason);
@@ -698,23 +812,40 @@ class _ReasonDialogState extends State<_ReasonDialog> {
   );
 }
 
+/// Une carte.
 class _Card extends StatelessWidget {
-  const _Card({required this.children});
+  const _Card({required this.children, this.onTap});
   final List<Widget> children;
 
+  /// Ce qui se passe quand on touche la carte (rien si nul).
+  final VoidCallback? onTap;
+
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Material(
       color: AppColors.surface,
       borderRadius: BorderRadius.circular(AppRadius.lg),
-      border: Border.all(color: AppColors.border),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
+          ),
+        ),
+      ),
     ),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
   );
 }
 
+/// Le titre et ce qui va à côté.
 class _TitleRow extends StatelessWidget {
   const _TitleRow({required this.title, required this.badge});
   final String title;
@@ -736,22 +867,22 @@ class _TitleRow extends StatelessWidget {
   );
 }
 
+/// La ligne d'un compte.
 class _AccountRow extends StatelessWidget {
   const _AccountRow({
     required this.account,
     required this.subtitle,
-    this.onToggle,
+    this.onAction,
     this.title = false,
   });
   final Map<String, dynamic> account;
   final String subtitle;
-  final VoidCallback? onToggle;
+  final ValueChanged<AccountAction>? onAction;
   final bool title;
 
   @override
   Widget build(BuildContext context) {
     final status = '${account['status'] ?? ''}';
-    final active = account['is_active'] == true;
     return Padding(
       padding: EdgeInsets.only(top: title ? 0 : 10),
       child: Row(
@@ -762,7 +893,9 @@ class _AccountRow extends StatelessWidget {
               children: [
                 Text(
                   '${account['name']}',
-                  style: TextStyle(fontWeight: title ? FontWeight.w700 : FontWeight.w600),
+                  style: TextStyle(
+                    fontWeight: title ? FontWeight.w700 : FontWeight.w600,
+                  ),
                 ),
                 _Muted(subtitle),
                 const SizedBox(height: 4),
@@ -777,25 +910,21 @@ class _AccountRow extends StatelessWidget {
               ],
             ),
           ),
-          if (onToggle != null)
-            OutlinedButton(
-              style: active
-                  ? OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.dangerText,
-                      side: const BorderSide(color: AppColors.dangerText),
-                    )
-                  : null,
-              onPressed: onToggle,
-              child: Text(active ? 'Suspendre' : 'Réactiver'),
-            ),
+          if (onAction != null)
+            AccountActionsMenu(account: account, onSelected: onAction!),
         ],
       ),
     );
   }
 }
 
+/// Un bandeau d'information.
 class _Banner extends StatelessWidget {
-  const _Banner({required this.text, required this.action, required this.onAction});
+  const _Banner({
+    required this.text,
+    required this.action,
+    required this.onAction,
+  });
   final Widget text;
   final String action;
   final VoidCallback onAction;
@@ -813,20 +942,24 @@ class _Banner extends StatelessWidget {
       children: [
         Expanded(
           child: DefaultTextStyle.merge(
-            style: const TextStyle(color: AppColors.infoText),
+            style: TextStyle(color: AppColors.infoText),
             child: text,
           ),
         ),
         TextButton(
           onPressed: onAction,
           style: TextButton.styleFrom(foregroundColor: AppColors.infoText),
-          child: Text(action, style: const TextStyle(fontWeight: FontWeight.w700)),
+          child: Text(
+            action,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
         ),
       ],
     ),
   );
 }
 
+/// Une petite étiquette.
 class _Chip extends StatelessWidget {
   const _Chip(this.label, {this.brand = false});
   final String label;
@@ -843,12 +976,13 @@ class _Chip extends StatelessWidget {
       label,
       style: TextStyle(
         fontSize: 13,
-        color: brand ? AppColors.primaryStrong : AppColors.neutralText,
+        color: brand ? AppColors.primaryText : AppColors.neutralText,
       ),
     ),
   );
 }
 
+/// Plusieurs petites étiquettes.
 class _ChipWrap extends StatelessWidget {
   const _ChipWrap(this.values);
   final Iterable<String> values;
@@ -863,6 +997,7 @@ class _ChipWrap extends StatelessWidget {
         );
 }
 
+/// Une partie de la page, avec son titre.
 class _Section extends StatelessWidget {
   const _Section(this.title);
   final String title;
@@ -874,6 +1009,7 @@ class _Section extends StatelessWidget {
   );
 }
 
+/// Une ligne : un nom et sa valeur.
 class _Line extends StatelessWidget {
   const _Line(this.label, this.value);
   final String label;
@@ -884,19 +1020,22 @@ class _Line extends StatelessWidget {
     final text = '${value ?? ''}'.trim();
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: Row(
         children: [
           Expanded(child: _Muted(label)),
-          Flexible(child: Text(text.isEmpty ? '—' : text, textAlign: TextAlign.right)),
+          Flexible(
+            child: Text(text.isEmpty ? '—' : text, textAlign: TextAlign.right),
+          ),
         ],
       ),
     );
   }
 }
 
+/// Un texte gris, moins important.
 class _Muted extends StatelessWidget {
   const _Muted(this.text);
   final String text;
@@ -904,10 +1043,11 @@ class _Muted extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 2),
-    child: Text(text, style: const TextStyle(color: AppColors.textMuted)),
+    child: Text(text, style: TextStyle(color: AppColors.textMuted)),
   );
 }
 
+/// Un message au milieu de la page.
 class _Message extends StatelessWidget {
   const _Message({required this.text, this.onRetry});
   final String text;
@@ -919,7 +1059,11 @@ class _Message extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(text, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted)),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.textMuted),
+        ),
         if (onRetry != null) ...[
           const SizedBox(height: 12),
           OutlinedButton(onPressed: onRetry, child: const Text('Réessayer')),

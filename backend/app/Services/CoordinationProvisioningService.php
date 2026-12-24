@@ -8,6 +8,7 @@ use App\Models\Organization;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
+/** Crée une coordination avec son administrateur. */
 class CoordinationProvisioningService
 {
     /** @return Collection<string, Mission> */

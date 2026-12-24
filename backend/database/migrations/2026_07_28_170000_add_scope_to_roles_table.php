@@ -4,6 +4,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
+// Dit à quel endroit un rôle s'applique.
 return new class extends Migration
 {
     public function up(): void

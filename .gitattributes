@@ -1,0 +1,4 @@
+# Les scripts Linux gardent des fins de ligne Linux, sinon ils ne marchent pas.
+*.sh text eol=lf
+# Le modèle des réglages aussi.
+docker/outils/env.modele text eol=lf

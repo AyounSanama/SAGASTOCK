@@ -1,16 +1,20 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../../core/access/application_access.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_password_field.dart';
 import '../../../core/security/password_policy.dart';
 import 'package:go_router/go_router.dart';
 import '../data/auth_service.dart';
 
+/// La page pour changer son mot de passe.
 class ChangePasswordPage extends StatefulWidget {
   const ChangePasswordPage({super.key});
   @override
   State<ChangePasswordPage> createState() => _ChangePasswordPageState();
 }
 
+/// Ce que « ChangePasswordPage » retient pendant qu'on s'en sert.
 class _ChangePasswordPageState extends State<ChangePasswordPage> {
   final _current = TextEditingController(),
       _password = TextEditingController(),
@@ -25,13 +29,16 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     super.dispose();
   }
 
+  /// Vérifie, puis envoie.
   Future<void> _submit() async {
-    if (PasswordPolicy.validate(_password.text) != null ||
-        _password.text != _confirmation.text) {
-      setState(
-        () => _error =
-            '${PasswordPolicy.helperText} Les confirmations doivent correspondre.',
-      );
+    // On dit exactement ce qui ne va pas (trop court, trop connu…).
+    final problem =
+        PasswordPolicy.validate(_password.text) ??
+        (_password.text == _confirmation.text
+            ? null
+            : 'Les deux mots de passe sont différents.');
+    if (problem != null) {
+      setState(() => _error = problem);
       return;
     }
     setState(() {
@@ -39,19 +46,19 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       _error = null;
     });
     try {
-      await AuthService().changePassword(
+      final auth = AuthService();
+      await auth.changePassword(
         currentPassword: _current.text,
         password: _password.text,
       );
+      // La page d'accueil dépend du rôle (Admin SAGO, autres comptes…).
+      final user = await auth.cachedUser();
       if (mounted) {
-        context.go('/home');
+        context.go(ApplicationAccess.landingPath(user));
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        setState(
-          () => _error =
-              'Mot de passe actuel incorrect ou nouveau mot de passe invalide.',
-        );
+        setState(() => _error = changePasswordErrorMessage(error));
       }
     } finally {
       if (mounted) {
@@ -115,4 +122,31 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
       ],
     ),
   );
+}
+
+/// La bonne phrase quand le changement de mot de passe échoue.
+/// Sans réseau, on ne dit pas que le mot de passe est faux.
+String changePasswordErrorMessage(Object error) {
+  if (error is DioException) {
+    final status = error.response?.statusCode;
+    if (error.response == null) {
+      return 'Pas de connexion au serveur. Le mot de passe ne peut être changé qu’avec internet. Réessayez quand le réseau revient.';
+    }
+    if (status == 422) {
+      final data = error.response?.data;
+      if (data is Map) {
+        final errors = data['errors'];
+        if (errors is Map) {
+          for (final value in errors.values) {
+            if (value is List && value.isNotEmpty) return '${value.first}';
+            if (value is String && value.trim().isNotEmpty) return value;
+          }
+        }
+        final message = data['message'];
+        if (message is String && message.trim().isNotEmpty) return message;
+      }
+      return 'Mot de passe actuel incorrect ou nouveau mot de passe invalide.';
+    }
+  }
+  return AuthService.messageFor(error);
 }

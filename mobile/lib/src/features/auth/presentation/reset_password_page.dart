@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,12 +10,14 @@ import '../../../core/widgets/app_text_field.dart';
 import '../data/auth_service.dart';
 import 'auth_page_shell.dart';
 
+/// La page pour écrire un nouveau mot de passe.
 class ResetPasswordPage extends StatefulWidget {
   const ResetPasswordPage({super.key});
   @override
   State<ResetPasswordPage> createState() => _ResetPasswordPageState();
 }
 
+/// Ce que « ResetPasswordPage » retient pendant qu'on s'en sert.
 class _ResetPasswordPageState extends State<ResetPasswordPage> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController(),
@@ -32,6 +35,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     super.dispose();
   }
 
+  /// Vérifie, puis envoie.
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -49,6 +53,15 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
           const SnackBar(content: Text('Mot de passe modifié avec succès.')),
         );
         context.go('/login');
+      }
+    } on DioException catch (error) {
+      // Sans réseau, le code n'est pas faux : on le dit clairement.
+      if (mounted) {
+        setState(
+          () => _error = error.response == null
+              ? 'Pas d’Internet : cette demande passe par le serveur (vérification du code). Réessayez quand le réseau revient.'
+              : 'Le code est invalide ou a expiré. Demandez un nouveau lien.',
+        );
       }
     } catch (_) {
       if (mounted) {

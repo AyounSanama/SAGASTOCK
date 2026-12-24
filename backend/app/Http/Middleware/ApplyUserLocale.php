@@ -7,17 +7,22 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Symfony\Component\HttpFoundation\Response;
 
+/** Affiche l'application dans la langue de la personne. */
 class ApplyUserLocale
 {
     /** Langue du dernier utilisateur connecté, reprise par les pages publiques (connexion). */
     public const COOKIE = 'pharmacare_locale';
 
+    /** Choisit la langue avant de préparer la page. */
     public function handle(Request $request, Closure $next): Response
     {
         $supported = config('pharmacare_languages.translated_locales', ['fr']);
         $remembered = $request->cookie(self::COOKIE);
         $locale = $request->user()?->preferred_locale ?? $remembered;
-        App::setLocale(in_array($locale, $supported, true) ? $locale : 'fr');
+        App::setLocale(in_array($locale, $supported, true)
+            ? $locale
+            // Personne n'est connecté et rien n'est mémorisé : la langue de départ de l'application.
+            : app(\App\Services\AppSettingsService::class)->all()['default_locale']);
 
         $response = $next($request);
 

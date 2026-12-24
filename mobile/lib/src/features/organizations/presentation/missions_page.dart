@@ -8,7 +8,9 @@ import '../../../core/widgets/app_button.dart';
 import '../data/organization_service.dart';
 import 'mission_form_sheet.dart';
 import '../../users/presentation/coordination_account_sheet.dart';
+import '../../../core/widgets/app_search_field.dart';
 
+/// La page des coordinations.
 class MissionsPage extends StatefulWidget {
   const MissionsPage({
     required this.organizationId,
@@ -39,6 +41,7 @@ class MissionsPage extends StatefulWidget {
   State<MissionsPage> createState() => _MissionsPageState();
 }
 
+/// Ce que « MissionsPage » retient pendant qu'on s'en sert.
 class _MissionsPageState extends State<MissionsPage> {
   final _service = OrganizationService();
   final _search = TextEditingController();
@@ -69,6 +72,7 @@ class _MissionsPageState extends State<MissionsPage> {
     super.dispose();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -111,6 +115,7 @@ class _MissionsPageState extends State<MissionsPage> {
     }
   }
 
+  /// Archive ou ressort, après confirmation.
   Future<void> _changeArchiveState(Map<String, dynamic> mission) async {
     final restoring = _archived;
     final confirmed = await showDialog<bool>(
@@ -172,6 +177,7 @@ class _MissionsPageState extends State<MissionsPage> {
     }
   }
 
+  /// Ouvre le formulaire.
   Future<void> _openForm([Map<String, dynamic>? mission]) async {
     if (_countries.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -309,19 +315,12 @@ class _MissionsPageState extends State<MissionsPage> {
             ],
             const SizedBox(height: 16),
             if (!widget.readOnly)
-              TextField(
+              AppSearchField(
                 controller: _search,
-                textInputAction: TextInputAction.search,
+                hint: 'Rechercher une mission…',
+                options: () => _missions.map((item) => '${item['name']}'),
+                source: 'missions',
                 onSubmitted: (_) => _load(),
-                decoration: InputDecoration(
-                  hintText: 'Rechercher une mission…',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: IconButton(
-                    tooltip: 'Rechercher',
-                    onPressed: _load,
-                    icon: const Icon(Icons.arrow_forward_rounded),
-                  ),
-                ),
               ),
             if (!widget.readOnly) const SizedBox(height: 12),
             if (!widget.readOnly)
@@ -450,7 +449,7 @@ class _MissionsPageState extends State<MissionsPage> {
                         ),
                         if (mission['_sync_status'] == 'pending') ...[
                           const SizedBox(height: 4),
-                          const Text(
+                          Text(
                             'En attente de synchronisation',
                             style: TextStyle(
                               color: AppColors.infoText,

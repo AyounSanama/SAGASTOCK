@@ -10,6 +10,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
+/** Crée ou modifie un projet avec son administrateur. */
 class ProjectProvisioningService
 {
     public const SUPPLY_FIELDS = ['order_period_months', 'delivery_lead_time_months', 'safety_stock_months'];
@@ -57,10 +58,15 @@ class ProjectProvisioningService
                     'username' => $adminData['username'] ?? null,
                     'email' => $adminData['email'],
                     'phone' => $adminData['phone'] ?? null,
-                    'password' => $adminData['password'],
+                    // Sans internet (H-2) : un mot de passe jetable, aussitôt remplacé par l'empreinte.
+                    'password' => $adminData['password'] ?? \Illuminate\Support\Str::password(32, symbols: true),
                     'is_active' => true,
                     'must_change_password' => true,
                 ]);
+
+                if (! empty($adminData['password_hash'])) {
+                    \App\Support\OfflinePasswordHash::store($admin, $adminData['password_hash']);
+                }
 
                 $role = Role::where('code', GovernanceService::PROJECT_ADMIN)
                     ->where('is_active', true)->firstOrFail();
@@ -77,6 +83,7 @@ class ProjectProvisioningService
         });
     }
 
+    /** Modifie le projet et son administrateur, en une seule fois. */
     public function update(Project $project, array $data, ?int $actorId = null): Project
     {
         return DB::transaction(function () use ($project, $data, $actorId): Project {

@@ -23,7 +23,7 @@ verticale du cahier des charges. Les dépendances restantes sont listées plus b
 - Interdiction d'attribuer un rôle supérieur au périmètre de l'administrateur.
 - Rôles système protégés et rôles personnalisés limités à leur périmètre.
 - Changement, oubli, réinitialisation et génération de mot de passe.
-- Politique forte uniforme : 12 caractères, majuscules/minuscules, chiffres et symboles.
+- Politique forte uniforme : 8 caractères (décision du porteur du 22/12/2026), majuscules/minuscules, chiffres et symboles.
 - Verrouillage temporaire après cinq échecs sur le Web et l'API.
 - Enregistrement, affichage et révocation des appareils.
 - Refus de reconnexion d'un appareil explicitement révoqué.

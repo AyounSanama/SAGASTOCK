@@ -1,3 +1,4 @@
+{{-- L'étape « Coordination » de l'assistant. --}}
 @php
     $status = old('status', $mission?->is_active === false ? 'inactive' : 'active');
     $selectedCountry = old(
@@ -154,7 +155,7 @@
             </section>
         </dialog>
         @push('scripts')
-        <script>
+        <script nonce="{{ Vite::cspNonce() }}">
         document.addEventListener('DOMContentLoaded',()=>{
             const sheet=document.getElementById('mission-create-sheet');
             if(sheet&&!sheet.open)sheet.showModal();

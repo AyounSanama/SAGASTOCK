@@ -1,5 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../../core/security/form_fields.dart';
+import '../../../core/sync/refresh_after_sync.dart';
+import '../../../core/widgets/app_date_field.dart';
 
 import '../../../core/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
@@ -11,7 +14,12 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/access/application_access.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/stock_service.dart';
+import 'quarantines.dart';
+import 'stock_movement_form.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_search_field.dart';
 
+/// La page du stock.
 class StocksPage extends StatefulWidget {
   const StocksPage({super.key});
 
@@ -19,12 +27,14 @@ class StocksPage extends StatefulWidget {
   State<StocksPage> createState() => _StocksPageState();
 }
 
-class _StocksPageState extends State<StocksPage> {
+/// Ce que « StocksPage » retient pendant qu'on s'en sert.
+class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
   final _service = StockService();
   final _search = TextEditingController();
   List<Map<String, dynamic>> _organizations = [];
   List<Map<String, dynamic>> _balances = [];
   List<Map<String, dynamic>> _movements = [];
+  List<Map<String, dynamic>> _holds = [];
   Map<String, dynamic>? _user;
   String? _organizationId;
   bool _loading = true;
@@ -33,6 +43,7 @@ class _StocksPageState extends State<StocksPage> {
   @override
   void initState() {
     super.initState();
+    refreshAfterSync(_service.pendingCount(), _loadStocks);
     _loadOrganizations();
   }
 
@@ -42,6 +53,7 @@ class _StocksPageState extends State<StocksPage> {
     super.dispose();
   }
 
+  /// Charge les organisations.
   Future<void> _loadOrganizations() async {
     try {
       _user = await AuthService().cachedUser();
@@ -67,17 +79,55 @@ class _StocksPageState extends State<StocksPage> {
     }
   }
 
+  /// Dit si la personne peut corriger le stock.
   bool get _canAdjust => ApplicationAccess.allows(_user, 'stocks.adjust');
 
-  Future<void> _compensate(Map<String, dynamic> movement) async {
+  /// Corrige une erreur, après confirmation.
+  Future<void> _compensate(Map<String, dynamic> movement) => _withReason(
+    title: 'Compenser le mouvement',
+    description:
+        'Le mouvement original restera visible. Une écriture inverse traçable sera créée.',
+    label: 'Motif de la correction *',
+    button: 'Compenser',
+    done: 'Compensation enregistrée.',
+    action: (reason) =>
+        _service.compensate(_organizationId!, '${movement['id']}', reason),
+    refusal: _compensationError,
+  );
+
+  /// Libère une quarantaine, après confirmation.
+  Future<void> _release(Map<String, dynamic> hold) => _withReason(
+    title: 'Libérer la quarantaine',
+    description: 'Les boîtes reviennent dans le stock disponible.',
+    label: 'Motif de la libération *',
+    button: 'Libérer',
+    done: 'Quarantaine libérée et stock recalculé.',
+    action: (reason) => _service.releaseHold(_organizationId!, hold, reason),
+    refusal: (error) =>
+        (error is DioException
+            ? stockServerError(error.response?.data)
+            : null) ??
+        'Libération impossible pour le moment.',
+  );
+
+  /// Demande un motif, fait l'action, puis dit ce qui s'est passé.
+  Future<void> _withReason({
+    required String title,
+    required String description,
+    required String label,
+    required String button,
+    required String done,
+    required Future<bool> Function(String reason) action,
+    required String Function(Object error) refusal,
+  }) async {
     final reason = TextEditingController();
     final key = GlobalKey<FormState>();
     var saving = false;
+    var synced = true;
     final saved = await showAppFormSheet<bool>(
       context: context,
-      title: 'Compenser le mouvement',
-      description:
-          'Le mouvement original restera visible. Une écriture inverse traçable sera créée.',
+      title: title,
+      description: description,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) => Padding(
           padding: const EdgeInsets.all(20),
@@ -90,13 +140,11 @@ class _StocksPageState extends State<StocksPage> {
                   controller: reason,
                   minLines: 3,
                   maxLines: 5,
-                  decoration: const InputDecoration(
-                    labelText: 'Motif de la correction *',
-                    prefixIcon: Icon(Icons.history_outlined),
+                  decoration: InputDecoration(
+                    labelText: label,
+                    prefixIcon: const Icon(Icons.history_outlined),
                   ),
-                  validator: (value) => value == null || value.trim().length < 5
-                      ? 'Saisissez un motif d’au moins 5 caractères.'
-                      : null,
+                  validator: FormFields.reason,
                 ),
                 const SizedBox(height: 18),
                 Row(
@@ -111,29 +159,22 @@ class _StocksPageState extends State<StocksPage> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: AppButton.validate(
-                        label: 'Compenser',
+                        label: button,
                         loading: saving,
                         onPressed: () async {
                           if (!(key.currentState?.validate() ?? false)) return;
                           setSheetState(() => saving = true);
                           try {
-                            await _service.compensate(
-                              _organizationId!,
-                              '${movement['id']}',
-                              reason.text,
-                            );
+                            final online = await action(reason.text.trim());
+                            synced = online;
                             if (sheetContext.mounted) {
                               Navigator.pop(sheetContext, true);
                             }
-                          } catch (_) {
-                            setSheetState(() => saving = false);
+                          } catch (error) {
                             if (sheetContext.mounted) {
+                              setSheetState(() => saving = false);
                               ScaffoldMessenger.of(sheetContext).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Compensation impossible ou déjà effectuée.',
-                                  ),
-                                ),
+                                SnackBar(content: Text(refusal(error))),
                               );
                             }
                           }
@@ -149,25 +190,52 @@ class _StocksPageState extends State<StocksPage> {
       ),
     );
     reason.dispose();
-    if (saved == true) await _loadStocks();
+    if (saved != true) return;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            synced ? done : 'Enregistré sur le téléphone, sera synchronisé.',
+          ),
+        ),
+      );
+    }
+    await _loadStocks();
   }
 
-  Future<void> _loadStocks() async {
+  /// Dit pourquoi la compensation n'a pas marché : le serveur a refusé,
+  /// ou autre chose (identité locale absente, etc.).
+  String _compensationError(Object error) {
+    if (error is DioException) {
+      final status = error.response?.statusCode;
+      if (status == 403) return 'Votre rôle ne permet pas de compenser.';
+      final message = stockServerError(error.response?.data);
+      return message ??
+          'Le serveur a refusé : compensation impossible ou déjà effectuée.';
+    }
+    return 'Compensation impossible pour le moment.';
+  }
+
+  /// Charge le stock. Sans [spinner], la page garde ce qu'elle montre et ne
+  /// remonte pas en haut pendant qu'on la lit.
+  Future<void> _loadStocks({bool spinner = false}) async {
     final id = _organizationId;
     if (id == null) return;
     setState(() {
-      _loading = true;
+      if (spinner) _loading = true;
       _error = null;
     });
     try {
       final results = await Future.wait([
         _service.balances(id),
         _service.movements(id),
+        _service.holds(id),
       ]);
       if (mounted) {
         setState(() {
           _balances = results[0];
           _movements = results[1];
+          _holds = results[2];
         });
       }
     } on DioException catch (error) {
@@ -183,9 +251,46 @@ class _StocksPageState extends State<StocksPage> {
     }
   }
 
+  /// Ouvre le formulaire « Mettre en quarantaine ».
+  Future<void> _openQuarantineForm() async {
+    var synced = true;
+    final saved = await showAppFormSheet<bool>(
+      context: context,
+      title: 'Mettre en quarantaine',
+      description:
+          'Les boîtes isolées sortent du stock disponible jusqu’à leur libération.',
+      builder: (context) => QuarantineForm(
+        balances: _balances,
+        holds: _holds,
+        onSubmit: (balance, quantity, reason) async {
+          synced = await _service.quarantine(
+            _organizationId!,
+            balance: balance,
+            quantity: quantity,
+            reason: reason,
+          );
+        },
+      ),
+    );
+    if (saved != true || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          synced
+              ? 'Lot placé en quarantaine.'
+              : 'Enregistré sur le téléphone, sera synchronisé.',
+        ),
+      ),
+    );
+    await _loadStocks();
+  }
+
+  /// Ouvre le formulaire d'une entrée ou d'une sortie.
   Future<void> _openMovementForm() async {
     final organizationId = _organizationId;
     if (organizationId == null) return;
+    // Vrai si le mouvement est parti au serveur, faux s'il attend sur le téléphone.
+    var synced = true;
     try {
       final data = await _service.movementOptions(organizationId);
       if (!mounted) return;
@@ -194,9 +299,10 @@ class _StocksPageState extends State<StocksPage> {
         title: 'Nouveau mouvement de stock',
         description:
             'Le registre est immuable. Toute erreur est corrigée par compensation.',
-        builder: (context) => _MovementForm(
+        builder: (context) => StockMovementForm(
           sites: data['sites']!,
           batches: data['batches']!,
+          products: data['products'] ?? const [],
           onSubmit:
               ({
                 required siteId,
@@ -204,20 +310,46 @@ class _StocksPageState extends State<StocksPage> {
                 required movementType,
                 required quantity,
                 reason,
-              }) => _service.createMovement(
-                organizationId,
-                siteId: siteId,
-                batchId: batchId,
-                movementType: movementType,
-                quantity: quantity,
-                reason: reason,
-              ),
+                productId,
+                newBatchNumber,
+                newBatchExpiresOn,
+              }) async {
+                // Une quarantaine passe par sa liste : elle s'y voit tout de
+                // suite, même sans Internet.
+                final balance = movementType == 'quarantine' && _canAdjust
+                    ? stockLine(_balances, siteId, batchId)
+                    : null;
+                if (balance != null) {
+                  synced = await _service.quarantine(
+                    organizationId,
+                    balance: balance,
+                    quantity: quantity,
+                    reason: (reason ?? '').trim(),
+                  );
+                  return;
+                }
+                synced = await _service.createMovement(
+                  organizationId,
+                  siteId: siteId,
+                  batchId: batchId,
+                  movementType: movementType,
+                  quantity: quantity,
+                  reason: reason,
+                  productId: productId,
+                  newBatchNumber: newBatchNumber,
+                  newBatchExpiresOn: newBatchExpiresOn,
+                );
+              },
         ),
       );
       if (saved == true && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Mouvement enregistré et stock recalculé.'),
+          SnackBar(
+            content: Text(
+              synced
+                  ? 'Mouvement enregistré et stock recalculé.'
+                  : 'Enregistré sur le téléphone, sera synchronisé.',
+            ),
           ),
         );
         await _loadStocks();
@@ -244,17 +376,31 @@ class _StocksPageState extends State<StocksPage> {
         : _balances
               .where(
                 (row) =>
-                    '${row['product']?['name']}'.toLowerCase().contains(query) ||
-                    '${row['product']?['code']}'.toLowerCase().contains(query) ||
-                    '${row['batch']?['batch_number']}'.toLowerCase().contains(query) ||
+                    '${row['product']?['name']}'.toLowerCase().contains(
+                      query,
+                    ) ||
+                    '${row['product']?['code']}'.toLowerCase().contains(
+                      query,
+                    ) ||
+                    '${row['batch']?['batch_number']}'.toLowerCase().contains(
+                      query,
+                    ) ||
                     '${row['site']?['name']}'.toLowerCase().contains(query),
               )
               .toList();
-    final fefo = visibleBalances.where((row) {
-      final available = double.tryParse('${row['available_quantity']}') ?? 0;
-      final expiry = DateTime.tryParse('${row['batch']?['expires_on']}');
-      return available > 0 && expiry != null && !expiry.isBefore(DateTime.now());
-    }).toList()..sort((a, b) => '${a['batch']?['expires_on']}'.compareTo('${b['batch']?['expires_on']}'));
+    final fefo =
+        visibleBalances.where((row) {
+          final available =
+              double.tryParse('${row['available_quantity']}') ?? 0;
+          final expiry = DateTime.tryParse('${row['batch']?['expires_on']}');
+          return available > 0 &&
+              expiry != null &&
+              !expiry.isBefore(DateTime.now());
+        }).toList()..sort(
+          (a, b) => '${a['batch']?['expires_on']}'.compareTo(
+            '${b['batch']?['expires_on']}',
+          ),
+        );
     final total = visibleBalances.fold<double>(
       0,
       (sum, row) =>
@@ -270,11 +416,22 @@ class _StocksPageState extends State<StocksPage> {
             onPressed: () => context.go('/stocks/lots'),
             icon: const Icon(Icons.inventory_2_outlined),
           ),
-          IconButton(
-            tooltip: 'Nouveau mouvement',
-            onPressed: _organizationId == null ? null : _openMovementForm,
-            icon: const Icon(Icons.add_circle_outline),
-          ),
+          if (_canAdjust)
+            IconButton(
+              tooltip: 'Mettre en quarantaine',
+              onPressed: _organizationId == null || _loading
+                  ? null
+                  : _openQuarantineForm,
+              icon: const Icon(Icons.shield_outlined),
+            ),
+          // Seul qui peut gérer le stock voit ce bouton (pas l'Utilisateur
+          // du Site, que le serveur refuserait ; vu le 22/12/2026).
+          if (ApplicationAccess.allows(_user, 'stocks.manage'))
+            IconButton(
+              tooltip: 'Nouveau mouvement',
+              onPressed: _organizationId == null ? null : _openMovementForm,
+              icon: const Icon(Icons.add_circle_outline),
+            ),
         ],
       ),
       body: RefreshIndicator(
@@ -282,42 +439,40 @@ class _StocksPageState extends State<StocksPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            DropdownButtonFormField<String>(
-              initialValue: _organizationId,
-              decoration: const InputDecoration(
-                labelText: 'Organisation',
-                prefixIcon: Icon(Icons.business_outlined),
-              ),
-              items: _organizations
-                  .map(
-                    (item) => DropdownMenuItem(
-                      value: item['id'] as String,
-                      child: Text(item['name'] as String),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) {
-                setState(() => _organizationId = value);
-                _loadStocks();
-              },
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _search,
-              decoration: InputDecoration(
-                labelText: 'Rechercher un produit, lot ou site',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Effacer',
-                        onPressed: () {
-                          _search.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.close),
+            // Une seule organisation : on ne la répète pas (règle du porteur).
+            if (_organizations.length > 1) ...[
+              AppSelectField<String>(
+                initialValue: _organizationId,
+                decoration: const InputDecoration(
+                  labelText: 'Organisation',
+                  prefixIcon: Icon(Icons.business_outlined),
+                ),
+                items: _organizations
+                    .map(
+                      (item) => DropdownMenuItem(
+                        value: item['id'] as String,
+                        child: Text(item['name'] as String),
                       ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  setState(() => _organizationId = value);
+                  _loadStocks(spinner: true);
+                },
               ),
+              const SizedBox(height: 16),
+            ],
+            AppSearchField(
+              controller: _search,
+              hint: 'Rechercher un produit, lot ou site',
+              options: () => _balances.expand(
+                (row) => [
+                  '${row['product']?['name']}',
+                  '${row['batch']?['batch_number']}',
+                  '${row['site']?['name']}',
+                ],
+              ),
+              source: 'stock',
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 16),
@@ -345,7 +500,8 @@ class _StocksPageState extends State<StocksPage> {
                   Expanded(
                     child: _SummaryCard(
                       label: 'Quantité totale',
-                      value: total.toStringAsFixed(2),
+                      // À la française : « 100 », « 12,5 » (pas « 100.00 »).
+                      value: frenchQuantity(total),
                       icon: Icons.stacked_bar_chart,
                     ),
                   ),
@@ -376,13 +532,15 @@ class _StocksPageState extends State<StocksPage> {
                   Card(
                     child: ListTile(
                       leading: CircleAvatar(child: Text('#${indexed.$1 + 1}')),
-                      title: Text('${indexed.$2['product']?['name'] ?? 'Produit'}'),
+                      title: Text(
+                        '${indexed.$2['product']?['name'] ?? 'Produit'}',
+                      ),
                       subtitle: Text(
-                        'Lot ${indexed.$2['batch']?['batch_number']} • expiration ${indexed.$2['batch']?['expires_on']}\n${indexed.$2['site']?['name']}',
+                        'Lot ${indexed.$2['batch']?['batch_number']} • expiration ${frenchDateText(indexed.$2['batch']?['expires_on'])}\n${indexed.$2['site']?['name']}',
                       ),
                       isThreeLine: true,
                       trailing: Text(
-                        '${indexed.$2['available_quantity']}',
+                        _quantityText(indexed.$2['available_quantity']),
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                     ),
@@ -414,14 +572,14 @@ class _StocksPageState extends State<StocksPage> {
                       ),
                       subtitle: Text(
                         '${balance['site']?['name'] ?? 'Site'} · Lot ${balance['batch']?['batch_number'] ?? '—'}\n'
-                        'Expiration : ${balance['batch']?['expires_on'] ?? '—'}',
+                        'Expiration : ${frenchDateText(balance['batch']?['expires_on'])}',
                       ),
                       isThreeLine: true,
                       trailing: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            '${balance['available_quantity']}',
+                            _quantityText(balance['available_quantity']),
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 17,
@@ -431,6 +589,25 @@ class _StocksPageState extends State<StocksPage> {
                         ],
                       ),
                     ),
+                  ),
+              const SizedBox(height: 20),
+              Text(
+                'Quarantaines et destructions',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              if (_holds.isEmpty)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Text('Aucune quarantaine ni destruction.'),
+                  ),
+                )
+              else
+                for (final hold in sortedHolds(_holds))
+                  QuarantineCard(
+                    hold: hold,
+                    onRelease: _canAdjust ? () => _release(hold) : null,
                   ),
               const SizedBox(height: 20),
               Text(
@@ -451,17 +628,28 @@ class _StocksPageState extends State<StocksPage> {
                     ),
                     title: Text('${movement['product']?['name'] ?? 'Produit'}'),
                     subtitle: Text(
-                      '${movement['movement_type']} · ${movement['site']?['name'] ?? 'Site'}',
+                      '${movementTypeLabels[movement['movement_type']] ?? movement['movement_type']} · ${movement['site']?['name'] ?? 'Site'}',
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '${movement['quantity']}',
+                          _quantityText(movement['quantity']),
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
+                        // Une dispensation a son propre « retour », et un écart
+                        // d'inventaire a été validé par l'Admin Projet. Une
+                        // quarantaine se termine par « Libérer ».
                         if (_canAdjust &&
-                            movement['compensates_movement_id'] == null)
+                            movement['compensates_movement_id'] == null &&
+                            // Déjà corrigé : une seule fois suffit.
+                            movement['compensation_exists'] != true &&
+                            !const [
+                              'dispensation',
+                              'dispensation_return',
+                              'inventory',
+                              'stock_hold',
+                            ].contains(movement['reference_type']))
                           IconButton(
                             tooltip: 'Compenser',
                             onPressed: () => _compensate(movement),
@@ -479,6 +667,7 @@ class _StocksPageState extends State<StocksPage> {
   }
 }
 
+/// Une carte de chiffre.
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard({
     required this.label,
@@ -508,238 +697,33 @@ class _SummaryCard extends StatelessWidget {
   }
 }
 
-typedef _MovementSubmit =
-    Future<void> Function({
-      required String siteId,
-      required String batchId,
-      required String movementType,
-      required double quantity,
-      String? reason,
-    });
-
-class _MovementForm extends StatefulWidget {
-  const _MovementForm({
-    required this.sites,
-    required this.batches,
-    required this.onSubmit,
-  });
-
-  final List<Map<String, dynamic>> sites;
-  final List<Map<String, dynamic>> batches;
-  final _MovementSubmit onSubmit;
-
-  @override
-  State<_MovementForm> createState() => _MovementFormState();
+/// Une quantité écrite à la française, sans zéros inutiles (100 ; 12,5),
+/// avec une espace tous les trois chiffres (12 500), comme sur le site.
+/// L'espace est insécable : « 12 » et « 500 » ne sont jamais coupés en deux
+/// lignes (choix du porteur, 22/12/2026).
+String frenchQuantity(num value) {
+  var text = value
+      .toStringAsFixed(2)
+      .replaceAll(RegExp(r'0+$'), '')
+      .replaceAll(RegExp(r'\.$'), '');
+  if (text == '-0') text = '0';
+  final parts = text.split('.');
+  final whole = parts.first.replaceAllMapped(
+    RegExp(r'(\d)(?=(\d{3})+$)'),
+    (match) => '${match[1]}\u00A0',
+  );
+  return parts.length > 1 ? '$whole,${parts[1]}' : whole;
 }
 
-class _MovementFormState extends State<_MovementForm> {
-  static const _types = {
-    'opening': 'Stock initial',
-    'receipt': 'Réception pharmaceutique',
-    'entry': 'Autre entrée',
-    'issue': 'Sortie de stock',
-    'return_in': 'Retour entrant',
-    'return_out': 'Retour sortant',
-    'adjustment_in': 'Ajustement positif',
-    'adjustment_out': 'Ajustement négatif',
-    'loss': 'Perte',
-    'damage': 'Détérioration',
-    'expiry': 'Péremption',
-    'quarantine': 'Mise en quarantaine',
-    'quarantine_release': 'Sortie de quarantaine',
-    'destruction': 'Destruction',
-  };
-  static const _reasonRequired = {
-    'adjustment_in',
-    'adjustment_out',
-    'loss',
-    'damage',
-    'expiry',
-    'quarantine',
-    'destruction',
-  };
+/// Un nombre lu dans une réponse, écrit à la française (12 500). Ce qui
+/// n'est pas un nombre est rendu tel quel.
+String frenchNumberText(Object? value) {
+  final number = value is num ? value : num.tryParse('${value ?? ''}');
+  return number == null ? '${value ?? ''}' : frenchQuantity(number);
+}
 
-  final _formKey = GlobalKey<FormState>();
-  final _quantity = TextEditingController();
-  final _reason = TextEditingController();
-  String? _siteId;
-  String? _batchId;
-  String? _type;
-  bool _saving = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _quantity.dispose();
-    _reason.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    try {
-      await widget.onSubmit(
-        siteId: _siteId!,
-        batchId: _batchId!,
-        movementType: _type!,
-        quantity: double.parse(_quantity.text.replaceAll(',', '.')),
-        reason: _reason.text,
-      );
-      if (mounted) Navigator.pop(context, true);
-    } on DioException catch (error) {
-      final errors = error.response?.data is Map
-          ? (error.response?.data as Map)['errors']
-          : null;
-      setState(() {
-        _error = errors is Map && errors.isNotEmpty
-            ? '${(errors.values.first as List).first}'
-            : 'Le mouvement n’a pas pu être enregistré. Vérifiez le stock disponible.';
-        _saving = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-      child: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                decoration: const InputDecoration(
-                  labelText: 'Site de stockage / dispensation',
-                  prefixIcon: Icon(Icons.location_on_outlined),
-                ),
-                items: widget.sites
-                    .map(
-                      (site) => DropdownMenuItem(
-                        value: '${site['id']}',
-                        child: Text(
-                          '${site['name']} · ${site['health_facility']?['name']}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) => _siteId = value,
-                validator: (value) =>
-                    value == null ? 'Sélectionnez un site.' : null,
-              ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String>(
-                decoration: const InputDecoration(
-                  labelText: 'Médicament / produit médical et lot',
-                  prefixIcon: Icon(Icons.medication_outlined),
-                ),
-                items: widget.batches
-                    .map(
-                      (batch) => DropdownMenuItem(
-                        value: '${batch['id']}',
-                        child: Text(
-                          '${batch['product']?['name']} · ${batch['batch_number']}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) => _batchId = value,
-                validator: (value) =>
-                    value == null ? 'Sélectionnez un lot.' : null,
-              ),
-              const SizedBox(height: 14),
-              DropdownButtonFormField<String>(
-                decoration: const InputDecoration(
-                  labelText: 'Nature du mouvement',
-                  prefixIcon: Icon(Icons.swap_vert),
-                ),
-                items: _types.entries
-                    .map(
-                      (entry) => DropdownMenuItem(
-                        value: entry.key,
-                        child: Text(entry.value),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) => setState(() => _type = value),
-                validator: (value) =>
-                    value == null ? 'Sélectionnez une opération.' : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _quantity,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Quantité',
-                  prefixIcon: Icon(Icons.numbers),
-                ),
-                validator: (value) {
-                  final number = double.tryParse(
-                    (value ?? '').replaceAll(',', '.'),
-                  );
-                  return number == null || number <= 0
-                      ? 'Saisissez une quantité supérieure à zéro.'
-                      : null;
-                },
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _reason,
-                minLines: 2,
-                maxLines: 4,
-                decoration: InputDecoration(
-                  labelText: _reasonRequired.contains(_type)
-                      ? 'Justification obligatoire'
-                      : 'Justification',
-                  prefixIcon: const Icon(Icons.notes),
-                ),
-                validator: (value) =>
-                    _reasonRequired.contains(_type) &&
-                        (value == null || value.trim().length < 5)
-                    ? 'Indiquez une justification d’au moins 5 caractères.'
-                    : null,
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 14),
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-              const SizedBox(height: 22),
-              Row(
-                children: [
-                  Expanded(
-                    child: AppButton.cancel(
-                      label: 'Annuler',
-                      onPressed: _saving ? null : () => Navigator.pop(context),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: AppButton.validate(
-                      label: 'Valider',
-                      icon: Icons.check,
-                      loading: _saving,
-                      onPressed: _save,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+/// Une quantité du serveur (« 100.0000 ») écrite simplement (« 100 »).
+String _quantityText(Object? value) {
+  final number = num.tryParse('${value ?? ''}');
+  return number == null ? '—' : frenchQuantity(number);
 }

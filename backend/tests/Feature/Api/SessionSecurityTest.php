@@ -5,6 +5,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
+/** Vérifie la sécurité des sessions. */
 class SessionSecurityTest extends TestCase {use RefreshDatabase;
  private array $login=['device_name'=>'Android Test','device_id'=>'123e4567-e89b-12d3-a456-426614174000','platform'=>'android'];
  public function test_account_is_temporarily_locked_after_five_failures():void{$user=User::factory()->create(['password'=>'CorrectPassword@123','is_active'=>true]);for($i=0;$i<5;$i++){$this->postJson('/api/v1/auth/login',[...$this->login,'email'=>$user->email,'password'=>'incorrect'])->assertUnprocessable();}$this->assertNotNull($user->fresh()->locked_until);$this->postJson('/api/v1/auth/login',[...$this->login,'email'=>$user->email,'password'=>'CorrectPassword@123'])->assertUnprocessable();}

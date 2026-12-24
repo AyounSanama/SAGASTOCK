@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/** Une FOSA : un hôpital, un centre de santé… */
 class HealthFacility extends Model
 {
     use HasUuids, SoftDeletes;
@@ -42,32 +43,45 @@ class HealthFacility extends Model
 
     protected $appends = ['validation_status_label'];
 
+    /** Dit comment lire chaque champ : une date, un nombre, oui ou non… */
     protected function casts(): array { return ['is_active' => 'boolean', 'latitude' => 'decimal:7', 'longitude' => 'decimal:7',
         'validated_at' => 'datetime', 'suspended_at' => 'datetime', 'order_period_months' => 'integer', 'delivery_lead_time_months' => 'integer',
         'safety_stock_months' => 'float', 'inventory_date' => 'date', 'order_submission_date' => 'date', 'order_receipt_date' => 'date']; }
 
+    /** L’état de validation, écrit en français. */
     public function getValidationStatusLabelAttribute(): string
     {
         return self::STATUS_LABELS[$this->validation_status ?? self::STATUS_VALIDATED] ?? (string) $this->validation_status;
     }
 
-    public function isValidated(): bool
-    {
-        return $this->validation_status === self::STATUS_VALIDATED;
-    }
-
+    /** La catégorie de la FOSA. */
     public function facilityCategory(): BelongsTo { return $this->belongsTo(CatalogReference::class, 'facility_category_id'); }
+    /** Le niveau de soins. */
     public function careLevel(): BelongsTo { return $this->belongsTo(CatalogReference::class, 'care_level_id'); }
+    /** Tous les niveaux suivis par la FOSA. `care_level_id` garde le premier, pour les anciens téléphones. */
+    public function careLevels(): BelongsToMany { return $this->belongsToMany(CatalogReference::class, 'health_facility_care_levels', 'health_facility_id', 'care_level_id')->withTimestamps(); }
+    /** Les populations. */
     public function targetPopulations(): BelongsToMany { return $this->belongsToMany(CatalogReference::class, 'health_facility_target_populations', 'health_facility_id', 'target_population_id')->withTimestamps(); }
+    /** Les pathologies. */
     public function pathologies(): BelongsToMany { return $this->belongsToMany(CatalogReference::class, 'health_facility_pathologies', 'health_facility_id', 'pathology_id')->withTimestamps(); }
+    /** Le site principal. */
     public function primarySite(): \Illuminate\Database\Eloquent\Relations\HasOne { return $this->hasOne(Site::class)->where('is_primary', true); }
+    /** L’organisation. */
     public function organization(): BelongsTo { return $this->belongsTo(Organization::class); }
+    /** La coordination. */
     public function mission(): BelongsTo { return $this->belongsTo(Mission::class); }
+    /** Les projets. */
     public function projects(): BelongsToMany { return $this->belongsToMany(Project::class)->withTimestamps(); }
+    /** Les services. */
     public function departments(): HasMany { return $this->hasMany(Department::class); }
+    /** Les services rangés aux archives. */
     public function archivedDepartments(): HasMany { return $this->hasMany(Department::class)->onlyTrashed(); }
+    /** Les pharmacies. */
     public function pharmacies(): HasMany { return $this->hasMany(Pharmacy::class); }
+    /** Les pharmacies rangées aux archives. */
     public function archivedPharmacies(): HasMany { return $this->hasMany(Pharmacy::class)->onlyTrashed(); }
+    /** Les sites. */
     public function sites(): HasMany { return $this->hasMany(Site::class); }
+    /** Les sites rangés aux archives. */
     public function archivedSites(): HasMany { return $this->hasMany(Site::class)->onlyTrashed(); }
 }

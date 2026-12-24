@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -7,12 +8,14 @@ import '../../../core/widgets/app_text_field.dart';
 import '../data/auth_service.dart';
 import 'auth_page_shell.dart';
 
+/// La page « mot de passe oublié ».
 class ForgotPasswordPage extends StatefulWidget {
   const ForgotPasswordPage({super.key});
   @override
   State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
 }
 
+/// Ce que « ForgotPasswordPage » retient pendant qu'on s'en sert.
 class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
@@ -26,6 +29,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     super.dispose();
   }
 
+  /// Vérifie, puis envoie.
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -35,6 +39,15 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     try {
       final message = await AuthService().forgotPassword(_email.text.trim());
       if (mounted) setState(() => _message = message);
+    } on DioException catch (error) {
+      // Sans réseau, on le dit clairement (le lien part par e-mail).
+      if (mounted) {
+        setState(
+          () => _error = error.response == null
+              ? 'Pas d’Internet : cette demande passe par le serveur (envoi d’un e-mail). Réessayez quand le réseau revient.'
+              : 'Demande impossible. Réessayez plus tard.',
+        );
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Demande impossible. Réessayez plus tard.');
@@ -92,6 +105,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   );
 }
 
+/// Le message de réussite ou d'erreur.
 class _FeedbackMessage extends StatelessWidget {
   const _FeedbackMessage({required this.message, required this.success});
   final String message;

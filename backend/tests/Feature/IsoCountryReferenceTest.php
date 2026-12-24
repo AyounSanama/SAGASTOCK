@@ -6,6 +6,7 @@ use App\Models\Country;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
+/** Vérifie la liste des pays. */
 class IsoCountryReferenceTest extends TestCase
 {
     use RefreshDatabase;

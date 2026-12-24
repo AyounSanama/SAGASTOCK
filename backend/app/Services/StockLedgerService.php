@@ -7,18 +7,21 @@ use App\Models\Inventory;
 use App\Models\Organization;
 use App\Models\Site;
 use App\Models\StockBalance;
+use App\Models\StockHold;
 use App\Models\StockMovement;
 use App\Models\Transfer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
+/** Le grand cahier du stock : la seule porte pour changer une quantité. */
 class StockLedgerService
 {
     private const POSITIVE = ['opening', 'receipt', 'entry', 'return_in', 'transfer_in', 'adjustment_in', 'quarantine_release'];
 
     private const NEGATIVE = ['issue', 'return_out', 'transfer_out', 'adjustment_out', 'loss', 'damage', 'expiry', 'quarantine', 'destruction'];
 
+    /** Écrit une entrée ou une sortie et met la quantité à jour. */
     public function record(Organization $organization, Site $site, Batch $batch, string $type, float|string $quantity, ?int $userId, array $context = []): StockMovement
     {
         abort_unless(in_array($type, [...self::POSITIVE, ...self::NEGATIVE], true), 422, 'Type de mouvement invalide.');
@@ -74,10 +77,62 @@ class StockLedgerService
         }, 3);
     }
 
+    /**
+     * Isole ou détruit des boîtes : le mouvement et sa ligne dans la liste
+     * « Quarantaines et destructions » sont écrits ensemble, ou pas du tout.
+     *
+     * @return array{0: StockMovement, 1: StockHold}
+     */
+    public function hold(Organization $organization, Site $site, Batch $batch, string $type, float|string $quantity, int $userId, string $reason, ?string $clientReference = null): array
+    {
+        return DB::transaction(function () use ($organization, $site, $batch, $type, $quantity, $userId, $reason, $clientReference) {
+            $movement = $this->record($organization, $site, $batch, $type, $quantity, $userId, [
+                'reason' => $reason,
+                'reference_type' => $type === 'quarantine' ? 'stock_hold' : null,
+                'client_reference' => $clientReference,
+            ]);
+            $hold = StockHold::create([
+                'organization_id' => $organization->id, 'site_id' => $site->id, 'batch_id' => $batch->id,
+                'hold_type' => $type, 'quantity' => $quantity, 'reason' => $reason, 'created_by' => $userId,
+                'status' => $type === 'destruction' ? 'completed' : 'active',
+            ]);
+
+            return [$movement, $hold];
+        });
+    }
+
+    /** « Nouveau mouvement » : une quarantaine entre aussi dans la liste, pour pouvoir la libérer. */
+    public function recordFromForm(Organization $organization, Site $site, Batch $batch, string $type, float|string $quantity, int $userId, ?string $reason, ?string $clientReference = null): StockMovement
+    {
+        if ($type === 'quarantine') {
+            return $this->hold($organization, $site, $batch, $type, $quantity, $userId, (string) $reason, $clientReference)[0];
+        }
+        // Une quarantaine en cours se termine par « Libérer ». Sinon les boîtes reviendraient deux fois.
+        if ($type === 'quarantine_release' && StockHold::where('site_id', $site->id)->where('batch_id', $batch->id)
+            ->where('hold_type', 'quarantine')->where('status', 'active')->exists()) {
+            throw ValidationException::withMessages(['movement_type' => 'Ce lot a une quarantaine en cours : utilisez « Libérer » dans la liste des quarantaines.']);
+        }
+
+        return $this->record($organization, $site, $batch, $type, $quantity, $userId, ['reason' => $reason, 'client_reference' => $clientReference]);
+    }
+
+    /** Corrige une erreur avec un mouvement contraire. */
     public function compensate(StockMovement $movement, string $reason, int $userId): StockMovement
     {
         abort_unless($movement->status === 'validated', 422);
         abort_if(StockMovement::where('compensates_movement_id', $movement->id)->exists(), 422, 'Ce mouvement a déjà été compensé.');
+        // Un écart validé par l'Admin Projet reste tel quel (décision du porteur, 24/12/2026).
+        if ($movement->reference_type === 'inventory') {
+            throw ValidationException::withMessages(['movement' => 'Cet écart d’inventaire a été validé par l’Admin Projet : refaites un inventaire pour le corriger.']);
+        }
+        // Une quarantaine se termine par « Libérer ». Sinon les boîtes reviendraient deux fois.
+        if ($this->belongsToHold($movement)) {
+            throw ValidationException::withMessages(['movement' => 'Ce mouvement vient d’une quarantaine : utilisez « Libérer » dans la liste des quarantaines.']);
+        }
+        // Une remise au patient s'annule par son « retour ». Sinon les boîtes seraient comptées deux fois.
+        if (in_array($movement->reference_type, StockMovement::NOT_COMPENSABLE, true)) {
+            throw ValidationException::withMessages(['movement' => 'Ce mouvement vient d’une dispensation : utilisez le retour de la dispensation.']);
+        }
         $type = (float) $movement->quantity >= 0 ? 'adjustment_out' : 'adjustment_in';
 
         return $this->record($movement->organization, $movement->site, $movement->batch, $type, abs((float) $movement->quantity), $userId, [
@@ -88,6 +143,19 @@ class StockLedgerService
         ]);
     }
 
+    /** Dit si le mouvement vient d’une quarantaine suivie (les anciennes n’ont pas de marque : on les cherche). */
+    private function belongsToHold(StockMovement $movement): bool
+    {
+        if ($movement->reference_type === 'stock_hold') {
+            return true;
+        }
+
+        return in_array($movement->movement_type, ['quarantine', 'quarantine_release'], true)
+            && StockHold::where('site_id', $movement->site_id)->where('batch_id', $movement->batch_id)
+                ->where('hold_type', 'quarantine')->where('quantity', abs((float) $movement->quantity))->exists();
+    }
+
+    /** Choisit les lots qui périment en premier. */
     public function fefo(Organization $organization, Site $site, string $productId, float $requested): Collection
     {
         $remaining = $requested;
@@ -95,7 +163,7 @@ class StockLedgerService
         return StockBalance::query()->with('batch')->where('stock_balances.organization_id', $organization->id)
             ->where('stock_balances.site_id', $site->id)->where('stock_balances.product_id', $productId)
             ->whereRaw('(stock_balances.theoretical_quantity - stock_balances.reserved_quantity) > 0')
-            ->whereHas('batch', fn ($q) => $q->where('status', 'available')->whereDate('expires_on', '>=', today()))
+            ->whereHas('batch', fn ($q) => $q->where('status', 'available')->whereDate('expires_on', '>=', \App\Support\LocalTime::today()))
             ->join('batches', 'batches.id', '=', 'stock_balances.batch_id')
             ->orderBy('batches.expires_on')->orderBy('batches.batch_number')
             ->select('stock_balances.*')->get()->map(function (StockBalance $balance) use (&$remaining) {
@@ -107,6 +175,7 @@ class StockLedgerService
             })->filter(fn ($row) => $row['suggested_quantity'] > 0)->values();
     }
 
+    /** Fait partir les boîtes du site de départ. */
     public function dispatchTransfer(Transfer $transfer, int $userId): Transfer
     {
         abort_unless($transfer->status === 'draft' && $transfer->items()->exists(), 422);
@@ -122,6 +191,7 @@ class StockLedgerService
         return $transfer->fresh('items');
     }
 
+    /** Fait arriver les boîtes au site d’arrivée. */
     public function receiveTransfer(Transfer $transfer, array $received, int $userId): Transfer
     {
         abort_unless($transfer->status === 'in_transit', 422);

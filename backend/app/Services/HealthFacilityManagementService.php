@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Http\Requests\SaveHealthFacilityRequest;
 use App\Models\HealthFacility;
 use App\Models\Organization;
-use App\Models\Product;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -21,6 +20,7 @@ class HealthFacilityManagementService
         private readonly HealthFacilityConfigurationService $configuration,
         private readonly StandardListGenerationService $standardLists,
         private readonly UserScopeService $scopes,
+        private readonly OperationalNotifier $notifier,
     ) {}
 
     /** L'Admin Projet déclare une FOSA : elle reste « en attente » jusqu'à la validation de la Coordination. */
@@ -37,22 +37,29 @@ class HealthFacilityManagementService
             $data['validated_at'] = now();
         }
 
-        return DB::transaction(function () use ($organization, $data, $projectIds, $request) {
+        $facility = DB::transaction(function () use ($organization, $data, $projectIds, $request) {
             $facility = $organization->healthFacilities()->create($data);
             $facility->projects()->sync($projectIds);
             $this->configuration->apply($facility, $request->configurationData(), $request->project(), $request->user(), creating: true);
 
             return $facility;
         });
+        if ($facility->validation_status === HealthFacility::STATUS_PENDING) {
+            $this->notifier->facilityAwaitingValidation($facility, $request->user());
+        }
+
+        return $facility;
     }
 
+    /** Modifie une FOSA et tout ce qui va avec. */
     public function update(SaveHealthFacilityRequest $request, HealthFacility $facility): void
     {
         $data = $request->facilityData();
         $projectIds = $data['project_ids'] ?? null;
         unset($data['project_ids']);
         // Une FOSA refusée et corrigée repasse « en attente » (décision E2).
-        if ($request->isProjectAdmin() && $facility->validation_status === HealthFacility::STATUS_REFUSED) {
+        $sentAgain = $request->isProjectAdmin() && $facility->validation_status === HealthFacility::STATUS_REFUSED;
+        if ($sentAgain) {
             $data['validation_status'] = HealthFacility::STATUS_PENDING;
         }
 
@@ -63,6 +70,9 @@ class HealthFacilityManagementService
             }
             $this->configuration->apply($facility, $request->configurationData(), $request->project(), $request->user(), creating: false);
         });
+        if ($sentAgain) {
+            $this->notifier->facilityAwaitingValidation($facility, $request->user());
+        }
     }
 
     /** Projet de référence pour les choix d'une FOSA (projet unique de l'Admin Projet). */
@@ -78,18 +88,19 @@ class HealthFacilityManagementService
     }
 
     /**
-     * Liste Standard générée pour la FOSA : critères de la FOSA (niveau,
+     * Liste Standard générée pour la FOSA : critères de la FOSA (niveaux,
      * catégorie, populations, pathologies) appliqués aux règles de la Liste
      * Standard ; limitée aux produits publiés par la Coordination pour le projet.
      */
     public function standardList(HealthFacility $facility): Collection
     {
         $project = $facility->projects()->first();
-        if (! $project || ! $facility->care_level_id) {
+        $levelIds = $facility->careLevels()->pluck('catalog_references.id')->all();
+        if (! $project || $levelIds === []) {
             return collect();
         }
         $products = $this->standardLists->generate($project, [
-            'care_level_id' => $facility->care_level_id,
+            'care_level_ids' => $levelIds,
             'facility_category_id' => $facility->facility_category_id,
             'target_population_ids' => $facility->targetPopulations()->pluck('catalog_references.id')->all(),
             'pathology_ids' => $facility->pathologies()->pluck('catalog_references.id')->all(),
@@ -104,7 +115,7 @@ class HealthFacilityManagementService
     {
         return $facility->load([
             'organization:id,code,name', 'mission.country', 'projects:id,organization_id,mission_id,code,name',
-            'facilityCategory:id,code,name', 'careLevel:id,code,name,depth',
+            'facilityCategory:id,code,name', 'careLevel:id,code,name,depth', 'careLevels:id,code,name',
             'targetPopulations:id,code,name', 'pathologies:id,code,name',
         ]);
     }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/module_icon_registry.dart';
 
+/// Une ligne du menu.
 class ApplicationNavigationItem {
   const ApplicationNavigationItem({
     required this.key,
@@ -18,6 +19,7 @@ class ApplicationNavigationItem {
   final String? permission;
 }
 
+/// Dit ce que la personne a le droit de voir et de faire.
 abstract final class ApplicationAccess {
   static const _fallbackManifest = <Map<String, String?>>[
     {
@@ -63,6 +65,13 @@ abstract final class ApplicationAccess {
       'permission': 'platform_standards.view',
     },
     {
+      'key': 'audit',
+      'label': 'Journal d’audit',
+      'path': '/audit',
+      'icon': 'activity_logs',
+      'permission': 'audit.view',
+    },
+    {
       'key': 'funding',
       'label': 'Bailleurs et programmes',
       'path': '/funding',
@@ -92,7 +101,7 @@ abstract final class ApplicationAccess {
     },
     {
       'key': 'standard-lists',
-      'label': 'Listes standards de médicaments',
+      'label': 'Listes standards',
       'path': '/standard-lists',
       'icon': 'standard_lists',
       'permission': 'standard_lists.view',
@@ -120,14 +129,14 @@ abstract final class ApplicationAccess {
     },
     {
       'key': 'dispensing',
-      'label': 'Dispensation de médicaments',
+      'label': 'Dispensation',
       'path': '/dispensations',
       'icon': 'dispensing',
       'permission': 'dispensing.view',
     },
     {
       'key': 'inventory-orders',
-      'label': 'Inventaires & Commandes',
+      'label': 'Inventaires',
       'path': '/inventories',
       'icon': 'inventories',
       'permission': 'inventories.view',
@@ -204,11 +213,13 @@ abstract final class ApplicationAccess {
     },
   ];
 
+  /// Les droits de la personne.
   static Set<String> permissions(Map<String, dynamic>? user) =>
       (user?['permissions'] as List<dynamic>? ?? const [])
           .map((value) => value.toString())
           .toSet();
 
+  /// Dit si la personne a ce droit.
   static bool allows(Map<String, dynamic>? user, String? permission) =>
       permission == null ||
       (permissions(user).contains(permission) &&
@@ -218,10 +229,16 @@ abstract final class ApplicationAccess {
   static bool isReadOnly(Map<String, dynamic>? user) =>
       user?['read_only'] == true;
 
-  /// Availability gate for the staged V1. It complements RBAC: a permission
-  /// alone must not expose a module hidden for the current role.
+  /// Dit si une page de la V1 est ouverte à ce rôle. Avoir la permission ne suffit
+  /// pas : une page cachée pour ce rôle reste fermée.
   static bool moduleAvailable(Map<String, dynamic>? user, String path) {
     final role = '${user?['role'] ?? ''}'.toLowerCase();
+    // Le journal d'audit du téléphone est réservé à l'Admin Sago.
+    if (path == '/audit') return role == 'sago_admin';
+    // Chacun peut voir ses propres envois en attente ou refusés : la page ne
+    // montre que ceux de la personne connectée (« Voir » ne menait nulle part
+    // pour l'Admin Projet, la Coordination et Sago ; vu le 23/12/2026).
+    if (path == '/synchronization') return true;
     final roots = switch (role) {
       'coordination_admin' => const {
         '/home',
@@ -229,6 +246,8 @@ abstract final class ApplicationAccess {
         '/projects',
         '/funding',
         '/standard-lists',
+        // Les rapports de ses FOSA (porteur, 23/12/2026).
+        '/reports',
         '/notifications',
         '/profile',
       },
@@ -238,6 +257,10 @@ abstract final class ApplicationAccess {
         '/health-facilities',
         '/users',
         '/standard-lists',
+        // Valider ou refuser les inventaires de ses FOSA (porteur, 22/12/2026).
+        '/inventories',
+        // Les rapports de ses FOSA (porteur, 23/12/2026).
+        '/reports',
         '/notifications',
         '/profile',
       },
@@ -250,10 +273,13 @@ abstract final class ApplicationAccess {
   /// Route d'accueil unique, calculée depuis l'identité authentifiée.
   static String landingPath(Map<String, dynamic>? user) {
     if (user?['must_change_password'] == true) return '/change-password';
+    // Double authentification obligatoire et pas encore activée.
+    if (user?['two_factor_setup_required'] == true) return '/profile/settings';
     final role = '${user?['role'] ?? ''}'.toLowerCase();
     return role == 'sago_admin' ? '/sago/dashboard' : '/home';
   }
 
+  /// Le menu de la personne.
   static List<ApplicationNavigationItem> navigation(
     Map<String, dynamic>? user,
   ) {
@@ -270,6 +296,7 @@ abstract final class ApplicationAccess {
         'standards',
         'assistance',
         'history',
+        'audit',
         'profile',
       },
       'coordination_admin' => const {
@@ -277,6 +304,7 @@ abstract final class ApplicationAccess {
         'missions',
         'projects',
         'standard-lists',
+        'reports',
         'profile',
       },
       'project_admin' => const {
@@ -285,12 +313,14 @@ abstract final class ApplicationAccess {
         'facilities',
         'users',
         'standard-lists',
+        'inventories',
+        'reports',
         'profile',
       },
       _ => null,
     };
     final filteredSource = allowedKeys == null
-        ? source
+        ? source.where((raw) => raw['key'] != 'audit')
         : source.where((raw) => allowedKeys.contains(raw['key']));
 
     return filteredSource
@@ -324,9 +354,11 @@ abstract final class ApplicationAccess {
         .toList(growable: false);
   }
 
+  /// Le droit qu'il faut pour ouvrir cette page.
   static String? requiredPermission(String path) {
     const routes = <String, String>{
       '/configuration': 'configuration.view',
+      '/audit': 'audit.view',
       '/organizations': 'organizations.view',
       '/standards': 'platform_standards.view',
       '/missions': 'missions.view',
@@ -344,7 +376,6 @@ abstract final class ApplicationAccess {
       '/inventories': 'inventories.view',
       '/orders': 'orders.view',
       '/reports': 'reports.view',
-      '/synchronization': 'synchronization.view',
       '/project-settings': 'project_settings.view',
       '/site-settings': 'site_settings.view',
       '/settings': 'settings.view',

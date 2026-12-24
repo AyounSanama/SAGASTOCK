@@ -1,0 +1,184 @@
+import 'package:sagastock_mobile/src/features/users/presentation/scoped_users_page.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sagastock_mobile/src/features/auth/presentation/change_password_page.dart';
+import 'package:sagastock_mobile/src/features/organizations/data/organization_service.dart';
+import 'package:sagastock_mobile/src/features/organizations/presentation/project_medical_configuration.dart';
+import 'package:sagastock_mobile/src/features/users/data/user_service.dart';
+import 'package:sagastock_mobile/src/features/users/presentation/coordination_account_sheet.dart';
+
+/// Faux service des comptes : rend seulement les rôles donnés.
+class _FakeUsers implements UserService {
+  _FakeUsers(this.roles);
+  final List<Map<String, dynamic>> roles;
+
+  @override
+  Future<List<Map<String, dynamic>>> assignableRoles() async => roles;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Faux service des organisations : un seul projet.
+class _FakeOrganizations implements OrganizationService {
+  @override
+  Future<List<Map<String, dynamic>>> projects({
+    required String organizationId,
+    String? missionId,
+    String search = '',
+    String status = '',
+    bool archived = false,
+  }) async => [
+    {'id': 'p1', 'name': 'Projet A', 'code': 'PA'},
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Un écran avec un bouton qui ouvre la fenêtre « Créer un compte ».
+Widget _host(UserService users) => MaterialApp(
+  home: Scaffold(
+    body: Builder(
+      builder: (context) => Center(
+        child: ElevatedButton(
+          onPressed: () => openCoordinationAccountSheet(
+            context,
+            organizationId: 'o1',
+            missionId: 'm1',
+            users: users,
+            organizations: _FakeOrganizations(),
+          ),
+          child: const Text('Ouvrir'),
+        ),
+      ),
+    ),
+  ),
+);
+
+void main() {
+  group('Admin Coordination : fenêtre « Créer un compte »', () {
+    testWidgets('sans rôles, un message s’affiche au lieu de rien', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(_FakeUsers(const [])));
+      await tester.tap(find.text('Ouvrir'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Les rôles ne sont pas encore'), findsOne);
+      expect(find.text('Créer un compte'), findsNothing);
+    });
+
+    testWidgets('Annuler et Créer sont visibles, et Annuler demande avant '
+        'de perdre la saisie', (tester) async {
+      // Petit écran de téléphone.
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _host(
+          _FakeUsers(const [
+            {'id': 1, 'code': 'project_admin', 'name': 'Admin Projet'},
+            {'id': 2, 'code': 'coordination_admin', 'name': 'Coordination'},
+          ]),
+        ),
+      );
+      await tester.tap(find.text('Ouvrir'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Annuler'), findsOne);
+      expect(find.text('Créer le compte'), findsOne);
+
+      // Fenêtre vide : Annuler ferme tout de suite.
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+      expect(find.text('Créer le compte'), findsNothing);
+
+      // Avec une saisie : Annuler demande confirmation.
+      await tester.tap(find.text('Ouvrir'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Awa');
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+      expect(find.text('Abandonner les modifications ?'), findsOne);
+      await tester.tap(find.text('Continuer la saisie'));
+      await tester.pumpAndSettle();
+      expect(find.text('Créer le compte'), findsOne);
+
+      // Formulaire incomplet : « Créer » montre les erreurs, sans planter.
+      await tester.tap(find.text('Créer le compte'));
+      await tester.pumpAndSettle();
+      expect(find.text('Champ obligatoire'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Changer le mot de passe : messages', () {
+    test('sans réseau, on ne dit pas que le mot de passe est faux', () {
+      final message = changePasswordErrorMessage(
+        DioException(
+          requestOptions: RequestOptions(path: '/auth/password'),
+          type: DioExceptionType.connectionError,
+        ),
+      );
+      expect(message, isNot(contains('incorrect')));
+      expect(message, contains('internet'));
+    });
+
+    test('le serveur refuse : on montre sa phrase', () {
+      final options = RequestOptions(path: '/auth/password');
+      final message = changePasswordErrorMessage(
+        DioException(
+          requestOptions: options,
+          response: Response(
+            requestOptions: options,
+            statusCode: 422,
+            data: {
+              'errors': {
+                'current_password': ['Le mot de passe actuel est incorrect.'],
+              },
+            },
+          ),
+        ),
+      );
+      expect(message, 'Le mot de passe actuel est incorrect.');
+    });
+  });
+
+  test('configuration médicale : le résumé ne dépend pas de l’ordre', () {
+    final first = {
+      'a': MedicalLevelChoice()
+        ..setPopulation('p2', true)
+        ..setPopulation('p1', true),
+    };
+    final second = {
+      'a': MedicalLevelChoice()
+        ..setPopulation('p1', true)
+        ..setPopulation('p2', true),
+    };
+    expect(medicalLevelsDraft(first), medicalLevelsDraft(second));
+    second['a']!.setPathology('x', 'p1', true);
+    expect(medicalLevelsDraft(first), isNot(medicalLevelsDraft(second)));
+  });
+
+  // Défaut vu au téléphone le 22/12/2026 : « Responsable FOSA » sans prénom.
+  test('un nom complet seul est coupé en prénom et nom', () {
+    expect(splitPersonName({'name': 'Responsable FOSA'}), (
+      'Responsable',
+      'FOSA',
+    ));
+    expect(splitPersonName({'name': 'Awa Marie Essai'}), (
+      'Awa',
+      'Marie Essai',
+    ));
+    expect(splitPersonName({'name': 'Agent'}), ('', 'Agent'));
+    expect(
+      splitPersonName({
+        'first_name': 'Awa',
+        'last_name': 'Essai',
+        'name': 'X Y',
+      }),
+      ('Awa', 'Essai'),
+    );
+  });
+}

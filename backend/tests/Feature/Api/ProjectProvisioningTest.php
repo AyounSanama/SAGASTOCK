@@ -40,7 +40,7 @@ class ProjectProvisioningTest extends TestCase
             'ends_on' => '2027-08-31',
             'order_period_months' => 1,
             'delivery_lead_time_months' => 2,
-            'safety_stock_months' => 3,
+            'safety_stock_months' => 0.5,
             'is_active' => true,
             'donor_ids' => [$donor->id],
             'program_ids' => [$program->id],
@@ -49,8 +49,8 @@ class ProjectProvisioningTest extends TestCase
                 'last_name' => 'Projet',
                 'email' => 'alice.projet@example.org',
                 'username' => 'alice_projet',
-                'password' => 'PharmaCare!2026',
-                'password_confirmation' => 'PharmaCare!2026',
+                'password' => 'Tabouret!2026',
+                'password_confirmation' => 'Tabouret!2026',
             ],
         ])->assertCreated()
             ->assertJsonPath('project.code', 'MAL_2026')
@@ -58,7 +58,7 @@ class ProjectProvisioningTest extends TestCase
             ->assertJsonPath('project.programs.0.id', $program->id)
             ->assertJsonPath('project.order_period_months', 1)
             ->assertJsonPath('project.delivery_lead_time_months', 2)
-            ->assertJsonPath('project.safety_stock_months', 3)
+            ->assertJsonPath('project.safety_stock_months', 0.5)
             ->assertJsonPath('admin_project.roles.0.code', 'project_admin')
             ->assertJsonPath('admin_project.must_change_password', true)
             ->assertJsonMissingPath('password')
@@ -77,7 +77,7 @@ class ProjectProvisioningTest extends TestCase
 
         $this->postJson('/api/v1/auth/login', [
             'login' => 'alice.projet@example.org',
-            'password' => 'PharmaCare!2026',
+            'password' => 'Tabouret!2026',
             'device_name' => 'Test Project Admin',
             'device_id' => '11111111-2222-4333-8444-555555555555',
             'platform' => 'android',
@@ -99,8 +99,8 @@ class ProjectProvisioningTest extends TestCase
             'admin' => [
                 'first_name' => 'User', 'last_name' => 'Invalid',
                 'email' => 'invalid@example.org',
-                'password' => 'PharmaCare!2026',
-                'password_confirmation' => 'PharmaCare!2026',
+                'password' => 'Tabouret!2026',
+                'password_confirmation' => 'Tabouret!2026',
             ],
         ])->assertUnprocessable();
 

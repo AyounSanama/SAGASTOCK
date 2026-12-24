@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../../core/network/api_client.dart';
 import '../../configuration/data/effective_configuration_service.dart';
 
+/// Demande les chiffres du tableau de bord.
 class DashboardService {
   DashboardService({ApiClient? client}) : _client = client ?? ApiClient();
 
@@ -12,6 +13,7 @@ class DashboardService {
   final _storage = const FlutterSecureStorage();
   static const _cacheKey = 'offline_dashboard';
 
+  /// Le nom de la copie, propre à chaque personne.
   Future<String> _scopedCacheKey() async {
     final raw = await _storage.read(key: 'cached_user');
     if (raw == null) return _cacheKey;
@@ -24,6 +26,7 @@ class DashboardService {
     }
   }
 
+  /// Charge les informations.
   Future<Map<String, dynamic>> load() async {
     final token = await _storage.read(key: 'auth_token');
     final cacheKey = await _scopedCacheKey();

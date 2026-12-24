@@ -2,8 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
 
+/// Un tableau.
 class AppDataTable extends StatelessWidget {
-  const AppDataTable({super.key, required this.columns, required this.rows, this.empty});
+  const AppDataTable({
+    super.key,
+    required this.columns,
+    required this.rows,
+    this.empty,
+  });
 
   final List<DataColumn> columns;
   final List<DataRow> rows;
@@ -25,7 +31,10 @@ class AppDataTable extends StatelessWidget {
           headingRowHeight: 44,
           dataRowMinHeight: 48,
           dataRowMaxHeight: 56,
-          headingTextStyle: AppTypography.caption.copyWith(fontWeight: FontWeight.w700, color: AppColors.textMuted),
+          headingTextStyle: AppTypography.caption.copyWith(
+            fontWeight: FontWeight.w700,
+            color: AppColors.textMuted,
+          ),
           dataTextStyle: AppTypography.body,
           dividerThickness: 1,
           columns: columns,

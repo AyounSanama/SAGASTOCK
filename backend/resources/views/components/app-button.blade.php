@@ -1,3 +1,4 @@
+{{-- Le bouton de tout le site. --}}
 @props(['variant' => 'primary', 'type' => 'button', 'href' => null, 'icon' => null, 'loading' => false, 'disabled' => false, 'expanded' => false])
 @php
     $classes = 'app-button app-button--'.$variant.($expanded ? ' app-button--expanded' : '').($loading ? ' is-loading' : '');

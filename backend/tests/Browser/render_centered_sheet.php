@@ -1,4 +1,6 @@
 <?php
+
+// Dessine la fenêtre de formulaire, pour la regarder dans un navigateur.
 $root = dirname(__DIR__, 3);
 require $root.'/backend/vendor/autoload.php';
 $app = require $root.'/backend/bootstrap/app.php';

@@ -1,0 +1,58 @@
+/*
+ * Les petits gestes des pages (lot F4, 24/12/2026).
+ * Avant, ils étaient écrits dans les boutons. La règle de sécurité CSP l'interdit :
+ * un pirate pourrait écrire son code au même endroit. On met une marque « data-… »
+ * sur le bouton, et ce fichier sait quoi faire.
+ */
+
+/** Arrête tout : rien n'est envoyé, aucun autre script ne réagit. */
+const stop = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+};
+
+// data-confirm sur un formulaire : on demande avant d'envoyer.
+document.addEventListener('submit', (event) => {
+    const question = event.target.dataset.confirm;
+    if (question && !window.confirm(question)) stop(event);
+}, true);
+
+document.addEventListener('click', (event) => {
+    const button = event.target.closest?.('button, a');
+    if (!button) return;
+
+    // data-confirm sur un bouton : on demande avant de continuer.
+    if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) {
+        stop(event);
+        return;
+    }
+    // data-prompt : on demande un motif et on le range dans la case « data-prompt-field ».
+    if (button.dataset.prompt) {
+        const answer = window.prompt(button.dataset.prompt);
+        if (!answer) {
+            stop(event);
+            return;
+        }
+        button.form.elements[button.dataset.promptField].value = answer;
+    }
+    // data-dialog-open : ouvre la fenêtre qui porte ce nom.
+    if (button.dataset.dialogOpen) document.getElementById(button.dataset.dialogOpen)?.showModal();
+    // data-print : imprime la page.
+    if ('print' in button.dataset) window.print();
+    // data-pick-date : ouvre le calendrier de la case qui porte ce nom.
+    if (button.dataset.pickDate) {
+        const field = button.form.elements[button.dataset.pickDate];
+        try {
+            field.showPicker();
+        } catch {
+            field.focus();
+        }
+    }
+}, true);
+
+// data-auto-submit : choisir dans la liste envoie le formulaire. « filled » : seulement si la case est remplie.
+document.addEventListener('change', (event) => {
+    const mode = event.target.dataset?.autoSubmit;
+    if (mode === undefined || (mode === 'filled' && !event.target.value)) return;
+    event.target.form.submit();
+});

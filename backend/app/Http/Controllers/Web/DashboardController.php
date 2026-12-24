@@ -12,10 +12,12 @@ use App\Services\DashboardService;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
+/** Le tableau de bord de la personne connectée. */
 class DashboardController extends Controller
 {
     public function __construct(private readonly DashboardService $dashboard) {}
 
+    /** Montre le tableau de bord. */
     public function index(Request $request): View
     {
         $user = $request->user();
@@ -54,6 +56,11 @@ class DashboardController extends Controller
                 'mission' => $mission,
                 'board' => app(\App\Services\CoordinationService::class)->dashboard($user, $mission),
             ]);
+        }
+        // Tableau de bord de l'Admin Projet (maquette Admin Projet 01).
+        if (app(GovernanceService::class)->roleCode($user) === GovernanceService::PROJECT_ADMIN
+            && ($project = app(\App\Services\UserScopeService::class)->projects($user)->orderBy('name')->first())) {
+            return view('dashboard.project', ['project' => $project, 'board' => app(\App\Services\ProjectDashboardService::class)->dashboard($project)]);
         }
         $context = $this->dashboard->build($user);
         $stats = $context['stats'];

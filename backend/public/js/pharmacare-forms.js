@@ -1,4 +1,4 @@
-/* Shared dialog behavior, independent of the page's business submission. */
+/* Le comportement commun des fenêtres de formulaire, le même pour toutes les pages. */
 document.addEventListener('DOMContentLoaded', () => {
   const snapshots = new WeakMap();
   const signature = sheet => JSON.stringify([...sheet.querySelectorAll('input,select,textarea')]
@@ -12,7 +12,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sheet.close();
   };
   document.querySelectorAll('.form-sheet').forEach(sheet => {
-    // Move legacy actions outside the scrolling body, retaining form ownership.
+    // On sort les boutons de la partie qui défile. Ils restent liés à leur formulaire.
     const panel = sheet.querySelector('.form-sheet-panel');
     const actions = sheet.querySelector('.sheet-actions, .form-sheet-actions, .wizard-footer');
     if (actions && !actions.closest('.form-sheet-footer')) {
@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded', () => {
       [...grid.children].forEach(field => {
         const name = field.querySelector('[name]')?.name;
         // AM-162 : champs V1 de l'Admin Projet regroupés dans « Classification ».
-        const step = ['facility_type', 'care_level', 'care_level_id', 'facility_category_id', 'target_population_ids[]',
+        const step = ['facility_type', 'care_level', 'care_level_ids[]', 'facility_category_id', 'target_population_ids[]',
           'pathology_ids[]', 'order_period_months'].includes(name) ? 1
           : ['phone', 'email', 'address', 'region', 'district', 'locality', 'latitude', 'longitude'].includes(name) ? 2 : 0;
         steps[step].append(field);
@@ -56,11 +56,30 @@ document.addEventListener('DOMContentLoaded', () => {
       previous.type = 'button'; previous.className = 'btn btn-outline'; previous.textContent = 'Précédent';
       const next = document.createElement('button');
       next.type = 'button'; next.className = 'btn btn-primary'; next.textContent = 'Continuer';
-      footer.append(previous, next);
+      // « Précédent » à gauche, comme partout : il passe avant les autres boutons.
+      footer.prepend(previous);
+      footer.append(next);
       let current = 0;
+      // Zone de message visible dans la fenêtre, placée juste sous les étapes.
+      const stepMessage = document.createElement('p');
+      stepMessage.className = 'notice error';
+      stepMessage.setAttribute('role', 'alert');
+      stepMessage.hidden = true;
+      stepper.after(stepMessage);
+      const showMessage = text => { stepMessage.textContent = text; stepMessage.hidden = !text; };
+      // Vérifie une étape avant de la quitter : champs obligatoires, puis blocs de cases
+      // (niveaux, populations, pathologies) qui demandent au moins une case cochée.
       const valid = index => {
+        showMessage('');
         const invalid = [...steps[index].querySelectorAll('input,select,textarea')].find(field => !field.checkValidity());
         if (invalid) { invalid.reportValidity(); return false; }
+        const emptyChoice = [...steps[index].querySelectorAll('[data-required-choice]')]
+          .find(box => !box.querySelector('input[type=checkbox]:checked:not(:disabled)'));
+        if (emptyChoice) {
+          showMessage(emptyChoice.dataset.requiredChoice);
+          emptyChoice.scrollIntoView({ block: 'nearest' });
+          return false;
+        }
         return true;
       };
       const render = () => {
@@ -68,6 +87,8 @@ document.addEventListener('DOMContentLoaded', () => {
         [...stepper.querySelectorAll('button')].forEach((button, index) => {
           if (index === current) button.setAttribute('aria-current', 'step');
           else button.removeAttribute('aria-current');
+          // L'état de l'étape, pour sa couleur : faite, en cours ou à venir.
+          button.dataset.state = index < current ? 'done' : index === current ? 'current' : 'todo';
         });
         previous.hidden = current === 0; next.hidden = current === 3;
         if (submit) submit.hidden = current !== 3;
@@ -80,7 +101,7 @@ document.addEventListener('DOMContentLoaded', () => {
               const term = document.createElement('dt');
               term.textContent = label.querySelector('legend')?.textContent || 'Sélection';
               const value = document.createElement('dd');
-              value.textContent = [...label.querySelectorAll('input:checked')]
+              value.textContent = [...label.querySelectorAll('input:checked:not(:disabled)')]
                 .map(input => input.closest('label')?.textContent.trim()).filter(Boolean).join(', ') || '—';
               summary.append(term, value);
               return;
@@ -88,7 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const field = label.querySelector('input,select,textarea');
             if (!field || field.type === 'hidden') return;
             const term = document.createElement('dt');
-            term.textContent = label.firstChild?.textContent.trim() || field.name;
+            term.textContent = label.firstChild?.textContent.trim() || label.textContent.trim() || field.name;
             const value = document.createElement('dd');
             value.textContent = field.type === 'checkbox' ? (field.checked ? 'Oui' : 'Non')
               : field.tagName === 'SELECT' ? [...field.selectedOptions].map(option => option.textContent).join(', ') || '—'
@@ -115,6 +136,15 @@ document.addEventListener('DOMContentLoaded', () => {
       previous.addEventListener('click', () => go(current - 1));
       next.addEventListener('click', () => go(current + 1));
       form.noValidate = true;
+      // Après un refus du serveur : on ouvre directement l'étape du premier champ en erreur.
+      const errorBox = form.querySelector('[data-form-errors]');
+      if (errorBox) {
+        const names = (errorBox.dataset.errorFields || '').split(',').filter(Boolean)
+          .map(name => name === 'care_level_id' ? 'care_level_ids' : name);
+        const errorStep = steps.findIndex(step => names.some(name =>
+          step.querySelector(`[name="${name}"], [name="${name}[]"]`)));
+        if (errorStep >= 0) current = errorStep;
+      }
       form.addEventListener('submit', event => {
         if (current !== 3) { event.preventDefault(); go(current + 1); return; }
         for (let index = 0; index < 3; index++) {
@@ -126,12 +156,14 @@ document.addEventListener('DOMContentLoaded', () => {
       render();
     });
     snapshots.set(sheet, signature(sheet));
+    // Une page vient de remplir la fenêtre : c'est le nouveau point de départ.
+    sheet.addEventListener('sheet:filled', () => snapshots.set(sheet, signature(sheet)));
     if (sheet.hasAttribute('data-sheet-auto-open') && !sheet.open) sheet.showModal();
     sheet.addEventListener('cancel', event => { event.preventDefault(); close(sheet); });
     sheet.addEventListener('click', event => { if (event.target === sheet) close(sheet); });
     sheet.querySelectorAll('[data-sheet-close]').forEach(button => button.addEventListener('click', () => close(sheet)));
     sheet.querySelectorAll('form').forEach(form => form.addEventListener('submit', event => {
-      // Defer until page handlers have had the opportunity to cancel submission.
+      // On attend un instant : la page peut encore annuler l'envoi.
       queueMicrotask(() => {
         if (!event.defaultPrevented) sheet.dataset.submitting = 'true';
       });

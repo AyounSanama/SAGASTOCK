@@ -11,25 +11,48 @@
  * - États : jamais orange, toujours accompagnés d'un libellé.
  */
 :root {
-    --pc-color-primary:#F57C00;
-    --pc-color-primary-strong:#B85D00; --pc-color-primary-strong-hover:#9C4F00;
+    /* Charte graphique PharmaCare v1.0 (octobre 2026), la même que
+     * mobile/lib/src/core/theme/app_tokens.dart. Les couleurs du logo :
+     * - Bleu Soin #4872C9 : le menu de gauche, les liens, les informations.
+     * - Orange Pharma #A46224 : les boutons principaux et les accents.
+     * - Vert Forêt #3F6A40 : les boutons qui valident.
+     * - Vert Vie #5A9D31 : les étapes d'un parcours (1, 2, 3…).
+     * Les textes ont toujours au moins 4,5 pour 1 de contraste avec leur fond. */
+    --pc-color-primary:#A46224;
+    /* Le texte orange : lisible sur blanc (4,8 pour 1). Plus clair en mode sombre. */
+    --pc-color-primary-text:#A46224;
+    /* Fonds pleins sous un texte blanc : les mêmes en clair et en sombre. */
+    --pc-status-success-solid:#3F6A40; --pc-status-info-solid:#3F66B6; --pc-status-danger-solid:#C62828; --pc-status-neutral-solid:#4B5563;
+    --pc-color-primary-strong:#A46224; --pc-color-primary-strong-hover:#8A5220;
     --pc-color-primary-dark:var(--pc-color-primary-strong);
-    --pc-color-primary-soft:#FFF3E8;
-    --pc-color-background:#F5F5F3; --pc-color-surface:#FFFFFF; --pc-color-surface-subtle:#FAFAF8;
-    --pc-color-text:#1C1F23; --pc-color-text-muted:#5F6368;
-    --pc-color-border:#E3E3E0; --pc-color-control-border:#8E9196;
-    --pc-color-link:var(--pc-color-primary-strong);
-    --pc-color-sidebar:#1E2329; --pc-color-sidebar-text:#D5D8DC;
-    --pc-color-sidebar-hover:#2A3038; --pc-color-sidebar-active:#2E2A25;
-    --pc-color-sidebar-active-text:var(--pc-color-primary);
-    --pc-status-success-text:#1E6B3A; --pc-status-success-bg:#E6F2E9;
-    --pc-status-info-text:#1F4E79; --pc-status-info-bg:#EEF3F8;
-    --pc-status-danger-text:#A61B1B; --pc-status-danger-bg:#FBE9E7;
-    --pc-status-neutral-text:#4A544F; --pc-status-neutral-bg:#ECEEEA;
+    --pc-color-primary-soft:#FDF8F3;
+    /* Les couleurs du logo, à part. */
+    --pc-color-brand-blue:#4872C9; --pc-color-brand-green:#5A9D31; --pc-color-brand-forest:#3F6A40;
+    /* Les étapes d'un parcours : Vert Vie. */
+    --pc-color-step:#5A9D31; --pc-color-step-soft:#EAF4E3;
+    --pc-color-background:#F7F8F5; --pc-color-surface:#FFFFFF; --pc-color-surface-subtle:#FAFBF8;
+    --pc-color-text:#1F2937; --pc-color-text-muted:#6B7280;
+    --pc-color-border:#E5E7EB; --pc-color-control-border:#8E9196;
+    /* Comme sur le téléphone : un bouton qu'on ne peut pas toucher, les cases à remplir. */
+    --pc-color-disabled-surface:#ECEEEA; --pc-color-disabled-text:#8E9196;
+    --pc-color-field:#FFFFFF; --pc-color-field-border:#D1D5DB; --pc-color-placeholder:#6B7280;
+    /* Un fond foncé sous un texte blanc (le texte normal change en sombre, pas celui-ci). */
+    --pc-color-text-solid:#1F2937;
+    /* Les liens sont bleus (charte). */
+    --pc-color-link:var(--pc-status-info-text);
+    /* Le menu de gauche : Bleu Soin, texte blanc ; la ligne choisie est blanche. */
+    --pc-color-sidebar:#4872C9; --pc-color-sidebar-text:#FFFFFF;
+    --pc-color-sidebar-hover:#3F66B6; --pc-color-sidebar-active:#FFFFFF;
+    --pc-color-sidebar-active-text:#335CB0;
+    --pc-status-success-text:#2E7D32; --pc-status-success-bg:#EDF6EE;
+    --pc-status-info-text:#3A62B5; --pc-status-info-bg:#EBF1FB;
+    --pc-status-warning-text:#B45309; --pc-status-warning-bg:#FEF3E2;
+    --pc-status-danger-text:#C62828; --pc-status-danger-bg:#FDECEA;
+    --pc-status-neutral-text:#4B5563; --pc-status-neutral-bg:#EEF0F2;
     --pc-color-success:var(--pc-status-success-text); --pc-color-danger:var(--pc-status-danger-text);
-    --pc-color-info:var(--pc-status-info-text); --pc-color-warning:var(--pc-status-info-text);
+    --pc-color-info:var(--pc-status-info-text); --pc-color-warning:var(--pc-status-warning-text);
     --pc-color-purple:var(--pc-status-neutral-text);
-    --pc-focus-ring:0 0 0 3px rgba(245,124,0,.22);
+    --pc-focus-ring:0 0 0 3px rgba(164,98,36,.25);
     /* Alias historiques « orange » : texte ou fond sous texte blanc. */
     --orange:var(--pc-color-primary-strong); --pc-orange:var(--pc-color-primary-strong);
     --pc-orange-dark:var(--pc-color-primary-strong-hover);
@@ -37,22 +60,24 @@
     --dash-ink:var(--pc-color-text); --dash-muted:var(--pc-color-text-muted); --dash-border:var(--pc-color-border);
     --dash-green:var(--pc-status-success-text); --dash-red:var(--pc-status-danger-text);
     --dash-blue:var(--pc-status-info-text); --dash-purple:var(--pc-status-neutral-text); --dash-cyan:var(--pc-status-info-text);
-    --pc-font-size-h1:22px; --pc-font-size-h2:18px; --pc-font-size-h3:16px;
+    /* Tailles de la charte : titre de page 24, section 18, carte 16, texte 14, tableaux 13, badges 12. */
+    --pc-font-size-h1:24px; --pc-font-size-h2:18px; --pc-font-size-h3:16px;
     --pc-font-weight-medium:500; --pc-font-weight-semibold:600; --pc-font-weight-bold:600;
-    --pc-size-button:38px; --pc-size-input-desktop:40px; --pc-size-input-mobile:44px;
+    /* Boutons de 36 px sur le site (charte). */
+    --pc-size-button:36px; --pc-size-input-desktop:40px; --pc-size-input-mobile:44px;
     --pc-layout-sidebar-open:232px; --pc-layout-page-padding-desktop:24px;
     --pc-shadow-card:0 1px 3px rgb(16 24 40 / 4%);
 }
 [hidden] { display:none !important; }
 body { font-family:Inter,ui-sans-serif,system-ui,sans-serif; font-size:14px; }
-body.pc-app h1, body.pc-app .dashboard-hero h1 { font-size:22px !important; font-weight:600 !important; line-height:1.3; }
+body.pc-app h1, body.pc-app .dashboard-hero h1 { font-size:24px !important; font-weight:600 !important; line-height:1.3; }
 body.pc-app h2 { font-size:18px !important; font-weight:600 !important; }
 body.pc-app h3 { font-size:16px !important; font-weight:600 !important; }
 body.pc-app main, body.pc-app section, body.pc-app article, body.pc-app .grid > *, body.pc-app .card { min-width:0; }
 body.pc-app main main { padding:0 !important; }
 .app-page-layout { grid-template-columns:minmax(0,1fr); min-width:0; }
 .app-page-layout > *, .shell { min-width:0; max-width:100%; }
-body.pc-app .sr-hero { min-height:0; padding:20px; background:#fff; border-color:var(--pc-color-border); }
+body.pc-app .sr-hero { min-height:0; padding:20px; background:var(--pc-color-surface); border-color:var(--pc-color-border); }
 body.pc-app .sr-hero-icon { width:36px; height:36px; border-radius:8px; font-size:20px; }
 body.pc-app .sr-hero a { background:var(--pc-color-primary); }
 body.pc-app .sr-kpis small, body.pc-app .sr-kpis span { font-size:12px; }
@@ -61,40 +86,42 @@ body.pc-app button, body.pc-app .button, body.pc-app .btn { font-size:13px; font
 body.pc-app button.material-symbols-outlined { font-family:'Material Symbols Outlined' !important; font-weight:400 !important; font-size:20px !important; }
 body.pc-app:has(dialog[open]) { overflow:hidden; }
 body.pc-app .app-brand-copy small { display:none; }
-body.pc-app .secondary, body.pc-app .btn-secondary { border:1px solid var(--pc-color-border) !important; }
+body.pc-app .secondary, body.pc-app .btn-secondary { border:1px solid var(--pc-color-control-border) !important; }
 body.pc-app :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=hidden]) { font-size:14px !important; border-radius:8px !important; }
 body.pc-app :focus-visible { outline:2px solid var(--pc-color-primary-dark) !important; outline-offset:3px; }
-.app-shell-topbar { flex-direction:row !important; align-items:center !important; gap:12px; background:#fff; backdrop-filter:none; }
+.app-shell-topbar { flex-direction:row !important; align-items:center !important; gap:12px; background:var(--pc-color-surface); backdrop-filter:none; }
 .app-shell-topbar .topbar-context { font-weight:600; }
 .topbar-profile-copy { display:grid; gap:3px; min-width:0; max-width:260px; }
 .topbar-profile-copy strong { font-size:14px; font-weight:600; overflow-wrap:anywhere; white-space:normal; }
 .topbar-profile-copy small { font-size:12px; font-weight:400; margin:0; overflow-wrap:anywhere; white-space:normal; }
-.profile-avatar { flex:none; width:36px; height:36px; font-weight:600; }
+.profile-avatar { background:var(--pc-color-primary-soft)!important; flex:none; width:36px; height:36px; font-weight:600; }
 .profile-menu, .notification-center { position:relative; flex:none; }
 .profile-menu summary, .notification-center summary { cursor:pointer; list-style:none; }
 .profile-menu summary::-webkit-details-marker, .notification-center summary::-webkit-details-marker { display:none; }
-.notification-count { position:absolute; right:-5px; top:-4px; min-width:20px; padding:2px 5px; border-radius:12px; background:#B54708; color:white; font:600 12px/1.3 Inter,sans-serif; }
-.notification-panel, .profile-menu-panel { position:absolute; right:0; top:calc(100% + 12px); width:min(400px,calc(100vw - 32px)); max-height:calc(100dvh - 90px); overflow:auto; padding:16px; background:white; border:1px solid var(--pc-color-border); border-radius:12px; box-shadow:0 8px 24px rgb(16 24 40 / 12%); }
+.notification-count { position:absolute; right:-5px; top:-4px; min-width:20px; padding:2px 5px; border-radius:12px; background:var(--pc-color-primary-strong); color:white; font:600 12px/1.3 Inter,sans-serif; }
+.notification-panel, .profile-menu-panel { position:absolute; right:0; top:calc(100% + 12px); width:min(400px,calc(100vw - 32px)); max-height:calc(100dvh - 90px); overflow:auto; padding:16px; background:var(--pc-color-surface); border:1px solid var(--pc-color-border); border-radius:12px; box-shadow:0 8px 24px rgb(16 24 40 / 12%); }
+/* Certaines anciennes pages peignent tous les en-têtes en orange : pas celui des messages. */
+body.pc-app .notification-panel > header { background:transparent!important; color:var(--pc-color-text)!important; padding:0!important; }
 .notification-panel > header { display:flex; gap:12px; align-items:center; justify-content:space-between; margin-bottom:12px; }
 .notification-panel h2 { margin:0; }
 .notification-panel [role=status] { font-size:12px; color:var(--pc-color-text-muted); margin:10px 0; }
 .notification-item { display:grid; gap:6px; padding:14px 8px; border-top:1px solid var(--pc-color-border); overflow-wrap:anywhere; }
-.notification-item[data-unread=true] { background:#FFF8F1; border-left:3px solid var(--pc-color-primary); }
+.notification-item[data-unread=true] { background:var(--pc-color-primary-soft); border-left:3px solid var(--pc-color-primary); }
 .notification-item p { margin:0; font-size:14px; }
 .notification-item time, .notification-item small { font-size:12px; color:var(--pc-color-text-muted); }
-.notification-item a { color:var(--pc-color-primary-dark); text-decoration:underline; }
+.notification-item a { color:var(--pc-color-primary-text); text-decoration:underline; }
 .notification-item button { justify-self:start; }
 .profile-menu-panel { width:240px; display:grid; gap:12px; }
 .profile-menu-panel a { padding:8px; }
 body.pc-app .permission-navigation > a, body.pc-app .nav-group-toggle, body.pc-app .nav-group-items a { min-height:42px !important; padding:10px 12px !important; gap:10px !important; font-size:14px !important; font-weight:500 !important; }
 .permission-navigation .nav-icon { width:20px; height:20px; flex:0 0 20px; display:grid; place-items:center; font-size:20px; }
-.permission-navigation .nav-text { white-space:normal; line-height:1.4; }
+.permission-navigation .nav-text { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.4; min-width:0; }
 @media(min-width:761px) and (max-width:1050px) {
     body.pc-app:not(.sidebar-collapsed) { --pc-sidebar:var(--pc-layout-sidebar-open); }
     body.pc-app:not(.sidebar-collapsed) .app-brand-copy, body.pc-app:not(.sidebar-collapsed) .nav-text { display:block; }
     body.pc-app:not(.sidebar-collapsed) .app-sidebar nav a { justify-content:flex-start; }
 }
-body.pc-app th { font-size:12px !important; font-weight:600 !important; text-transform:none; letter-spacing:normal; background:#F9FAFB !important; padding:12px !important; }
+body.pc-app th { font-size:12px !important; font-weight:600 !important; text-transform:none; letter-spacing:normal; background:var(--pc-color-surface-subtle) !important; padding:12px !important; }
 body.pc-app td { font-size:13px !important; padding:12px !important; }
 body.pc-app td > small, body.pc-app td > span > small, .pc-user-copy small { display:block; margin-top:3px; font-size:12px; font-weight:400; color:var(--pc-color-text-muted); overflow-wrap:anywhere; }
 body.pc-app td > strong, .pc-user-copy strong { display:block; font-size:14px; font-weight:600; }
@@ -112,6 +139,8 @@ body.pc-app .app-kpi-grid { @apply grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid
 a.app-kpi-card .app-kpi-card__content { flex:1; padding-right:18px; }
 .app-kpi-card__content strong { font-size:24px; font-weight:600; overflow:visible; overflow-wrap:anywhere; }
 .app-kpi-card__content small { font-size:13px; }
+/* L'icône d'un compteur reste au milieu de son carré. */
+body.pc-app .app-kpi-card__icon { display:grid!important; place-items:center!important; }
 body.pc-app .form-sheet-header h2 { font-size:18px !important; }
 .form-sheet-panel { border-radius:12px; }
 .form-sheet-header, .form-sheet-body { padding:20px !important; }
@@ -131,86 +160,112 @@ body.pc-app .form-sheet-header h2 { font-size:18px !important; }
 }
 @media(prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior:auto !important; animation:none !important; transition:none !important; } }
 
-/* Persistent web-app appearance and language controls. */
+/* Les boutons d'apparence et de langue de la barre du haut. */
 .topbar-tools { display:flex; align-items:center; gap:12px; flex:none; }
-.topbar-locale-switch { display:inline-flex; align-items:center; gap:0; height:26px; margin:0; padding:2px; border:1px solid var(--pc-color-border); border-radius:7px; background:#F2F4F7; }
-.topbar-locale-option { min-width:27px; min-height:20px; padding:3px 5px; border:0; border-radius:5px; background:transparent; color:var(--pc-color-text-muted); font-size:10px!important; font-weight:500!important; line-height:1; cursor:pointer; }
-.topbar-locale-option.is-active { background:var(--pc-color-surface); color:var(--pc-color-primary-strong); box-shadow:0 1px 2px rgb(16 24 40 / 14%); }
 .topbar-theme-toggle { width:38px; height:38px; display:grid; place-items:center; padding:0; border:1px solid transparent; border-radius:9px; background:transparent; color:var(--pc-color-text-muted); cursor:pointer; }
 .topbar-theme-toggle:hover { border-color:var(--pc-color-border); background:var(--pc-color-background); color:var(--pc-color-text); }
 .topbar-theme-toggle .material-symbols-outlined { font-size:20px; }
 
+/* ---- Mode sombre. On change seulement les couleurs de base : chaque page les suit toute seule. ---- */
+/* Les contrastes sont mesurés : au moins 4,5 pour 1 entre un texte et son fond. */
 :root[data-theme="dark"] {
     color-scheme:dark;
-    --pc-color-background:#101722;
-    --pc-color-surface:#182230;
-    --pc-color-text:#E7EDF5;
-    --pc-color-text-muted:#A0AEC0;
-    --pc-color-border:#344154;
-    --pc-color-link:#8AB4FF;
-    --pc-color-primary-soft:#3A2A1B;
-    --pc-shadow-card:0 1px 3px rgb(0 0 0 / 24%);
-    --surface:var(--pc-color-background);
-    --white:var(--pc-color-surface);
-    --border:var(--pc-color-border);
-    --muted:var(--pc-color-text-muted);
-    --navy:var(--pc-color-text);
-    --shadow:var(--pc-shadow-card);
+    /* Les fonds de la charte en sombre : la page, les cartes, les zones discrètes. */
+    --pc-color-background:#111827; --pc-color-surface:#1F2937; --pc-color-surface-subtle:#273244;
+    /* Les textes : normal, discret, et orange clair pour rester lisible sur fond foncé. */
+    --pc-color-text:#F3F4F6; --pc-color-text-muted:#A3ACB9; --pc-color-primary-text:#E8A868;
+    /* Les traits. */
+    --pc-color-border:#374151; --pc-color-control-border:#7C8AA0;
+    /* Comme sur le téléphone. */
+    --pc-color-disabled-surface:#2A3546; --pc-color-disabled-text:#8895A8;
+    --pc-color-field:#172033; --pc-color-field-border:#6B7A90; --pc-color-placeholder:#9CA3AF;
+    --pc-color-text-solid:#3A4A61;
+    /* Le fond doux de la marque et des étapes. */
+    --pc-color-primary-soft:#3A2A1B; --pc-color-step-soft:#22361A;
+    /* Le menu de gauche : bleu nuit ; la ligne choisie est d'un bleu plus clair. */
+    --pc-color-sidebar:#1A2C52; --pc-color-sidebar-hover:#22396A;
+    --pc-color-sidebar-active:#2C4680; --pc-color-sidebar-active-text:#FFFFFF;
+    /* Les états : bien, information, attention, danger, neutre. */
+    --pc-status-success-text:#8FD694; --pc-status-success-bg:#1B3320;
+    --pc-status-info-text:#8CB8F0; --pc-status-info-bg:#1B2C47;
+    --pc-status-warning-text:#F5B661; --pc-status-warning-bg:#3A2A12;
+    --pc-status-danger-text:#FF9E9A; --pc-status-danger-bg:#3B2426;
+    --pc-status-neutral-text:#C7CFD8; --pc-status-neutral-bg:#2A3546;
+    --pc-shadow-card:0 1px 3px rgb(0 0 0 / 30%);
 }
-body.pc-app[data-theme="dark"], :root[data-theme="dark"] body.pc-app {
-    color:var(--pc-color-text)!important;
-    background:var(--pc-color-background)!important;
-}
-:root[data-theme="dark"] body.pc-app :is(.portal-workspace,.portal-content,.app-page-layout,.app-page-header) {
-    color:var(--pc-color-text)!important;
-    background-color:var(--pc-color-background)!important;
-}
-:root[data-theme="dark"] body.pc-app :is(.app-sidebar,.app-shell-topbar,.card,.section,.dashboard-card,.analytics-card,.profile-card,.app-card,.app-kpi-card,.app-dashboard-panel,.notification-panel,.profile-menu-panel,.wizard-panel,.configuration-wizard,.configuration-stepper,.wizard-step-content,.control-card,.control-hero,.control-kpis article,.sr-hero,.future-step-message,.form-sheet-panel,.form-sheet-header,.form-sheet-body,.modal-content,.dropdown-menu,.table-wrap,.table-container,.entity-actions,.app-filter-bar,.app-icon-button) {
-    color:var(--pc-color-text)!important;
-    background-color:var(--pc-color-surface)!important;
-    border-color:var(--pc-color-border)!important;
-}
-:root[data-theme="dark"] body.pc-app :is(.app-sidebar,.app-shell-topbar) { background-color:#151E2B!important; }
-:root[data-theme="dark"] body.pc-app :is(.sidebar-toggle,.topbar-icon) { color:var(--pc-color-text)!important; background:#202C3B!important; }
-:root[data-theme="dark"] body.pc-app :is(h1,h2,h3,h4,h5,h6,p,span,strong,small,label,legend,dt,dd,li,a,button,summary,th,td,caption,time,output) { color:var(--pc-color-text)!important; }
-:root[data-theme="dark"] body.pc-app :is(.text-muted,.muted,.form-hint,.help-text,.notification-item time,.notification-item small,td small) { color:var(--pc-color-text-muted)!important; }
-:root[data-theme="dark"] body.pc-app :is(.topbar-locale-option.is-active,.notification-count,.badge--success,.badge-success,.status-success) { color:#fff!important; }
-:root[data-theme="dark"] body.pc-app a { color:var(--pc-color-link)!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-badge,.badge) { background:#263243!important; color:var(--pc-color-text)!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-badge--success,.status-badge.success,.alert.success,.profile-alert--success,.control-status.success,.control-tags.green span) { background:#183627!important; color:#A6E3B5!important; border-color:#2D6542!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-badge--warning,.status-badge.warning) { background:#1D3045!important; color:#AFD0FF!important; border-color:#35577A!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-badge--danger,.status-badge.error,.alert.error,.profile-alert--error,.configuration-step.needs-correction) { background:#3B2426!important; color:#FFB4AE!important; border-color:#704044!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-badge--info,.status-badge.info) { background:#1D3045!important; color:#AFD0FF!important; border-color:#35577A!important; }
-:root[data-theme="dark"] body.pc-app .notification-item[data-unread="true"] { background:#202C3B!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-button--danger-outline,.button.danger-outline,.button.success-outline) { background:#202C3B!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-button--outline,.app-button--secondary,.button.secondary,.btn-secondary,.secondary) { color:var(--pc-color-text)!important; background:#202C3B!important; border-color:var(--pc-color-border)!important; }
-:root[data-theme="dark"] body.pc-app :is(.btn-danger,.danger-outline,.button.danger) { color:#FFB4AE!important; background:#3B2426!important; border-color:#704044!important; }
-:root[data-theme="dark"] body.pc-app .configuration-step.active { background:#3A2A1B!important; color:#FFD09B!important; }
-:root[data-theme="dark"] body.pc-app tbody tr:hover { background:#202C3B!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-sidebar a,.app-sidebar button,.topbar-context,.topbar-profile,.profile-menu-panel a,.notification-panel,.notification-item p,.app-page-header h1,.app-page-header h2) { color:var(--pc-color-text)!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-sidebar a:hover,.app-sidebar button:hover,.profile-menu-panel a:hover,.nav-group-items a:hover) { background-color:#222F40!important; }
-:root[data-theme="dark"] body.pc-app :is(.app-sidebar nav a.active,.nav-group-toggle.active,.nav-group.open>.nav-group-toggle,.nav-group-items a.active) { background:#3A2A1B!important; color:#FFD09B!important; }
-:root[data-theme="dark"] body.pc-app :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=hidden]) {
-    color:var(--pc-color-text)!important;
-    background-color:#111A26!important;
-    border-color:var(--pc-color-border)!important;
-}
-:root[data-theme="dark"] body.pc-app input::placeholder, :root[data-theme="dark"] body.pc-app textarea::placeholder { color:#92A0B2!important; }
-:root[data-theme="dark"] body.pc-app :is(th,thead) { color:var(--pc-color-text)!important; background:#202C3B!important; border-color:var(--pc-color-border)!important; }
-:root[data-theme="dark"] body.pc-app :is(td,tr,table) { color:var(--pc-color-text); border-color:var(--pc-color-border)!important; }
-:root[data-theme="dark"] body.pc-app :is(.topbar-locale-switch,.topbar-theme-toggle:hover) { background:#202C3B!important; border-color:var(--pc-color-border)!important; }
-:root[data-theme="dark"] body.pc-app .topbar-locale-option:not(.is-active) { color:var(--pc-color-text-muted)!important; }
-:root[data-theme="dark"] body.pc-app :is(.topbar-theme-toggle,.topbar-locale-option.is-active) { color:#fff!important; }
-:root[data-theme="dark"] body.pc-app hr { border-color:var(--pc-color-border); }
+/* Les cases à remplir sont un peu plus foncées que la carte. */
+:root[data-theme="dark"] body :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=hidden]) { color:var(--pc-color-text)!important; background-color:var(--pc-color-field)!important; border-color:var(--pc-color-field-border)!important; }
+/* La case où l'on écrit a un contour orange, comme en clair et comme sur le téléphone. */
+:root[data-theme="dark"] body :is(input,select,textarea):not([type=checkbox]):not([type=radio]):not([type=hidden]):focus { border-color:var(--pc-color-primary)!important; }
+/* Le texte d'exemple dans une case : même gris que sur le téléphone, en clair et en sombre. */
+body :is(input,textarea)::placeholder { color:var(--pc-color-placeholder)!important; opacity:1; }
+
+/* Un bouton plein qu'on ne peut pas toucher : fond gris et texte gris, comme sur le téléphone. */
+body.pc-app :is(.app-button--primary,.app-button--success,.app-button--danger,.btn-primary,.button.primary,.btn-success):is(:disabled,[disabled],[aria-disabled="true"]):not(.is-loading) { opacity:1!important; background:var(--pc-color-disabled-surface)!important; color:var(--pc-color-disabled-text)!important; border-color:transparent!important; }
+/* Un bouton à contour qu'on ne peut pas toucher : contour léger et texte gris. */
+body.pc-app :is(.app-button--secondary,.app-button--outline,.app-button--danger-outline,.secondary,.btn-secondary):is(:disabled,[disabled],[aria-disabled="true"]):not(.is-loading) { opacity:1!important; color:var(--pc-color-disabled-text)!important; border-color:var(--pc-color-border)!important; }
+
+/* Les boutons qui valident : Vert Forêt plein, texte blanc (charte). Les autres boutons principaux restent orange. */
+body.pc-app :is(.btn.green,button.success,.button.success,.btn-success,.app-button--success):not(:disabled):not([disabled]) { background:var(--pc-status-success-solid)!important; color:#FFFFFF!important; border-color:var(--pc-status-success-solid)!important; }
+/* Un bouton plein rouge ou vert fonce au survol, comme sur le téléphone (8 % de noir). */
+body.pc-app :is(.app-button--success,.btn-success):not(:disabled):hover { background:color-mix(in srgb, #000 8%, var(--pc-status-success-solid))!important; }
+body.pc-app .app-button--danger:not(:disabled):hover { background:color-mix(in srgb, #000 8%, var(--pc-status-danger-solid))!important; }
+/* L'image du logo a un fond blanc : on arrondit ses coins sur fond sombre. */
+:root[data-theme="dark"] .auth-logo { border-radius:14px; }
+
+/* La barre du haut : la liste des langues. */
+.topbar-locale { display:flex; margin:0; }
+body.pc-app .topbar-locale select { width:auto; min-height:38px; height:38px; padding:0 30px 0 12px; font-size:13px!important; font-weight:600; border:1px solid var(--pc-color-border); background-color:var(--pc-color-surface); color:var(--pc-color-text); cursor:pointer; }
+/* Les lignes du menu qui s'ouvre sous le nom. */
+.profile-menu-panel a { display:flex; align-items:center; gap:10px; border-radius:8px; color:var(--pc-color-text); text-decoration:none; font-size:14px; }
+.profile-menu-panel a:hover { background:var(--pc-color-background); }
+.profile-menu-panel a .material-symbols-outlined { font-size:20px; color:var(--pc-color-text-muted); }
+
+/* La page Paramètres. */
+.settings-page { display:grid; gap:18px; max-width:980px; }
+.settings-card { padding:22px; background:var(--pc-color-surface); border:1px solid var(--pc-color-border); border-radius:12px; box-shadow:var(--pc-shadow-card); scroll-margin-top:90px; }
+.settings-card > header { display:flex; align-items:flex-start; gap:12px; margin-bottom:16px; }
+.settings-card > header .material-symbols-outlined { flex:none; width:40px; height:40px; display:grid; place-items:center; border-radius:10px; background:var(--pc-color-primary-soft); color:var(--pc-color-primary-text); }
+.settings-card h2 { margin:0; }
+.settings-card header p, .settings-help { margin:4px 0 0; font-size:13px; line-height:1.5; color:var(--pc-color-text-muted); }
+.settings-alert { display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:10px; font-size:14px; background:var(--pc-status-success-bg); color:var(--pc-status-success-text); }
+.settings-alert--error { background:var(--pc-status-danger-bg); color:var(--pc-status-danger-text); }
+.settings-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:0; padding:0; border:0; }
+.settings-choice { display:flex; align-items:center; gap:10px; min-height:52px; padding:10px 14px; border:1px solid var(--pc-color-border); border-radius:10px; font-size:14px; font-weight:500; cursor:pointer; }
+.settings-choice:has(input:checked) { border-color:var(--pc-color-primary); background:var(--pc-color-primary-soft); }
+.settings-choice input { accent-color:var(--pc-color-primary-strong); }
+.settings-row { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
+.settings-row > .app-field { flex:1 1 220px; max-width:340px; }
+.settings-block { display:grid; gap:12px; margin-top:16px; padding-top:16px; border-top:1px solid var(--pc-color-border); }
+.settings-row.settings-block { display:flex; }
+.settings-qr { width:216px; padding:8px; border-radius:10px; background:#FFFFFF; }
+.settings-qr svg { display:block; width:200px; height:200px; }
+.settings-key { font:600 15px/1.6 ui-monospace,Consolas,monospace; letter-spacing:.06em; overflow-wrap:anywhere; }
+.settings-codes { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin:0; padding:0; list-style:none; }
+.settings-codes li { padding:10px; border:1px dashed var(--pc-color-control-border); border-radius:8px; text-align:center; font:600 15px/1.4 ui-monospace,Consolas,monospace; }
+.settings-check { display:flex; align-items:flex-start; gap:10px; font-size:14px; cursor:pointer; }
+.settings-check input { margin-top:3px; accent-color:var(--pc-color-primary-strong); }
+/* Le journal d'audit. */
+.audit-filters { display:grid; grid-template-columns:2fr 1.5fr 1fr 1fr auto; gap:12px; align-items:end; }
+.audit-filters .app-field { min-width:0; }
+.audit-table td { vertical-align:top; }
+.audit-table :is(th,td) { text-align:left!important; }
+/* La loupe garde sa place à gauche du texte. */
+body.pc-app .audit-filters input[name=search] { padding-left:42px!important; }
+.audit-changes summary { cursor:pointer; color:var(--pc-color-primary-text); font-weight:600; }
+.audit-changes dl { display:grid; gap:6px; margin:8px 0 0; max-width:420px; }
+.audit-changes dt { font-size:12px; color:var(--pc-color-text-muted); }
+.audit-changes dd { margin:0; overflow-wrap:anywhere; }
+@media(max-width:1000px) { .audit-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:600px) { .settings-choices, .audit-filters { grid-template-columns:minmax(0,1fr); } .settings-card { padding:16px; } }
 
 @media(max-width:600px) {
     .topbar-tools { gap:4px; }
-    .topbar-locale-option { min-width:27px; padding-inline:5px; }
 }
 
 /* AM-160 — Survol / appui des boutons principaux : toujours plus foncé que #B85D00. */
 body.pc-app :is(.btn-primary,.button.primary,.app-button--primary):is(:hover,:active),
-body.pc-app button:not(.secondary):not(.danger):not(.success):not(.form-sheet-close):not(.logout-button):not(.nav-group-toggle):not(.oa-configure):not(.topbar-locale-option):not(.topbar-theme-toggle):not([data-toggle="password"]):not([data-password-toggle]):not([class*="btn-"]):not([class*="app-"]):is(:hover,:active) {
+body.pc-app button:not(.secondary):not(.danger):not(.success):not(.form-sheet-close):not(.logout-button):not(.nav-group-toggle):not(.oa-configure):not(.topbar-theme-toggle):not([data-toggle="password"]):not([data-password-toggle]):not([class*="btn-"]):not([class*="app-"]):is(:hover,:active) {
     background:var(--pc-color-primary-strong-hover)!important;
 }
 /* Menu latéral sombre : compte et déconnexion. */
@@ -223,10 +278,7 @@ body.pc-app :is(.badge,.status-badge,.app-badge):is(.active,.success,.validated,
 body.pc-app :is(.badge,.status-badge,.app-badge):is(.pending,.submitted,.draft,.in_progress,.partial,.warning,.info) { background:var(--pc-status-info-bg)!important; color:var(--pc-status-info-text)!important; }
 body.pc-app :is(.badge,.status-badge,.app-badge):is(.error,.failed,.rejected,.cancelled,.danger) { background:var(--pc-status-danger-bg)!important; color:var(--pc-status-danger-text)!important; }
 body.pc-app :is(.badge,.status-badge,.app-badge):is(.inactive,.off,.muted,.archived,.closed) { background:var(--pc-status-neutral-bg)!important; color:var(--pc-status-neutral-text)!important; }
-/* Barre supérieure : sélecteur de langue et thème neutres (pas des boutons d'action). */
-body.pc-app .topbar-locale-switch { background:var(--pc-color-background)!important; border-color:var(--pc-color-border)!important; }
-body.pc-app .topbar-locale-option { background:transparent!important; color:var(--pc-color-text-muted)!important; box-shadow:none!important; }
-body.pc-app .topbar-locale-option.is-active { background:var(--pc-color-surface)!important; color:var(--pc-color-primary-strong)!important; font-weight:600!important; box-shadow:0 1px 2px rgb(28 31 35 / 14%)!important; }
+/* Barre du haut : bouton clair / sombre neutre (pas un bouton d'action). */
 body.pc-app .topbar-theme-toggle { background:transparent!important; color:var(--pc-color-text-muted)!important; box-shadow:none!important; }
 body.pc-app .topbar-theme-toggle:hover { background:var(--pc-color-background)!important; color:var(--pc-color-text)!important; }
 /* Bouton « afficher le mot de passe » : icône neutre, pas une action principale. */
@@ -239,19 +291,96 @@ body.pc-app form :is(.notice,.message):not(.error):not(.success) { background:va
 .project-admin-tabs::-webkit-scrollbar { display:none; }
 .project-admin-tabs a { display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 12px; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; border-radius:0; background:transparent; color:var(--pc-color-text-muted); font-size:13px; font-weight:600; white-space:nowrap; text-decoration:none; }
 .project-admin-tabs a:hover { color:var(--pc-color-text); background:transparent; }
-.project-admin-tabs a.active { color:var(--pc-color-primary-strong); border-bottom-color:var(--pc-color-primary); background:transparent; }
+.project-admin-tabs a.active { color:var(--pc-color-primary-text); border-bottom-color:var(--pc-color-primary); background:transparent; }
 .project-admin-tabs .material-symbols-outlined { font-size:18px; }
-/* AM-161 — Barre supérieure : fil d'Ariane, connexion ; encart Coordination. */
+/* AM-161 — Barre supérieure : fil d'Ariane ; encart Coordination. */
 .topbar-heading { display:grid; gap:1px; min-width:0; }
 .topbar-heading .topbar-context { line-height:1.2; }
-.topbar-breadcrumb { display:flex; flex-wrap:wrap; gap:4px; font-size:11px; color:var(--pc-color-text-muted); min-width:0; }
+.topbar-breadcrumb { display:flex; flex-wrap:wrap; gap:4px; font-size:12px; color:var(--pc-color-text-muted); min-width:0; }
 .topbar-breadcrumb span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:220px; }
 .topbar-breadcrumb span + span::before { content:"/"; margin-right:4px; color:var(--pc-color-border); }
-.topbar-connection { display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:999px; font-size:11px; font-weight:600; background:var(--pc-status-success-bg); color:var(--pc-status-success-text); white-space:nowrap; }
-.topbar-connection-dot { width:7px; height:7px; border-radius:50%; background:currentColor; }
-.topbar-connection.is-offline { background:var(--pc-status-info-bg); color:var(--pc-status-info-text); }
 .app-sidebar-context { margin:0 12px 10px; padding:10px 12px; border-radius:10px; background:var(--pc-color-sidebar-hover); color:var(--pc-color-sidebar-text); display:grid; gap:2px; font-size:12px; }
-.app-sidebar-context small { font-size:10px; text-transform:uppercase; letter-spacing:.06em; opacity:.8; }
+.app-sidebar-context small { font-size:12px; text-transform:uppercase; letter-spacing:.06em; opacity:.8; }
 .app-sidebar-context strong { color:#FFFFFF; font-size:13px; font-weight:600; }
 .sidebar-collapsed .app-sidebar-context { display:none; }
-@media (max-width:760px) { .topbar-breadcrumb, .topbar-connection [data-connection-label], .topbar-profile-copy { display:none; } .topbar-connection { padding:0 8px; } }
+/* Sur grand écran, la barre du haut dit déjà où l'on travaille. */
+@media(min-width:761px) { .app-sidebar-context { display:none; } }
+@media (max-width:760px) { .topbar-breadcrumb, .topbar-profile-copy { display:none; } }
+
+/* LE MENU À TROIS POINTS */
+.app-action-menu { display:inline-flex; }
+/* Rien à faire sur cette ligne : pas de bouton inutile. */
+.app-action-menu:not(:has(.app-action-menu__panel :is(a,button))) { display:none; }
+body.pc-app .app-action-menu__trigger { width:40px!important; height:40px!important; min-height:40px!important; padding:0!important; background:var(--pc-color-surface)!important; color:var(--pc-color-text)!important; border:1px solid var(--pc-color-border)!important; border-radius:10px!important; box-shadow:none!important; }
+body.pc-app .app-action-menu__trigger:is(:hover,[aria-expanded=true]) { background:var(--pc-color-primary-soft)!important; color:var(--pc-color-primary-text)!important; }
+.app-action-menu__panel { position:fixed; inset:auto; margin:0; min-width:210px; max-width:min(320px,calc(100vw - 16px)); padding:6px; background:var(--pc-color-surface); color:var(--pc-color-text); border:1px solid var(--pc-color-border); border-radius:12px; box-shadow:0 14px 34px rgba(20,30,50,.24); text-align:left; }
+.app-action-menu__panel form { display:block; margin:0; }
+/* Toutes les actions ont le même aspect : une icône, puis son nom. */
+body.pc-app .app-action-menu__panel :is(a,button) { width:100%!important; height:auto!important; min-height:42px!important; padding:9px 12px!important; display:flex!important; align-items:center!important; justify-content:flex-start!important; gap:10px!important; background:transparent!important; color:var(--pc-color-text)!important; border:0!important; border-radius:8px!important; box-shadow:none!important; font-size:14px!important; font-weight:600!important; line-height:1.3!important; text-align:left!important; text-decoration:none!important; white-space:normal!important; transform:none!important; cursor:pointer; }
+body.pc-app .app-action-menu__panel :is(a,button):is(:hover,:focus-visible) { background:var(--pc-color-primary-soft)!important; color:var(--pc-color-primary-text)!important; outline:0!important; }
+body.pc-app .app-action-menu__panel :is(.danger,.btn-danger,.danger-outline,.archive,.app-icon-button--danger) { color:var(--pc-status-danger-text)!important; }
+body.pc-app .app-action-menu__panel :is(.danger,.btn-danger,.danger-outline,.archive,.app-icon-button--danger):is(:hover,:focus-visible) { background:var(--pc-status-danger-bg)!important; color:var(--pc-status-danger-text)!important; }
+body.pc-app .app-action-menu__panel button:disabled { opacity:.5; cursor:not-allowed; }
+body.pc-app .app-action-menu__trigger .material-symbols-outlined { font-size:22px!important; color:inherit!important; }
+body.pc-app .app-action-menu__panel .material-symbols-outlined { font-size:20px!important; flex:none; color:inherit!important; }
+/* Un ancien bouton « icône seule » affiche ici son nom. */
+.app-action-menu__panel :is(.app-icon-button,.icon-btn,.btn-icon,.icon)[title]::after { content:attr(title); }
+
+/* LES ONGLETS ET LES ALERTES DU JOURNAL D'AUDIT */
+.audit-tabs { display:flex; gap:8px; flex-wrap:wrap; }
+.audit-tabs a { display:inline-flex; align-items:center; gap:8px; min-height:42px; padding:8px 14px; border:1px solid var(--pc-color-border); border-radius:10px; background:var(--pc-color-surface); color:var(--pc-color-text); font-weight:600; text-decoration:none; }
+.audit-tabs a[aria-current] { background:var(--pc-color-primary-soft); border-color:var(--pc-color-primary-strong); color:var(--pc-color-primary-text); }
+.audit-list { list-style:none; margin:0; padding:0; }
+.audit-list li { display:flex; align-items:center; gap:14px; padding:14px 0; border-bottom:1px solid var(--pc-color-border); }
+.audit-list li:last-child { border-bottom:0; padding-bottom:0; }
+.audit-list li > div:first-of-type { flex:1; min-width:0; }
+.audit-list small { display:block; margin-top:3px; color:var(--pc-color-text-muted); overflow-wrap:anywhere; }
+.audit-list li > .material-symbols-outlined { flex:none; color:var(--pc-status-info-text); }
+.audit-list li > .material-symbols-outlined.is-danger { color:var(--pc-status-danger-text); }
+
+/* LES MESSAGES DE RÉUSSITE OU D'ERREUR EN HAUT D'UNE PAGE */
+.app-alert { margin:0 0 14px; padding:12px 14px; border-radius:10px; font-size:14px; background:var(--pc-status-success-bg); color:var(--pc-status-success-text); }
+.app-alert.error, .app-alert--danger { background:var(--pc-status-danger-bg); color:var(--pc-status-danger-text); }
+.app-alert.info { background:var(--pc-status-info-bg); color:var(--pc-status-info-text); }
+.app-alert ul { margin:0; padding-left:18px; }
+.app-alert a { color:inherit; font-weight:700; text-decoration:underline; }
+
+/* LES PROPOSITIONS SOUS UNE BARRE DE RECHERCHE ET LES LONGUES LISTES */
+.pc-suggest-host, .pc-combo { position:relative; }
+.pc-combo { display:block; width:100%; }
+.pc-suggestions { position:absolute; z-index:60; top:calc(100% + 4px); left:0; right:0; min-width:220px; max-height:280px; overflow-y:auto; margin:0; padding:5px; list-style:none; border:1px solid var(--pc-color-border); border-radius:12px; background:var(--pc-color-surface); box-shadow:var(--pc-shadow-card); }
+.pc-suggestions[hidden] { display:none; }
+.pc-suggestions li { padding:9px 11px; border-radius:8px; color:var(--pc-color-text); font-size:13px; font-weight:500; text-align:left; cursor:pointer; }
+.pc-suggestions li small { display:block; margin-top:1px; color:var(--pc-color-text-muted); font-size:12px; }
+.pc-suggestions li:hover, .pc-suggestions li[aria-selected="true"] { background:var(--pc-color-primary-soft); color:var(--pc-color-primary-text); }
+.pc-suggestions li.is-empty { color:var(--pc-color-text-muted); background:none; cursor:default; }
+/* La case visible d'une longue liste. */
+/* La petite flèche montre qu'on peut aussi dérouler la liste. */
+.pc-combo::after { content:''; position:absolute; top:50%; right:13px; width:7px; height:7px; margin-top:-6px; border:solid var(--pc-color-text-muted); border-width:0 1.6px 1.6px 0; transform:rotate(45deg); pointer-events:none; }
+.pc-combo > input { width:100%; padding-right:32px !important; text-overflow:ellipsis; min-height:42px; border:1px solid var(--pc-color-border); border-radius:10px; padding:8px 12px; background:var(--pc-color-surface); color:var(--pc-color-text); font:inherit; font-size:13px; font-weight:400; }
+/* La vraie liste reste dans la page, invisible, pour que le formulaire l'envoie. */
+.pc-combo > select.pc-combo-select { position:absolute; inset:auto 0 0 0; width:100%; height:1px; min-height:0; padding:0; border:0; opacity:0; pointer-events:none; }
+
+/* L'œil des mots de passe : posé à droite, dans le champ. */
+.pc-password-reveal { position:relative; display:block; width:100%; }
+.pc-password-reveal > input, .pc-password-reveal__input { width:100%; padding-right:46px !important; }
+.pc-password-reveal__eye { position:absolute; right:4px; top:50%; translate:0 -50%; width:38px; height:38px; padding:0; border:0; border-radius:8px; display:grid; place-items:center; background:transparent; color:var(--pc-color-text-muted); cursor:pointer; }
+.pc-password-reveal__eye:hover, .pc-password-reveal__eye:focus-visible { background:var(--pc-color-primary-soft); color:var(--pc-color-text); }
+.pc-password-reveal__eye .material-symbols-outlined { font-size:20px; pointer-events:none; }
+input[type="password"]::-ms-reveal { display:none; }
+
+/* Les onglets, partout : 14 px, épaisseur moyenne ; l'onglet choisi un peu plus gras (comme sur le téléphone). */
+body.pc-app :is(.tabs a,.project-admin-tabs a,.audit-tabs a,[role="tab"]) { font-size:14px!important; font-weight:500!important; }
+body.pc-app :is(.tabs a.active,.project-admin-tabs a.active,.audit-tabs a[aria-current],[role="tab"][aria-selected="true"]) { font-weight:600!important; }
+
+/* Le logo en haut de la barre latérale : identique à la page de connexion
+   (décision du porteur, 22/12/2026). Il est posé sur un bandeau de la
+   couleur des cartes, pour garder « Pharma » orange et « Care » vert lisibles
+   (ces couleurs se liraient mal sur le bleu). Même chose en mode sombre,
+   avec les couleurs du mode sombre de la page de connexion. */
+body.pc-app .app-brand { background:var(--pc-color-surface)!important; border-bottom:1px solid var(--pc-color-border)!important; }
+body.pc-app .app-brand img { background:transparent!important; padding:0!important; border-radius:0!important; }
+body.pc-app .app-brand strong { font-weight:800!important; letter-spacing:-.02em; }
+body.pc-app .app-brand .brand-pharma { color:var(--pc-color-primary-text)!important; }
+body.pc-app .app-brand .brand-care { color:var(--pc-color-success)!important; }
+body.pc-app .app-brand small { color:var(--pc-color-text-muted)!important; }

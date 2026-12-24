@@ -6,6 +6,7 @@ import '../../../core/widgets/app_card.dart';
 import '../data/platform_configuration_service.dart';
 import 'organization_configuration_sheet.dart';
 
+/// La page d'aide pour une organisation.
 class OrganizationAssistancePage extends StatefulWidget {
   const OrganizationAssistancePage({super.key, required this.organizationId});
   final String organizationId;
@@ -15,6 +16,7 @@ class OrganizationAssistancePage extends StatefulWidget {
       _OrganizationAssistancePageState();
 }
 
+/// Ce que « OrganizationAssistancePage » retient pendant qu'on s'en sert.
 class _OrganizationAssistancePageState
     extends State<OrganizationAssistancePage> {
   final _service = PlatformConfigurationService();
@@ -28,6 +30,7 @@ class _OrganizationAssistancePageState
     _load();
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     setState(() => _error = null);
     try {
@@ -94,16 +97,16 @@ class _OrganizationAssistancePageState
                   const SizedBox(height: 6),
                   Text(
                     '${organization['access_type'] == 'multi_country' ? 'Multipays' : 'Unipays'} · ${organization['code']}',
-                    style: const TextStyle(color: AppTheme.muted),
+                    style: TextStyle(color: AppTheme.muted),
                   ),
                   const SizedBox(height: 14),
                   AppCard(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.shield_outlined, color: AppTheme.blue),
+                        Icon(Icons.shield_outlined, color: AppTheme.blue),
                         const SizedBox(width: 12),
-                        const Expanded(
+                        Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -184,7 +187,7 @@ class _OrganizationAssistancePageState
                                       configuration == null
                                           ? 'Configurer'
                                           : 'Modifier · Version ${configuration['configuration_version']}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         color: AppTheme.muted,
                                         fontSize: 12,
                                       ),
@@ -192,10 +195,7 @@ class _OrganizationAssistancePageState
                                   ],
                                 ),
                               ),
-                              const Icon(
-                                Icons.chevron_right,
-                                color: AppTheme.orange,
-                              ),
+                              Icon(Icons.chevron_right, color: AppTheme.orange),
                             ],
                           ),
                         ),
@@ -208,6 +208,7 @@ class _OrganizationAssistancePageState
     );
   }
 
+  /// L'image qui va avec.
   IconData _icon(String key) => switch (key) {
     'access' => Icons.manage_accounts_outlined,
     'security' => Icons.shield_outlined,
@@ -217,6 +218,7 @@ class _OrganizationAssistancePageState
   };
 }
 
+/// Une petite pastille.
 class _Badge extends StatelessWidget {
   const _Badge({required this.active});
   final bool active;
@@ -232,7 +234,7 @@ class _Badge extends StatelessWidget {
       style: TextStyle(
         color: active ? AppTheme.green : AppTheme.gray,
         fontWeight: FontWeight.w800,
-        fontSize: 11,
+        fontSize: 12,
       ),
     ),
   );

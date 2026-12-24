@@ -1,3 +1,4 @@
+// Vérifie les sites proposés pour un compte.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/features/users/presentation/scoped_users_page.dart';
 

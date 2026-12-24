@@ -15,7 +15,7 @@ class AuthSessionTest extends TestCase
     {
         $user = User::factory()->create([
             'email' => 'alice@example.com',
-            'password' => Hash::make('Password123!'),
+            'password' => Hash::make('Tabouret123!'),
             'is_active' => true,
         ]);
 
@@ -25,7 +25,7 @@ class AuthSessionTest extends TestCase
             'configurationState' => 'draft',
         ])->post('/login', [
             'login' => 'alice@example.com',
-            'password' => 'Password123!',
+            'password' => 'Tabouret123!',
         ]);
 
         $response->assertRedirect();
@@ -39,7 +39,7 @@ class AuthSessionTest extends TestCase
     {
         $user = User::factory()->create([
             'email' => 'bob@example.com',
-            'password' => Hash::make('Password123!'),
+            'password' => Hash::make('Tabouret123!'),
             'is_active' => true,
         ]);
 
@@ -51,7 +51,7 @@ class AuthSessionTest extends TestCase
     {
         $user = User::factory()->create([
             'email' => 'carol@example.com',
-            'password' => Hash::make('Password123!'),
+            'password' => Hash::make('Tabouret123!'),
             'is_active' => true,
         ]);
 
@@ -62,5 +62,29 @@ class AuthSessionTest extends TestCase
             ->assertSee('Vue d’ensemble opérationnelle')
             ->assertDontSee('Alertes de stock')
             ->assertDontSee('<button class="topbar-back"', false);
+    }
+
+    // Règle du porteur (21/12/2026) : à la connexion, le mot de passe est toujours caché.
+    public function test_login_page_never_shows_the_password(): void
+    {
+        // On ouvre la page de connexion.
+        $page = $this->get('/login')->assertOk();
+        // La case cache les lettres : type="password".
+        $page->assertSee('id="password" name="password" type="password"', false);
+        // Il n'y a aucun bouton « œil » pour les montrer.
+        $page->assertDontSee('toggle-password', false)->assertDontSee('Afficher le mot de passe');
+    }
+
+    // Après une erreur, le mot de passe tapé ne doit jamais revenir dans la page.
+    public function test_wrong_password_is_never_sent_back_to_the_page(): void
+    {
+        // On se trompe exprès de mot de passe.
+        $this->from('/login')->post('/login', ['login' => 'inconnu@example.com', 'password' => 'Secret-Tape-1!'])
+            // On revient sur la page de connexion.
+            ->assertRedirect('/login')
+            // Le mot de passe n'a pas été gardé en mémoire.
+            ->assertSessionMissing('_old_input.password');
+        // Il n'est pas non plus écrit dans la page.
+        $this->get('/login')->assertDontSee('Secret-Tape-1!');
     }
 }

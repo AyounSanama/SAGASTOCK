@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
+// Donne à la Coordination la gestion des projets.
 return new class extends Migration {
     public function up(): void
     {

@@ -20,21 +20,21 @@ class HealthFacilityConfigurationService
 {
     public function __construct(
         private readonly ProjectMedicalConfigurationService $projectConfiguration,
-        private readonly StandardListGenerationService $standardLists,
     ) {}
 
     /**
      * Choix proposés à l'Admin Projet : uniquement ce que la Coordination a validé.
      *
-     * @return array{care_levels: Collection, target_populations: Collection, pathologies: Collection, facility_categories: Collection, supply_defaults: array}
+     * @return array{care_levels: Collection, levels: Collection, target_populations: Collection, pathologies: Collection, facility_categories: Collection, supply_defaults: array}
      */
     public function options(Project $project): array
     {
         $configuration = $this->projectConfiguration->get($project);
-        $levelIds = $this->standardLists->expandDescendants(collect($configuration['care_levels'])->pluck('id'));
 
         return [
-            'care_levels' => CatalogReference::whereIn('id', $levelIds)->where('is_active', true)->orderBy('depth')->orderBy('name')->get(['id', 'parent_id', 'depth', 'code', 'name']),
+            'care_levels' => $configuration['care_levels']->where('is_active', true)->values(),
+            // Le détail : quelles populations et pathologies pour chaque niveau.
+            'levels' => $configuration['levels'],
             'target_populations' => collect($configuration['target_populations'])->values(),
             'pathologies' => collect($configuration['pathologies'])->values(),
             'facility_categories' => CatalogReference::where('reference_type', 'facility_category')->where('is_active', true)
@@ -56,6 +56,9 @@ class HealthFacilityConfigurationService
     public function apply(HealthFacility $facility, array $configuration, ?Project $project, ?User $actor, bool $creating): void
     {
         DB::transaction(function () use ($facility, $configuration, $project, $actor, $creating): void {
+            if (array_key_exists('care_level_ids', $configuration)) {
+                $facility->careLevels()->sync($configuration['care_level_ids'] ?? []);
+            }
             if (array_key_exists('target_population_ids', $configuration)) {
                 $facility->targetPopulations()->sync($configuration['target_population_ids'] ?? []);
             }
@@ -135,6 +138,7 @@ class HealthFacilityConfigurationService
         ]);
     }
 
+    /** Garde l’ancien réglage d’approvisionnement dans l’historique. */
     private function recordSupplySettings(HealthFacility $facility, string $source, ?User $actor): void
     {
         DB::table('health_facility_supply_settings_history')->insert([

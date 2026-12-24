@@ -37,6 +37,8 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/auth/reset-password', [PasswordResetController::class, 'reset']);
     });
     Route::middleware(['auth:sanctum', 'idempotency'])->group(function (): void {
+        // Les propositions sous les barres de recherche.
+        Route::get('/suggestions/{source}', \App\Http\Controllers\SuggestionController::class)->middleware('throttle:120,1');
         Route::get('/configuration/effective', [EffectiveConfigurationController::class, 'index']);
         Route::post('/configuration/effective/acknowledge', [EffectiveConfigurationController::class, 'acknowledge']);
         Route::get('/configuration/workflows', [ConfigurationWorkflowController::class, 'index'])->middleware('permission:configuration.view');
@@ -48,10 +50,15 @@ Route::prefix('v1')->group(function (): void {
         Route::post('/notifications/read-all', [NotificationController::class, 'readAll']);
         Route::post('/notifications/{notification}/read', [NotificationController::class, 'read']);
         Route::get('/organizations/{organization}/operational-report', [OperationalReportController::class, 'index']);
+        // Les rapports par période (semaine, mois, année) et leurs fichiers.
+        Route::get('/organizations/{organization}/reports', [\App\Http\Controllers\Api\V1\PeriodicReportController::class, 'index']);
+        Route::get('/organizations/{organization}/reports/export', [\App\Http\Controllers\Api\V1\PeriodicReportController::class, 'export']);
         Route::get('/projects/medical-references', [\App\Http\Controllers\Api\V1\MedicalReferenceController::class, 'show'])->middleware('permission:standard_lists.view');
         Route::post('/projects/medical-references/care-levels', [\App\Http\Controllers\Api\V1\MedicalReferenceController::class, 'storeCareLevel'])->middleware('permission:standard_lists.manage');
         Route::delete('/projects/medical-references/care-levels/{reference}', [\App\Http\Controllers\Api\V1\MedicalReferenceController::class, 'archiveCareLevel'])->middleware('permission:standard_lists.manage');
         Route::post('/projects/medical-references/{type}', [\App\Http\Controllers\Api\V1\MedicalReferenceController::class, 'storeReference'])->whereIn('type', ['target_population', 'pathology'])->middleware('permission:standard_lists.manage');
+        // Tableau de bord d'un projet (Admin Projet) : mêmes chiffres que le site.
+        Route::get('/projects/{project}/dashboard', [ProjectController::class, 'dashboard'])->middleware('permission:projects.view');
         Route::get('/projects/{project}/medical-configuration', [\App\Http\Controllers\Api\V1\ProjectMedicalConfigurationController::class, 'show'])->middleware('permission:projects.view');
         // DEC-08 : action explicite, jamais automatique.
         Route::post('/projects/{project}/supply-settings/apply-to-facilities', [ProjectController::class, 'applySupplyToFacilities'])->middleware('permission:projects.manage');
@@ -129,6 +136,13 @@ Route::prefix('v1')->group(function (): void {
         });
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::put('/auth/locale', [AuthController::class, 'updateLocale']);
+        Route::put('/auth/theme', [\App\Http\Controllers\Api\V1\PreferenceController::class, 'theme']);
+        // Double authentification : jamais de copie de la réponse (elle contient des secrets), et 6 essais par minute.
+        Route::middleware('throttle:6,1')->withoutMiddleware('idempotency')->group(function (): void {
+            Route::post('/auth/two-factor', [\App\Http\Controllers\Api\V1\PreferenceController::class, 'start']);
+            Route::post('/auth/two-factor/confirm', [\App\Http\Controllers\Api\V1\PreferenceController::class, 'confirm']);
+            Route::delete('/auth/two-factor', [\App\Http\Controllers\Api\V1\PreferenceController::class, 'disable']);
+        });
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::put('/auth/password', [PasswordController::class, 'update']);
         Route::get('/auth/devices', [DeviceController::class, 'index']);
@@ -140,11 +154,18 @@ Route::prefix('v1')->group(function (): void {
         Route::put('/security/roles/{role}', [RoleController::class, 'update'])->middleware('permission:roles.manage');
         Route::delete('/security/roles/{role}', [RoleController::class, 'destroy'])->middleware('permission:roles.manage');
         Route::get('/security/audits', [AuditController::class, 'index'])->middleware('permission:audit.view');
+        // Admin Sago : les alertes, les comptes bloqués, et les actions sur un compte Coordination.
+        Route::middleware(['role:sago_admin', 'permission:audit.view'])->group(function (): void {
+            Route::get('/security/alerts', [AuditController::class, 'alerts']);
+            Route::post('/security/accounts/{user}/unlock', [\App\Http\Controllers\Api\V1\CoordinationController::class, 'unlockAccount']);
+            Route::post('/security/accounts/{user}/suspend', [\App\Http\Controllers\Api\V1\CoordinationController::class, 'suspendAccount']);
+            Route::post('/security/accounts/{user}/reactivate', [\App\Http\Controllers\Api\V1\CoordinationController::class, 'reactivateAccount']);
+        });
         Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.view');
         Route::get('/users/archived', [UserController::class, 'archived'])->middleware('permission:users.view');
         Route::get('/users/archived/{user}', [UserController::class, 'showArchived'])->middleware('permission:users.view');
-        Route::post('/users/archived/{user}/restore', [UserController::class, 'restore'])->middleware('permission:users.manage');
-        Route::post('/users', [UserController::class, 'store'])->middleware('permission:users.manage|users.create_site_admin');
+        Route::post('/users/archived/{user}/restore', [UserController::class, 'restore'])->middleware('permission:users.manage|users.update_site_admin');
+        Route::post('/users', [UserController::class, 'store'])->middleware('throttle:accounts')->middleware('permission:users.manage|users.create_site_admin');
         Route::get('/users/{user}', [UserController::class, 'show'])->middleware('permission:users.view');
         Route::put('/users/{user}', [UserController::class, 'update'])->middleware('permission:users.manage|users.update_site_admin');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->middleware('permission:users.manage|users.suspend_site_admin');
@@ -196,6 +217,7 @@ Route::prefix('v1')->group(function (): void {
             Route::post('/facilities/{facility}/reactivate', [\App\Http\Controllers\Api\V1\CoordinationController::class, 'reactivateFacility']);
             Route::post('/accounts/{user}/suspend', [\App\Http\Controllers\Api\V1\CoordinationController::class, 'suspendAccount']);
             Route::post('/accounts/{user}/reactivate', [\App\Http\Controllers\Api\V1\CoordinationController::class, 'reactivateAccount']);
+            Route::post('/accounts/{user}/unlock', [\App\Http\Controllers\Api\V1\CoordinationController::class, 'unlockAccount']);
         });
         // AM-162 : choix limités à la configuration validée du projet (avant {facility}).
         Route::get('/organizations/{organization}/facilities/options', [StructureController::class, 'facilityOptions'])->middleware('permission:structures.view|health_facilities.view');

@@ -1,9 +1,11 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/data/session_organizations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/data/local_first_repository.dart';
 
+/// Les commandes, même sans Internet.
 class OrderService {
   OrderService({ApiClient? client}) {
     _client = client ?? ApiClient();
@@ -14,13 +16,20 @@ class OrderService {
   late final OfflineOperationService _operations;
   late final LocalFirstRepository _repository;
   final _storage = const FlutterSecureStorage();
-  Future<List<Map<String, dynamic>>> organizations() =>
-      _list('/organizations', 'offline_organizations');
+
+  /// Les organisations de la personne.
+  Future<List<Map<String, dynamic>>> organizations() => sessionOrganizations(
+    _storage,
+    () => _list('/organizations', 'offline_organizations'),
+  );
+
+  /// Les commandes.
   Future<List<Map<String, dynamic>>> orders(String id) async {
     await sync();
     return _list('/organizations/$id/orders', 'offline_orders_$id');
   }
 
+  /// Les choix à proposer.
   Future<Map<String, dynamic>> options(String id) async {
     return _repository.document(
       collection: 'order.options',
@@ -29,13 +38,17 @@ class OrderService {
     );
   }
 
+  /// Crée.
   Future<bool> create(String id, Map<String, dynamic> data) {
     data['offline_uuid'] ??= const Uuid().v4();
     return _send('post', '/organizations/$id/orders', data);
   }
 
+  /// Envoie pour validation.
   Future<bool> submit(String id, String order) =>
       _send('post', '/organizations/$id/orders/$order/submit', {});
+
+  /// Dit oui ou non.
   Future<bool> decide(
     String id,
     String order,
@@ -45,6 +58,8 @@ class OrderService {
     'decision': decision,
     'comment': comment,
   });
+
+  /// Prépare les produits.
   Future<bool> prepare(
     String id,
     String order,
@@ -54,7 +69,11 @@ class OrderService {
     'lines': lines,
     'complete': complete,
   });
+
+  /// Combien d'actions attendent d'être envoyées.
   Future<int> pendingCount() => _operations.pendingCount(entityType: 'orders');
+
+  /// Envoie, ou met en attente.
   Future<bool> _send(String method, String path, Map<String, dynamic> data) =>
       _operations.execute(
         method: method,
@@ -65,7 +84,11 @@ class OrderService {
           r'/organizations/([^/]+)',
         ).firstMatch(path)?.group(1),
       );
+
+  /// Envoie ce qui attend.
   Future<void> sync() => _operations.synchronize();
+
+  /// Lit une liste.
   Future<List<Map<String, dynamic>>> _list(String path, String key) async {
     return _repository.list(
       collection: key,

@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Services\AccountCountryService;
+use App\Support\AccountFields;
 use App\Http\Controllers\Controller;
 use App\Models\Country;
+use App\Models\Mission;
 use App\Models\Organization;
 use App\Models\Role;
 use App\Models\SetupProgress;
@@ -23,6 +26,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
+/** L'étape « Organisation » de l'assistant. */
 class OrganizationConfigurationController extends Controller
 {
     public function __construct(
@@ -32,6 +36,7 @@ class OrganizationConfigurationController extends Controller
         private readonly CoordinationProvisioningService $coordinations,
     ) {}
 
+    /** Montre l’étape « Organisation ». */
     public function show(Request $request): View
     {
         $this->authorizeViewing($request);
@@ -47,6 +52,9 @@ class OrganizationConfigurationController extends Controller
             : null;
 
         return view('configuration.organizations', [
+            // Les archives. La coordination d'une organisation archivée revient avec elle : on ne la montre pas à part.
+            'archivedOrganizations' => $this->scopes->archivedOrganizations($request->user())->latest('deleted_at')->get(),
+            'archivedMissions' => Mission::onlyTrashed()->whereIn('organization_id', $organizations->modelKeys())->with('organization:id,name', 'country:id,name')->latest('deleted_at')->get(),
             'activeModule' => 'configuration',
             'organizations' => $organizations,
             'editingOrganization' => $editing,
@@ -57,6 +65,7 @@ class OrganizationConfigurationController extends Controller
         ]);
     }
 
+    /** Enregistre l’organisation, puis passe à la suite. */
     public function save(Request $request): RedirectResponse
     {
         $this->authorizeOwner($request);
@@ -124,6 +133,7 @@ class OrganizationConfigurationController extends Controller
         )->with('success', 'Organisation et compte Admin Coordination créés avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.');
     }
 
+    /** Enregistre les changements. */
     public function update(Request $request, Organization $organization): RedirectResponse
     {
         $this->authorizeOwner($request);
@@ -152,6 +162,7 @@ class OrganizationConfigurationController extends Controller
         )->with('success', 'Organisation modifiée avec succès.');
     }
 
+    /** Range l’élément aux archives. Rien n’est effacé. */
     public function archive(Request $request, Organization $organization): RedirectResponse
     {
         $this->authorizeOwner($request);
@@ -164,8 +175,23 @@ class OrganizationConfigurationController extends Controller
             ->with('success', 'Organisation archivée. Toutes ses données sont conservées.');
     }
 
+    /** Faire revenir une coordination archivée. C'est la seule action de l'Admin Sago sur une mission. */
+    public function restoreCoordination(Request $request, string $mission): RedirectResponse
+    {
+        $this->authorizeOwner($request);
+        $model = Mission::onlyTrashed()->whereHas('organization')->findOrFail($mission);
+        $model->restore();
+        $model->update(['is_active' => true]);
+        $this->audit->record($request, 'mission.restored', $model);
+
+        return back()->with('success', "Coordination « {$model->name} » désarchivée.");
+    }
+
+    /** Vérifie les informations écrites dans le formulaire. */
     private function validated(Request $request, ?Organization $organization = null): array
     {
+        // Le pays choisi pour l'administrateur sert à compléter son numéro de téléphone.
+        AccountFields::prepare($request, app(AccountCountryService::class)->forCountryId($request->input('admin_country_id') ?: $request->input('country_ids.0')), 'admin_');
         $data = $request->validate([
             'name' => ['required', 'string', 'max:160'],
             'geographic_access_type' => ['required', Rule::in(['single_country', 'multi_country'])],
@@ -180,11 +206,11 @@ class OrganizationConfigurationController extends Controller
             'email' => ['nullable', 'email:rfc', 'max:190'],
             'status' => ['required', Rule::in(['active', 'inactive'])],
             'description' => ['nullable', 'string', 'max:3000'],
-            'admin_first_name' => [Rule::requiredIf($organization === null), 'nullable', 'string', 'max:80'],
-            'admin_last_name' => [Rule::requiredIf($organization === null), 'nullable', 'string', 'max:80'],
-            'admin_email' => [Rule::requiredIf($organization === null), 'nullable', 'email:rfc', 'max:190', Rule::unique('users', 'email')],
-            'admin_phone' => ['nullable', 'string', 'max:40', 'regex:/^[0-9+().\\s-]+$/'],
-            'admin_username' => [Rule::requiredIf($organization === null), 'nullable', 'alpha_dash', 'max:80', Rule::unique('users', 'username')],
+            'admin_first_name' => [Rule::requiredIf($organization === null), ...AccountFields::name(required: false)],
+            'admin_last_name' => [Rule::requiredIf($organization === null), ...AccountFields::name(required: false)],
+            'admin_email' => [Rule::requiredIf($organization === null), ...AccountFields::email(required: false)],
+            'admin_phone' => AccountFields::phone(),
+            'admin_username' => [Rule::requiredIf($organization === null), ...AccountFields::username(required: false)],
             'activation_mode' => [Rule::requiredIf($organization === null), 'nullable', Rule::in(['temporary_password', 'invitation'])],
             'admin_password' => [Rule::requiredIf($organization === null && $request->input('activation_mode') === 'temporary_password'), 'nullable', 'string', PasswordPolicy::rule(), 'confirmed'],
             'admin_status' => [Rule::requiredIf($organization === null), 'nullable', Rule::in(['active', 'inactive'])],
@@ -209,15 +235,16 @@ class OrganizationConfigurationController extends Controller
         }
 
         if ($organization !== null) {
-            $outsideCountryCount = $organization->missions()
+            // Un pays où une coordination travaille encore ne peut pas être retiré. On dit lequel.
+            $missing = $organization->missions()->with('country:id,name')
                 ->where('is_active', true)
-                ->whereNull('deleted_at')
                 ->whereNotIn('country_id', $data['country_ids'] ?? [])
-                ->count();
+                ->get()->pluck('country.name')->filter()->unique()->sort();
 
-            if ($outsideCountryCount > 0) {
+            if ($missing->isNotEmpty()) {
                 throw ValidationException::withMessages([
-                    'country_ids' => 'Archivez d’abord les coordinations actives des pays retirés avant de modifier le périmètre géographique.',
+                    'country_ids' => 'Une coordination travaille encore dans : '.$missing->join(', ', ' et ').'. '
+                        .'Gardez ce pays coché (choisissez « Multipays » s’il y a plusieurs pays), ou archivez d’abord sa coordination.',
                 ]);
             }
         }
@@ -225,6 +252,7 @@ class OrganizationConfigurationController extends Controller
         return $data;
     }
 
+    /** Range les informations, et garde le logo. */
     private function payload(
         Request $request,
         array $data,
@@ -257,6 +285,7 @@ class OrganizationConfigurationController extends Controller
         ];
     }
 
+    /** Vérifie que l’organisation est bien à la personne. */
     private function ensureAccessible(Request $request, Organization $organization): void
     {
         abort_unless(
@@ -265,6 +294,7 @@ class OrganizationConfigurationController extends Controller
         );
     }
 
+    /** Dit si la personne peut regarder. */
     private function authorizeViewing(Request $request): void
     {
         abort_unless(
@@ -274,6 +304,7 @@ class OrganizationConfigurationController extends Controller
         );
     }
 
+    /** Dit si la personne peut modifier. */
     private function authorizeOwner(Request $request): void
     {
         abort_unless(

@@ -7,7 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Country;
 use App\Models\Mission;
 use App\Models\Organization;
-use App\Models\SetupProgress;
 use App\Services\AuditService;
 use App\Services\ConfigurationWorkflowService;
 use App\Services\UserScopeService;
@@ -18,6 +17,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
+/** L'étape « Coordination » de l'assistant. */
 class MissionConfigurationController extends Controller
 {
     public function __construct(
@@ -26,6 +26,7 @@ class MissionConfigurationController extends Controller
         private readonly ConfigurationWorkflowService $workflows,
     ) {}
 
+    /** Montre l’étape « Coordination ». */
     public function show(Request $request): View
     {
         $this->authorizeConfiguration($request);
@@ -59,6 +60,7 @@ class MissionConfigurationController extends Controller
         ]);
     }
 
+    /** Range l’élément aux archives. Rien n’est effacé. */
     public function archive(Request $request, string $mission): RedirectResponse
     {
         $this->authorizeConfiguration($request);
@@ -78,6 +80,7 @@ class MissionConfigurationController extends Controller
         )->with('success', 'Mission archivée.');
     }
 
+    /** Ressort l’élément des archives. */
     public function restore(Request $request, string $mission): RedirectResponse
     {
         $this->authorizeConfiguration($request);
@@ -96,6 +99,7 @@ class MissionConfigurationController extends Controller
             ->with('success', 'Mission restaurée. Vérifiez-la puis validez de nouveau l’étape.');
     }
 
+    /** Enregistre la coordination et son administrateur. */
     public function save(Request $request): RedirectResponse
     {
         $this->authorizeConfiguration($request);
@@ -190,6 +194,7 @@ class MissionConfigurationController extends Controller
         return redirect($target)->with('success', 'Mission enregistrée avec succès.');
     }
 
+    /** Retrouve l’organisation de la personne. */
     private function organization(Request $request): Organization
     {
         $progress = $this->workflows->resolve($request);
@@ -200,6 +205,7 @@ class MissionConfigurationController extends Controller
             : $query->orderBy('created_at')->firstOrFail();
     }
 
+    /** Refuse si la personne ne gère pas les coordinations. */
     private function authorizeConfiguration(Request $request): void
     {
         abort_unless($request->user()?->hasPermission('missions.manage'), 403);

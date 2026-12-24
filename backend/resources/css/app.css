@@ -1,3 +1,4 @@
+/* Le premier fichier de style : il appelle les autres. */
 @import 'tailwindcss';
 @import '../../public/css/pharmacare-portal.css';
 @import './shell-compat.css';
@@ -11,8 +12,8 @@
 @source '../**/*.js';
 
 @theme {
-    --color-pharmacare: #F57C00;
-    --color-pharmacare-dark: #B85D00;
+    --color-pharmacare: #A46224;
+    --color-pharmacare-dark: #8A5220;
     --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
 }

@@ -81,8 +81,12 @@ class ProjectCreationEntryPointsTest extends TestCase
         $this->assertNull($actor->organization_id);
         $this->actingAs($actor)->get('/projects')
             ->assertOk()
-            ->assertSee($organization->name)
+            // Le formulaire enverra bien le projet dans la bonne organisation.
+            ->assertSee(route('organizations.projects.store', $organization), false)
             ->assertSee('data-sheet-open="project-create-sheet"', false);
+        // Le téléphone reçoit aussi cette organisation : ses pages en ont besoin.
+        \Laravel\Sanctum\Sanctum::actingAs($actor);
+        $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('user.organization.id', $organization->id);
     }
 
     /** @return array{User, Organization, Mission} */

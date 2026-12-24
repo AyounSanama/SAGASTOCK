@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ConfigurationFlowType;
 use Illuminate\Database\Eloquent\Model;
 
+/** Où en est une personne dans l'assistant de configuration. */
 class SetupProgress extends Model
 {
     protected $table = 'setup_progress';
@@ -26,6 +27,7 @@ class SetupProgress extends Model
         'created_by',
     ];
 
+    /** Dit comment lire chaque champ : une date, un nombre, oui ou non… */
     protected function casts(): array
     {
         return [
@@ -38,6 +40,7 @@ class SetupProgress extends Model
         ];
     }
 
+    /** Le parcours en cours. */
     public static function current(): self
     {
         return static::query()

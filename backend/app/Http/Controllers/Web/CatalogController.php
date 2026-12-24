@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Http\Controllers\Concerns\HandlesCatalogAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Batch;
 use App\Models\CatalogReference;
@@ -12,6 +13,7 @@ use App\Models\StandardList;
 use App\Models\StandardListVersion;
 use App\Models\Supplier;
 use App\Services\AuditService;
+use App\Services\BatchGuardService;
 use App\Services\CareLevelHierarchyService;
 use App\Services\ModuleActivationService;
 use App\Services\UserScopeService;
@@ -26,9 +28,13 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Support\FormFields;
+use App\Services\AccountCountryService;
 
+/** Le catalogue : références, fournisseurs, produits, lots, kits et listes. */
 class CatalogController extends Controller
 {
+    use HandlesCatalogAccess;
     private const TYPES = ['category' => 'Catégorie', 'therapeutic_family' => 'Famille thérapeutique', 'unit' => 'Unité', 'dosage_form' => 'Forme pharmaceutique', 'dosage' => 'Dosage', 'administration_route' => "Voie d'administration", 'pathology' => 'Pathologie', 'target_population' => 'Population cible', 'protocol' => 'Protocole', 'activity_type' => "Type d'activité", 'care_level' => 'Niveau de soins'];
 
     public function __construct(
@@ -37,6 +43,7 @@ class CatalogController extends Controller
         private ModuleActivationService $modules,
     ) {}
 
+    /** Trouve l’organisation de la personne, puis montre le catalogue. */
     public function home(Request $request, string $section): RedirectResponse
     {
         $organization = $this->scopes->organizations($request->user())
@@ -51,12 +58,13 @@ class CatalogController extends Controller
         ]);
     }
 
+    /** Montre le catalogue. */
     public function index(Request $request, Organization $organization): View
     {
         $this->allow($request, 'catalog.view');
         $this->access($request, $organization);
         $references = CatalogReference::where(fn ($q) => $q->whereNull('organization_id')->orWhere('organization_id', $organization->id))->orderBy('reference_type')->orderBy('name')->get()->groupBy('reference_type');
-        $products = $organization->products()->with(['category', 'baseUnit', 'codes'])->when($request->string('search')->toString(), fn ($q, $s) => $q->where(fn ($n) => $n->where('name', 'like', "%$s%")->orWhere('code', 'like', "%$s%")->orWhere('generic_name', 'like', "%$s%")))->orderBy('name')->paginate(20)->withQueryString();
+        $products = $organization->products()->with(['category', 'baseUnit', 'codes'])->when($request->string('search')->toString(), fn ($q, $s) => $q->whereContains(['name', 'code', 'generic_name'], $s))->orderBy('name')->paginate(20)->withQueryString();
 
         return view('catalog.index', [
             'organization' => $organization, 'referenceTypes' => self::TYPES, 'references' => $references, 'products' => $products,
@@ -82,6 +90,7 @@ class CatalogController extends Controller
         ]);
     }
 
+    /** Ouvre la page pour créer un produit. */
     public function createProduct(Request $request, Organization $o): View
     {
         $this->manage($request, $o);
@@ -94,6 +103,7 @@ class CatalogController extends Controller
         ]);
     }
 
+    /** Crée une référence, après avoir vérifié les informations. */
     public function storeReference(Request $r, Organization $o): RedirectResponse
     {
         $this->manage($r, $o);
@@ -102,6 +112,7 @@ class CatalogController extends Controller
         return $this->saved($r, $m, 'reference.created', 'Référence créée.');
     }
 
+    /** Modifie la référence. */
     public function updateReference(Request $r, Organization $o, CatalogReference $m): RedirectResponse
     {
         $this->manageOwned($r, $o, $m);
@@ -110,19 +121,21 @@ class CatalogController extends Controller
         return $this->saved($r, $m, 'reference.updated', 'Référence mise à jour.');
     }
 
+    /** Range la référence aux archives. Rien n’est effacé. */
     public function archiveReference(Request $r, Organization $o, CatalogReference $m): RedirectResponse
     {
         $this->manageOwned($r, $o, $m);
-        app(CareLevelHierarchyService::class)->guardArchive($m);
 
         return $this->archive($r, $o, $m, 'reference.archived', 'Référence archivée.');
     }
 
+    /** Ressort la référence des archives. */
     public function restoreReference(Request $r, Organization $o, string $id): RedirectResponse
     {
         return $this->restore($r, $o, CatalogReference::onlyTrashed()->findOrFail($id), 'reference.restored', 'Référence restaurée.');
     }
 
+    /** Crée un fournisseur, après avoir vérifié les informations. */
     public function storeSupplier(Request $r, Organization $o): RedirectResponse
     {
         $this->manage($r, $o);
@@ -131,6 +144,7 @@ class CatalogController extends Controller
         return $this->saved($r, $m, 'supplier.created', 'Fournisseur ou partenaire créé.');
     }
 
+    /** Modifie le fournisseur. */
     public function updateSupplier(Request $r, Organization $o, Supplier $m): RedirectResponse
     {
         $this->manageOwned($r, $o, $m);
@@ -139,16 +153,19 @@ class CatalogController extends Controller
         return $this->saved($r, $m, 'supplier.updated', 'Fournisseur mis à jour.');
     }
 
+    /** Range le fournisseur aux archives. Rien n’est effacé. */
     public function archiveSupplier(Request $r, Organization $o, Supplier $m): RedirectResponse
     {
         return $this->archive($r, $o, $m, 'supplier.archived', 'Fournisseur archivé.');
     }
 
+    /** Ressort le fournisseur des archives. */
     public function restoreSupplier(Request $r, Organization $o, string $id): RedirectResponse
     {
         return $this->restore($r, $o, Supplier::onlyTrashed()->findOrFail($id), 'supplier.restored', 'Fournisseur restauré.');
     }
 
+    /** Crée un produit, après avoir vérifié les informations. */
     public function storeProduct(Request $r, Organization $o): RedirectResponse
     {
         $this->manage($r, $o);
@@ -166,6 +183,7 @@ class CatalogController extends Controller
             ->with('status', 'Médicament ou produit médical ajouté avec succès.');
     }
 
+    /** Modifie le produit. */
     public function updateProduct(Request $r, Organization $o, Product $m): RedirectResponse
     {
         $this->manageOwned($r, $o, $m);
@@ -180,16 +198,19 @@ class CatalogController extends Controller
         return $this->saved($r, $m, 'product.updated', 'Produit mis à jour.');
     }
 
+    /** Range le produit aux archives. Rien n’est effacé. */
     public function archiveProduct(Request $r, Organization $o, Product $m): RedirectResponse
     {
         return $this->archive($r, $o, $m, 'product.archived', 'Produit archivé.');
     }
 
+    /** Ressort le produit des archives. */
     public function restoreProduct(Request $r, Organization $o, string $id): RedirectResponse
     {
         return $this->restore($r, $o, Product::onlyTrashed()->findOrFail($id), 'product.restored', 'Produit restauré.');
     }
 
+    /** Crée un lot, après avoir vérifié les informations. */
     public function storeBatch(Request $r, Organization $o): RedirectResponse
     {
         $this->allow($r, 'batches.manage');
@@ -199,29 +220,44 @@ class CatalogController extends Controller
         return $this->saved($r, $m, 'batch.created', 'Lot créé.');
     }
 
+    /** Modifie le lot. */
     public function updateBatch(Request $r, Organization $o, Batch $m): RedirectResponse
     {
         $this->allow($r, 'batches.manage');
-        $this->owned($r, $o, $m);
+        $this->ownBatch($r, $o, $m);
+        $old = $m->toArray();
         $m->update($this->batchData($r, $o, $m));
+        // Le journal garde l'ancienne fiche et la nouvelle.
+        $this->audit->record($r, 'batch.updated', $m, $old, $m->fresh()->toArray());
 
-        return $this->saved($r, $m, 'batch.updated', 'Lot mis à jour.');
+        return back()->with('status', 'Lot mis à jour.');
     }
 
+    /** Range le lot aux archives. Rien n’est effacé. */
     public function archiveBatch(Request $r, Organization $o, Batch $m): RedirectResponse
     {
         $this->allow($r, 'batches.manage');
 
-        return $this->archive($r, $o, $m, 'batch.archived', 'Lot archivé.', false);
+        $this->ownBatch($r, $o, $m);
+        app(BatchGuardService::class)->checkEmpty($m);
+        $m->delete();
+
+        return $this->saved($r, $m, 'batch.archived', 'Lot archivé.');
     }
 
+    /** Ressort le lot des archives. */
     public function restoreBatch(Request $r, Organization $o, string $id): RedirectResponse
     {
         $this->allow($r, 'batches.manage');
 
-        return $this->restore($r, $o, Batch::onlyTrashed()->findOrFail($id), 'batch.restored', 'Lot restauré.', false);
+        $m = Batch::onlyTrashed()->findOrFail($id);
+        $this->ownBatch($r, $o, $m);
+        $m->restore();
+
+        return $this->saved($r, $m, 'batch.restored', 'Lot restauré.');
     }
 
+    /** Crée un kit, après avoir vérifié les informations. */
     public function storeKit(Request $r, Organization $o): RedirectResponse
     {
         $this->manage($r, $o);
@@ -233,6 +269,7 @@ class CatalogController extends Controller
         return $this->saved($r, $kit, 'kit.created', 'Kit créé.');
     }
 
+    /** Modifie le kit. */
     public function updateKit(Request $r, Organization $o, Kit $m): RedirectResponse
     {
         $this->manageOwned($r, $o, $m);
@@ -244,20 +281,25 @@ class CatalogController extends Controller
         return $this->saved($r, $m, 'kit.updated', 'Kit mis à jour.');
     }
 
+    /** Range le kit aux archives. Rien n’est effacé. */
     public function archiveKit(Request $r, Organization $o, Kit $m): RedirectResponse
     {
         return $this->archive($r, $o, $m, 'kit.archived', 'Kit archivé.');
     }
 
+    /** Ressort le kit des archives. */
     public function restoreKit(Request $r, Organization $o, string $id): RedirectResponse
     {
         return $this->restore($r, $o, Kit::onlyTrashed()->findOrFail($id), 'kit.restored', 'Kit restauré.');
     }
 
+    /** Crée une liste, après avoir vérifié les informations. */
     public function storeList(Request $r, Organization $o): RedirectResponse
     {
         $this->manage($r, $o);
         $d = $this->listData($r, $o);
+        // On ne crée une liste que pour un de ses projets.
+        abort_unless($this->scopes->ownsStandardList($r->user(), $d['scope_type'], $d['scope_id']), 403, 'Vous ne pouvez pas créer de liste standard pour ce périmètre.');
         $productIds = $d['product_ids'];
         unset($d['product_ids']);
         $list = $o->standardLists()->create($d);
@@ -267,6 +309,7 @@ class CatalogController extends Controller
         return $this->saved($r, $list, 'standard_list.created', 'Liste standard créée en brouillon.');
     }
 
+    /** Modifie la liste. */
     public function updateList(Request $r, Organization $o, StandardList $m): RedirectResponse
     {
         $this->manageOwned($r, $o, $m);
@@ -278,16 +321,19 @@ class CatalogController extends Controller
         return $this->saved($r, $m, 'standard_list.updated', 'Liste mise à jour.');
     }
 
+    /** Range la liste aux archives. Rien n’est effacé. */
     public function archiveList(Request $r, Organization $o, StandardList $m): RedirectResponse
     {
         return $this->archive($r, $o, $m, 'standard_list.archived', 'Liste archivée.');
     }
 
+    /** Ressort la liste des archives. */
     public function restoreList(Request $r, Organization $o, string $id): RedirectResponse
     {
         return $this->restore($r, $o, StandardList::onlyTrashed()->findOrFail($id), 'standard_list.restored', 'Liste restaurée.');
     }
 
+    /** Prépare une nouvelle version de la liste. L’ancienne reste gardée. */
     public function newVersion(Request $r, Organization $o, StandardList $list): RedirectResponse
     {
         $this->manageOwned($r, $o, $list);
@@ -299,6 +345,7 @@ class CatalogController extends Controller
         return $this->saved($r, $version, 'standard_list.version_created', 'Nouvelle version créée.');
     }
 
+    /** Met une version de la liste en service. */
     public function publish(Request $r, Organization $o, StandardList $list, StandardListVersion $version): RedirectResponse
     {
         $this->allow($r, 'catalog.publish');
@@ -311,6 +358,7 @@ class CatalogController extends Controller
         return $this->saved($r, $version, 'standard_list.published', 'Liste standard publiée.');
     }
 
+    /** Télécharge les produits dans un fichier CSV. */
     public function exportProducts(Request $r, Organization $o): StreamedResponse
     {
         $this->allow($r, 'catalog.view');
@@ -333,6 +381,7 @@ class CatalogController extends Controller
         }, 'produits-'.$o->code.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    /** Lit un fichier CSV de produits (ancien import). */
     public function importProducts(Request $r, Organization $o): RedirectResponse
     {
         $this->manage($r, $o);
@@ -370,6 +419,7 @@ class CatalogController extends Controller
         return back()->with('status', "{$count} produit(s) importé(s).");
     }
 
+    /** Télécharge les produits dans un fichier Excel. */
     public function exportProductsExcel(Request $r, Organization $o): BinaryFileResponse
     {
         $this->allow($r, 'catalog.view');
@@ -405,6 +455,7 @@ class CatalogController extends Controller
         ])->deleteFileAfterSend(true);
     }
 
+    /** Lit un fichier Excel de produits (ancien import). */
     public function importProductsExcel(Request $r, Organization $o): RedirectResponse
     {
         $this->manage($r, $o);
@@ -438,18 +489,21 @@ class CatalogController extends Controller
         return back()->with('status', "{$count} produit(s) importé(s) depuis Excel.");
     }
 
+    /** Vérifie les informations d’une référence. */
     private function referenceData(Request $r, Organization $o, ?CatalogReference $m = null): array
     {
         $d = $r->validate(['reference_type' => ['required', Rule::in(array_keys(self::TYPES))], 'code' => ['required', 'alpha_dash', 'max:60', Rule::unique('catalog_references')->where(fn ($q) => $q->where('organization_id', $o->id)->where('reference_type', $r->input('reference_type')))->ignore($m?->id)], 'name' => ['required', 'string', 'max:180'], 'description' => ['nullable', 'string', 'max:2000'], 'is_active' => ['nullable', 'boolean'], 'parent_id' => ['nullable', 'uuid']]);
         $d['is_active'] = $r->boolean('is_active', true);
         unset($d['parent_id']);
 
-        return app(CareLevelHierarchyService::class)->apply($o, $d, $r->input('parent_id'), $m);
+        return app(CareLevelHierarchyService::class)->apply($d, $r->input('parent_id'));
     }
 
+    /** Vérifie les informations d’un fournisseur. */
     private function supplierData(Request $r, Organization $o, ?Supplier $m = null): array
     {
-        $d = $r->validate(['code' => ['required', 'alpha_dash', 'max:60', Rule::unique('suppliers')->where('organization_id', $o->id)->ignore($m?->id)], 'name' => ['required', 'string', 'max:190'], 'supplier_type' => ['required', Rule::in(['supplier', 'partner', 'manufacturer', 'donor'])], 'email' => ['nullable', 'email'], 'phone' => ['nullable', 'string', 'max:40'], 'address' => ['nullable', 'string', 'max:1000'], 'country_code' => ['nullable', 'string', 'size:2'], 'is_active' => ['nullable', 'boolean']]);
+        $r->merge(['phone' => FormFields::tidyPhone($r->input('phone'), $r->input('country_code') ?: app(AccountCountryService::class)->forOrganization($o), $m?->phone)]);
+        $d = $r->validate(['code' => ['required', 'alpha_dash', 'max:60', Rule::unique('suppliers')->where('organization_id', $o->id)->ignore($m?->id)], 'name' => ['required', 'string', 'max:190'], 'supplier_type' => ['required', Rule::in(['supplier', 'partner', 'manufacturer', 'donor'])], 'email' => FormFields::email($m?->email), 'phone' => FormFields::phone($m?->phone), 'address' => ['nullable', 'string', 'max:1000'], 'country_code' => ['nullable', 'string', 'size:2'], 'is_active' => ['nullable', 'boolean']]);
         $d['is_active'] = $r->boolean('is_active', true);
         if (isset($d['country_code'])) {
             $d['country_code'] = strtoupper($d['country_code']);
@@ -458,6 +512,7 @@ class CatalogController extends Controller
         return $d;
     }
 
+    /** Vérifie les informations d’un produit. */
     private function productData(Request $r, Organization $o, ?Product $m = null): array
     {
         $d = $r->validate(['category_id' => ['nullable', 'uuid', 'exists:catalog_references,id'], 'therapeutic_family_id' => ['nullable', 'uuid', 'exists:catalog_references,id'], 'base_unit_id' => ['nullable', 'uuid', 'exists:catalog_references,id'], 'dosage_form_id' => ['nullable', 'uuid', 'exists:catalog_references,id'], 'administration_route_id' => ['nullable', 'uuid', 'exists:catalog_references,id'], 'code' => ['required', 'alpha_dash', 'max:60', Rule::unique('products')->where('organization_id', $o->id)->ignore($m?->id)], 'name' => ['required', 'string', 'max:190'], 'generic_name' => ['nullable', 'string', 'max:190'], 'product_type' => ['required', Rule::in(['medicine', 'consumable', 'device', 'reagent', 'program_input', 'other'])], 'strength' => ['nullable', 'string', 'max:100'], 'description' => ['nullable', 'string', 'max:3000'], 'barcode' => ['nullable', 'string', 'max:190', Rule::unique('product_codes', 'value')->ignore($m?->codes()->where('code_type', 'barcode')->value('id'))], 'is_controlled' => ['nullable', 'boolean'], 'is_active' => ['nullable', 'boolean']]);
@@ -467,19 +522,7 @@ class CatalogController extends Controller
         return $d;
     }
 
-    private function batchData(Request $r, Organization $o, ?Batch $m = null): array
-    {
-        $d = $r->validate(['product_id' => ['required', 'uuid', 'exists:products,id'], 'supplier_id' => ['nullable', 'uuid', 'exists:suppliers,id'], 'batch_number' => ['required', 'string', 'max:100', Rule::unique('batches')->where(fn ($q) => $q->where('organization_id', $o->id)->where('product_id', $r->input('product_id')))->ignore($m?->id)], 'manufactured_on' => ['nullable', 'date'], 'expires_on' => ['required', 'date', 'after:manufactured_on'], 'unit_cost' => ['nullable', 'numeric', 'min:0'], 'currency' => ['nullable', 'string', 'size:3'], 'origin' => ['nullable', 'string', 'max:190'], 'status' => ['required', Rule::in(['available', 'quarantine', 'expired', 'destroyed'])]]);
-        abort_unless($o->products()->whereKey($d['product_id'])->exists(), 422);
-        if (! empty($d['supplier_id'])) {
-            abort_unless($o->suppliers()->whereKey($d['supplier_id'])->exists(), 422);
-        }if (isset($d['currency'])) {
-            $d['currency'] = strtoupper($d['currency']);
-        }
-
-        return $d;
-    }
-
+    /** Vérifie les informations d’une liste. */
     private function listData(Request $r, Organization $o): array
     {
         $d = $r->validate(['code' => ['required', 'alpha_dash', 'max:60', Rule::unique('standard_lists')->where('organization_id', $o->id)], 'name' => ['required', 'string', 'max:190'], 'description' => ['nullable', 'string', 'max:3000'], 'scope' => ['required', 'string'], 'allow_outside_list' => ['nullable', 'boolean'], 'product_ids' => ['required', 'array', 'min:1'], 'product_ids.*' => ['uuid', 'exists:products,id']]);
@@ -499,35 +542,27 @@ class CatalogController extends Controller
         return $d;
     }
 
+    /** Refuse si la personne n’a pas le droit demandé. */
     private function allow(Request $r, string $p): void
     {
         abort_unless($r->user()?->hasPermission($p), 403);
     }
 
-    private function access(Request $r, Organization $o): void
-    {
-        abort_unless($this->scopes->organizations($r->user())->whereKey($o->id)->exists(), 404);
-        abort_unless($this->modules->isEnabled('references', $o->id), 403, 'Le module Référentiels est désactivé pour cette organisation.');
-    }
-
+    /** Vérifie que la personne a le droit de modifier. */
     private function manage(Request $r, Organization $o): void
     {
         $this->allow($r, 'catalog.manage');
         $this->access($r, $o);
     }
 
-    private function owned(Request $r, Organization $o, Model $m): void
-    {
-        $this->access($r, $o);
-        abort_unless($m->organization_id === $o->id, 404);
-    }
-
+    /** Vérifie le droit de modifier, et que l’élément est à cette organisation. */
     private function manageOwned(Request $r, Organization $o, Model $m): void
     {
         $this->manage($r, $o);
         $this->owned($r, $o, $m);
     }
 
+    /** Note au journal, puis revient à la page avec un message. */
     private function saved(Request $r, Model $m, string $event, string $message): RedirectResponse
     {
         $this->audit->record($r, $event, $m, [], $m->toArray());
@@ -535,6 +570,7 @@ class CatalogController extends Controller
         return back()->with('status', $message);
     }
 
+    /** Range l’élément aux archives. Rien n’est effacé. */
     private function archive(Request $r, Organization $o, Model $m, string $event, string $message, bool $deactivate = true): RedirectResponse
     {
         $this->manageOwned($r, $o, $m);
@@ -545,6 +581,7 @@ class CatalogController extends Controller
         return $this->saved($r, $m, $event, $message);
     }
 
+    /** Ressort l’élément des archives. */
     private function restore(Request $r, Organization $o, Model $m, string $event, string $message, bool $activate = true): RedirectResponse
     {
         $this->manageOwned($r, $o, $m);

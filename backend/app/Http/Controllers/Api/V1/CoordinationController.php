@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\ReadsRefusalReason;
 use App\Http\Controllers\Controller;
 use App\Models\Mission;
 use App\Models\User;
@@ -13,8 +14,10 @@ use Illuminate\Http\Request;
 /** AM-172 — « Ma Coordination » (API, pour le mobile). Mêmes règles que le Web. */
 class CoordinationController extends Controller
 {
+    use ReadsRefusalReason;
     public function __construct(private readonly CoordinationService $coordination, private readonly UserScopeService $scopes) {}
 
+    /** Rend tout ce qu’il faut pour « Ma Coordination ». */
     public function overview(Request $request): JsonResponse
     {
         $this->coordination->assertCoordinator($request->user());
@@ -39,7 +42,7 @@ class CoordinationController extends Controller
                 ...$facility->only(['id', 'code', 'name', 'validation_status', 'validation_status_label', 'refusal_reason', 'suspension_reason', 'created_at',
                     'order_period_months', 'delivery_lead_time_months', 'safety_stock_months', 'region', 'district', 'locality']),
                 'category' => $facility->facilityCategory?->name,
-                'care_level' => $facility->careLevel?->name,
+                'care_level' => $facility->careLevels->pluck('name')->join(', ') ?: null,
                 'declared_by' => $declarers[$facility->declared_by] ?? null,
                 'target_populations' => $facility->targetPopulations->pluck('name')->values(),
                 'pathologies' => $facility->pathologies->pluck('name')->values(),
@@ -50,6 +53,7 @@ class CoordinationController extends Controller
                     ...$user->only(['id', 'name', 'username', 'is_active']),
                     'role' => $user->roles->first()?->code === 'site_admin' ? 'Admin Site' : 'Utilisateur Site',
                     'status' => CoordinationService::accountStatus($user)['label'],
+                    'is_locked' => $user->locked_until?->isFuture() ?? false,
                     'last_login_at' => $user->last_login_at?->toIso8601String(),
                 ])->values(),
             ])->values(),
@@ -60,11 +64,13 @@ class CoordinationController extends Controller
                     ...$user->only(['id', 'name', 'username', 'email', 'is_active', 'read_only']),
                     'role' => $projectRole ? 'Admin Projet, '.($projectCodes[$projectRole->pivot->scope_id] ?? '—') : 'Coordination (lecture seule)',
                     'status' => CoordinationService::accountStatus($user)['label'],
+                    'is_locked' => $user->locked_until?->isFuture() ?? false,
                 ];
             })->values(),
         ]);
     }
 
+    /** Rend les chiffres du tableau de bord de la coordination. */
     public function dashboard(Request $request): JsonResponse
     {
         $this->coordination->assertCoordinator($request->user());
@@ -78,6 +84,7 @@ class CoordinationController extends Controller
         ]);
     }
 
+    /** Rend le journal de la coordination. */
     public function journal(Request $request): JsonResponse
     {
         $this->coordination->assertCoordinator($request->user());
@@ -85,6 +92,7 @@ class CoordinationController extends Controller
         return response()->json(['data' => $this->coordination->journal($request->user(), $request->integer('days') ?: null)]);
     }
 
+    /** Dit oui à une FOSA qui attend. */
     public function validateFacility(Request $request, string $facility): JsonResponse
     {
         $model = $this->coordination->facility($request->user(), $facility);
@@ -93,6 +101,7 @@ class CoordinationController extends Controller
         return response()->json(['facility' => $model->fresh()]);
     }
 
+    /** Dit non à une FOSA, avec un motif. */
     public function refuseFacility(Request $request, string $facility): JsonResponse
     {
         $model = $this->coordination->facility($request->user(), $facility);
@@ -101,6 +110,7 @@ class CoordinationController extends Controller
         return response()->json(['facility' => $model->fresh()]);
     }
 
+    /** Met une FOSA en pause, avec un motif. */
     public function suspendFacility(Request $request, string $facility): JsonResponse
     {
         $model = $this->coordination->facility($request->user(), $facility);
@@ -109,6 +119,7 @@ class CoordinationController extends Controller
         return response()->json(['facility' => $model->fresh()]);
     }
 
+    /** Remet une FOSA en service. */
     public function reactivateFacility(Request $request, string $facility): JsonResponse
     {
         $model = $this->coordination->facility($request->user(), $facility);
@@ -117,6 +128,7 @@ class CoordinationController extends Controller
         return response()->json(['facility' => $model->fresh()]);
     }
 
+    /** Éteint un compte. */
     public function suspendAccount(Request $request, User $user): JsonResponse
     {
         $this->coordination->setAccountActive($request, $user, false);
@@ -124,18 +136,19 @@ class CoordinationController extends Controller
         return response()->json(['user' => $user->fresh()->only(['id', 'username', 'is_active'])]);
     }
 
+    /** Débloque un compte fermé après trop d’essais. */
+    public function unlockAccount(Request $request, User $user): JsonResponse
+    {
+        $this->coordination->unlockAccount($request, $user);
+
+        return response()->json(['user' => $user->fresh()->only(['id', 'username', 'is_active'])]);
+    }
+
+    /** Rallume un compte. */
     public function reactivateAccount(Request $request, User $user): JsonResponse
     {
         $this->coordination->setAccountActive($request, $user, true);
 
         return response()->json(['user' => $user->fresh()->only(['id', 'username', 'is_active'])]);
-    }
-
-    private function reason(Request $request): string
-    {
-        return $request->validate(['reason' => ['required', 'string', 'min:5', 'max:1000']], [
-            'reason.required' => 'Le motif est obligatoire.',
-            'reason.min' => 'Le motif doit contenir au moins 5 caractères.',
-        ])['reason'];
     }
 }

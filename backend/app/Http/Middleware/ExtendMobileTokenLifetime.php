@@ -17,6 +17,7 @@ class ExtendMobileTokenLifetime
 {
     public const LIFETIME_DAYS = 30;
 
+    /** Prolonge la clé du téléphone tant qu’on s’en sert. */
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);

@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
+// Remet en ordre les droits de chaque rôle.
 return new class extends Migration {
     public function up(): void
     {

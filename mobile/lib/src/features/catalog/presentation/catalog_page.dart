@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/localization/app_texts.dart';
 import '../../../core/theme/app_tokens.dart';
 
 import '../../../core/access/application_access.dart';
@@ -9,22 +10,31 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/catalog_service.dart';
+import '../../../core/sync/pending_sync_message.dart';
+import '../../../core/widgets/app_select_field.dart';
+import '../../../core/widgets/app_search_field.dart';
+import 'product_links_editor.dart';
+import '../../../core/network/form_error.dart';
 
+/// La page des produits, des références et des listes.
 class CatalogPage extends StatefulWidget {
-  const CatalogPage({this.initialTab = 0, super.key});
+  const CatalogPage({this.initialTab = 0, this.service, super.key});
 
   final int initialTab;
+
+  /// Remplacé dans les tests.
+  final CatalogService? service;
 
   @override
   State<CatalogPage> createState() => _CatalogPageState();
 }
 
+/// Ce que « CatalogPage » retient pendant qu'on s'en sert.
 class _CatalogPageState extends State<CatalogPage>
     with SingleTickerProviderStateMixin {
-  final _service = CatalogService();
+  late final _service = widget.service ?? CatalogService();
   final _search = TextEditingController();
   late final TabController _tabs;
-  List<Map<String, dynamic>> _organizations = [];
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _references = [];
   List<Map<String, dynamic>> _products = [];
@@ -78,6 +88,7 @@ class _CatalogPageState extends State<CatalogPage>
     super.dispose();
   }
 
+  /// Dit si la personne peut modifier.
   bool get _canManage => switch (_tabs.index) {
     0 =>
       ApplicationAccess.allows(_user, 'products.manage') ||
@@ -88,8 +99,16 @@ class _CatalogPageState extends State<CatalogPage>
           ApplicationAccess.allows(_user, 'catalog.manage'),
   };
 
+  /// Dit si la personne peut mettre en service.
   bool get _canPublish => ApplicationAccess.allows(_user, 'catalog.publish');
 
+  /// Une liste de projet se publie avec le droit du projet (la Coordination).
+  bool _canPublishList(Map<String, dynamic> item) =>
+      _canPublish ||
+      (item['scope_type'] == 'project' &&
+          ApplicationAccess.allows(_user, 'standard_lists.manage'));
+
+  /// Prépare l'écran.
   Future<void> _initialize() async {
     try {
       final values = await Future.wait([
@@ -97,18 +116,22 @@ class _CatalogPageState extends State<CatalogPage>
         _service.organizations(),
       ]);
       _user = values[0] as Map<String, dynamic>?;
-      _organizations = values[1] as List<Map<String, dynamic>>;
-      _organizationId = _organizations.isEmpty
+      final organizations = values[1] as List<Map<String, dynamic>>;
+      _organizationId = organizations.isEmpty
           ? null
-          : '${_organizations.first['id']}';
+          : '${organizations.first['id']}';
       await _load();
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Impossible de charger le catalogue.');
+        setState(() {
+          _loading = false;
+          _error = 'Impossible de charger cette page.';
+        });
       }
     }
   }
 
+  /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
     final organizationId = _organizationId;
     if (organizationId == null) {
@@ -121,27 +144,34 @@ class _CatalogPageState extends State<CatalogPage>
     });
     try {
       final search = _search.text.trim();
-      if (_tabs.index == 0) {
-        _items = await _service.products(
+      final tab = _tabs.index;
+      if (tab == 0) {
+        final products = await _service.products(
           organizationId,
           search: search,
           type: _productType,
           status: _status,
         );
         _references = await _service.references(organizationId);
-      } else if (_tabs.index == 1) {
-        _items = await _service.references(
+        // On a changé d'onglet entre-temps : cette réponse ne sert plus.
+        if (tab != _tabs.index) return;
+        _items = products;
+      } else if (tab == 1) {
+        final references = await _service.references(
           organizationId,
           search: search,
           type: _referenceType,
           status: _status,
         );
+        if (tab != _tabs.index) return;
+        _items = references;
       } else {
         final values = await Future.wait([
           _service.lists(organizationId, search: search, status: _status),
           _service.products(organizationId, status: 'active'),
           _service.projects(organizationId),
         ]);
+        if (tab != _tabs.index) return;
         _items = values[0];
         _products = values[1];
         _projects = values[2];
@@ -155,6 +185,7 @@ class _CatalogPageState extends State<CatalogPage>
     }
   }
 
+  /// Demande avant d'archiver ou de ressortir.
   Future<void> _confirmAction(Map<String, dynamic> item) async {
     final archived = _status == 'archived';
     final accepted = await showAppDialogAsFormSheet<bool>(
@@ -188,49 +219,150 @@ class _CatalogPageState extends State<CatalogPage>
       1 => 'references',
       _ => 'lists',
     };
-    archived
-        ? await _service.restore(_organizationId!, resource, '${item['id']}')
-        : await _service.archive(_organizationId!, resource, '${item['id']}');
+    try {
+      final online = archived
+          ? await _service.restore(_organizationId!, resource, '${item['id']}')
+          : await _service.archive(_organizationId!, resource, '${item['id']}');
+      if (!online) _toast(pendingSyncMessage);
+    } catch (error) {
+      // Refus du serveur (409, 422…) ou pas d'internet : on le dit.
+      _toast(
+        _failureMessage(
+          error,
+          fallback: archived
+              ? 'Restauration impossible.'
+              : 'Archivage impossible.',
+          offline: 'Connexion requise pour cette action.',
+        ),
+      );
+      return;
+    }
     await _load();
   }
 
+  /// Ouvre le formulaire.
   Future<void> _openForm([Map<String, dynamic>? item]) async {
     if (_tabs.index == 0) return _productForm(item);
     if (_tabs.index == 1) return _referenceForm(item);
     return _projectListForm(item);
   }
 
+  /// Le message à montrer après un échec : celui du serveur s'il y en a un.
+  String _failureMessage(
+    Object error, {
+    required String fallback,
+    String offline = 'Connexion requise pour enregistrer.',
+  }) {
+    if (error is! DioException) return fallback;
+    final data = error.response?.data;
+    final status = error.response?.statusCode;
+    // Un refus expliqué (409, 422) sans détail par champ : on reprend sa phrase.
+    if ((status == 409 || status == 422) &&
+        data is Map &&
+        data['errors'] is! Map &&
+        '${data['message'] ?? ''}'.trim().isNotEmpty) {
+      return '${data['message']}'.trim();
+    }
+    return formErrorMessage(error, fallback: fallback, offline: offline);
+  }
+
+  /// Montre un court message en bas de la page.
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// La version la plus récente (brouillon ou publiée) du détail d'un projet.
+  Map<String, dynamic>? _currentVersion(Map<String, dynamic> detail) {
+    final versions =
+        ((detail['list'] as Map?)?['versions'] as List? ?? const [])
+            .whereType<Map>()
+            .map((v) => v.cast<String, dynamic>())
+            .toList()
+          ..sort(
+            (a, b) => ((b['version_number'] as num?) ?? 0).compareTo(
+              (a['version_number'] as num?) ?? 0,
+            ),
+          );
+    return versions.firstOrNull;
+  }
+
+  /// Le formulaire d'une liste.
   Future<void> _projectListForm(Map<String, dynamic>? item) async {
     if (_projects.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Aucun projet accessible.')),
-        );
-      }
+      _toast('Aucun projet accessible.');
       return;
     }
+    final projectIds = _projects.map((p) => '${p['id']}').toSet();
+    // Le projet de la liste. S'il n'est plus accessible, rien n'est choisi
+    // (sinon la liste déroulante plante).
+    final wanted = item == null
+        ? '${_projects.first['id']}'
+        : item['scope_id']?.toString();
+    String? projectId = projectIds.contains(wanted) ? wanted : null;
+    var detail = <String, dynamic>{};
+    if (projectId != null) {
+      try {
+        detail = await _service.projectStandardList(projectId);
+      } catch (error) {
+        _toast(
+          _failureMessage(
+            error,
+            fallback: 'Impossible d’ouvrir la liste standard de ce projet.',
+            offline: 'Connexion requise pour ouvrir la liste standard.',
+          ),
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
     final key = GlobalKey<FormState>();
     final code = TextEditingController(text: item?['code']?.toString());
     final name = TextEditingController(text: item?['name']?.toString());
-    var projectId = item?['scope_id']?.toString() ?? '${_projects.first['id']}';
-    var detail = await _service.projectStandardList(projectId);
-    if (!mounted) return;
-    var careLevel = '';
-    var facilityCategory = '';
-    final populations = <String>{};
-    final pathologies = <String>{};
     final exams = <String>{};
     final selectedProducts = <String>{};
+    // Les produits montrés avec une case : ceux de l'organisation, puis la proposition.
+    var choices = [..._products];
     var generating = false;
     var saving = false;
+    String? sheetError;
+
+    /// Coche ce que la version en cours contient déjà.
+    void prefill() {
+      exams.clear();
+      selectedProducts.clear();
+      final version = _currentVersion(detail);
+      if (version == null) return;
+      exams.addAll(
+        ((version['laboratory_exam_ids'] as List?) ?? const []).map(
+          (id) => '$id',
+        ),
+      );
+      for (final product
+          in (version['products'] as List? ?? const []).whereType<Map>()) {
+        final id = '${product['id']}';
+        selectedProducts.add(id);
+        // Un produit retenu mais absent des choix : on l'ajoute pour le voir.
+        if (!choices.any((p) => '${p['id']}' == id)) {
+          choices = [...choices, product.cast<String, dynamic>()];
+        }
+      }
+    }
+
+    prefill();
+    bool configured() =>
+        ((detail['project_context']?['target_population_ids'] as List?) ??
+                const [])
+            .isNotEmpty;
     List<Map<String, dynamic>> refs(String type) =>
         ((detail['options']?[type] as List?) ?? const [])
             .cast<Map<String, dynamic>>();
     final saved = await showAppFormSheet<bool>(
       context: context,
       title: 'Liste standard du projet',
-      description:
-          'Configurez le contexte puis générez les produits recommandés.',
+      description: 'Proposez les produits, puis décochez ceux à ne pas garder.',
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) => SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -238,9 +370,11 @@ class _CatalogPageState extends State<CatalogPage>
             key: key,
             child: Column(
               children: [
-                DropdownButtonFormField<String>(
+                AppSelectField<String>(
                   initialValue: projectId,
                   decoration: const InputDecoration(labelText: 'Projet *'),
+                  validator: (value) =>
+                      value == null ? 'Choisissez un projet' : null,
                   items: _projects
                       .map(
                         (p) => DropdownMenuItem(
@@ -249,71 +383,51 @@ class _CatalogPageState extends State<CatalogPage>
                         ),
                       )
                       .toList(),
-                  onChanged: (value) async {
-                    if (value == null) return;
-                    final loaded = await _service.projectStandardList(value);
-                    setSheetState(() {
-                      projectId = value;
-                      detail = loaded;
-                      careLevel = '';
-                      facilityCategory = '';
-                      populations.clear();
-                      pathologies.clear();
-                      exams.clear();
-                      selectedProducts.clear();
-                    });
-                  },
+                  onChanged: saving || generating
+                      ? null
+                      : (value) async {
+                          if (value == null || value == projectId) return;
+                          setSheetState(() {
+                            projectId = value;
+                            sheetError = null;
+                          });
+                          try {
+                            final loaded = await _service.projectStandardList(
+                              value,
+                            );
+                            if (!sheetContext.mounted) return;
+                            setSheetState(() {
+                              detail = loaded;
+                              choices = [..._products];
+                              prefill();
+                            });
+                          } catch (error) {
+                            if (!sheetContext.mounted) return;
+                            setSheetState(() {
+                              detail = {};
+                              exams.clear();
+                              selectedProducts.clear();
+                              sheetError = _failureMessage(
+                                error,
+                                fallback:
+                                    'Impossible de charger ce projet. Réessayez.',
+                                offline:
+                                    'Connexion requise pour charger ce projet.',
+                              );
+                            });
+                          }
+                        },
                 ),
                 const SizedBox(height: 14),
                 _requiredField(code, 'Code de la liste'),
                 const SizedBox(height: 14),
                 _requiredField(name, 'Nom de la liste'),
                 const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
-                  initialValue: careLevel.isEmpty ? null : careLevel,
-                  decoration: const InputDecoration(
-                    labelText: 'Niveau de soins / Programme *',
-                  ),
-                  items: refs('care_level')
-                      .map(
-                        (r) => DropdownMenuItem(
-                          value: '${r['id']}',
-                          child: Text('${r['name']}'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setSheetState(() => careLevel = v ?? ''),
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
-                  initialValue: facilityCategory.isEmpty
-                      ? null
-                      : facilityCategory,
-                  decoration: const InputDecoration(
-                    labelText: 'Catégorie sanitaire *',
-                  ),
-                  items: refs('facility_category')
-                      .map(
-                        (r) => DropdownMenuItem(
-                          value: '${r['id']}',
-                          child: Text('${r['name']}'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) =>
-                      setSheetState(() => facilityCategory = v ?? ''),
-                ),
-                _referenceChecks(
-                  'Populations cibles',
-                  refs('target_population'),
-                  populations,
-                  setSheetState,
-                ),
-                _referenceChecks(
-                  'Pathologies',
-                  refs('pathology'),
-                  pathologies,
-                  setSheetState,
+                // Tout vient de la configuration médicale du projet : rien à ressaisir.
+                Text(
+                  configured()
+                      ? 'Les produits sont proposés d’après la configuration médicale du projet.'
+                      : 'Ce projet n’est pas encore configuré : choisissez d’abord ses niveaux de soins et ses populations.',
                 ),
                 _referenceChecks(
                   'Examens de laboratoire',
@@ -323,67 +437,120 @@ class _CatalogPageState extends State<CatalogPage>
                 ),
                 const SizedBox(height: 12),
                 AppButton.primary(
-                  label: 'Générer les produits',
+                  label: 'Proposer les produits',
                   loading: generating,
-                  onPressed: generating
+                  onPressed:
+                      generating || saving || projectId == null || !configured()
                       ? null
                       : () async {
-                          if (careLevel.isEmpty ||
-                              facilityCategory.isEmpty ||
-                              populations.isEmpty ||
-                              (pathologies.isEmpty && exams.isEmpty)) {
-                            return;
-                          }
-                          setSheetState(() => generating = true);
-                          final products = await _service
-                              .generateProjectStandardList(projectId, {
-                                'care_level_id': careLevel,
-                                'facility_category_id': facilityCategory,
-                                'target_population_ids': populations.toList(),
-                                'pathology_ids': pathologies.toList(),
-                                'laboratory_exam_ids': exams.toList(),
-                              });
                           setSheetState(() {
-                            _products = products;
-                            selectedProducts
-                              ..clear()
-                              ..addAll(products.map((p) => '${p['id']}'));
-                            generating = false;
+                            generating = true;
+                            sheetError = null;
                           });
+                          try {
+                            final products = await _service
+                                .generateProjectStandardList(projectId!, {
+                                  'laboratory_exam_ids': exams.toList(),
+                                });
+                            if (!sheetContext.mounted) return;
+                            // Rien de proposé : on garde les choix actuels et
+                            // on dit pourquoi (défaut vu au téléphone le 22/12/2026).
+                            if (products.isEmpty) {
+                              setSheetState(
+                                () => sheetError =
+                                    'Aucun produit n’est relié aux pathologies de ce projet. '
+                                    'Reliez des produits aux pathologies dans « Référentiel », '
+                                    'ou cochez les produits vous-même. Vos choix sont gardés.',
+                              );
+                              return;
+                            }
+                            setSheetState(() {
+                              choices = products;
+                              selectedProducts
+                                ..clear()
+                                ..addAll(products.map((p) => '${p['id']}'));
+                            });
+                          } catch (error) {
+                            if (!sheetContext.mounted) return;
+                            setSheetState(
+                              () => sheetError = _failureMessage(
+                                error,
+                                fallback: 'La proposition a échoué. Réessayez.',
+                                offline:
+                                    'La proposition automatique demande internet.',
+                              ),
+                            );
+                          } finally {
+                            // Le bouton redevient utilisable, quoi qu'il arrive.
+                            if (sheetContext.mounted) {
+                              setSheetState(() => generating = false);
+                            }
+                          }
                         },
                 ),
-                ..._products.map(
+                ...choices.map(
                   (p) => CheckboxListTile(
                     value: selectedProducts.contains('${p['id']}'),
                     title: Text('${p['name']}'),
                     subtitle: Text('${p['strength'] ?? ''}'),
-                    onChanged: (v) => setSheetState(
-                      () => v == true
+                    onChanged: (v) => setSheetState(() {
+                      v == true
                           ? selectedProducts.add('${p['id']}')
-                          : selectedProducts.remove('${p['id']}'),
-                    ),
+                          : selectedProducts.remove('${p['id']}');
+                      sheetError = null;
+                    }),
                   ),
                 ),
+                // Le message d'erreur reste dans la fenêtre, au-dessus des boutons.
+                if (sheetError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      sheetError!,
+                      key: const ValueKey('standard-list-error'),
+                      style: TextStyle(color: AppColors.dangerText),
+                    ),
+                  ),
                 _formActions(sheetContext, saving, () async {
-                  if (!(key.currentState?.validate() ?? false) ||
-                      selectedProducts.isEmpty) {
+                  if (saving) return;
+                  if (!(key.currentState?.validate() ?? false)) return;
+                  if (selectedProducts.isEmpty) {
+                    setSheetState(
+                      () => sheetError = 'Cochez au moins un produit.',
+                    );
                     return;
                   }
-                  setSheetState(() => saving = true);
-                  await _service.saveProjectStandardList(
-                    projectId: projectId,
-                    code: code.text.trim(),
-                    name: name.text.trim(),
-                    context: {
-                      'care_level_id': careLevel,
-                      'facility_category_id': facilityCategory,
-                      'target_population_ids': populations.toList(),
-                      'pathology_ids': pathologies.toList(),
-                      'laboratory_exam_ids': exams.toList(),
-                    },
-                    productIds: selectedProducts.toList(),
-                  );
-                  if (sheetContext.mounted) Navigator.pop(sheetContext, true);
+                  setSheetState(() {
+                    saving = true;
+                    sheetError = null;
+                  });
+                  try {
+                    final online = await _service.saveProjectStandardList(
+                      projectId: projectId!,
+                      code: code.text.trim(),
+                      name: name.text.trim(),
+                      context: {'laboratory_exam_ids': exams.toList()},
+                      productIds: selectedProducts.toList(),
+                      organizationId: _organizationId,
+                    );
+                    // Sans Internet : gardé sur le téléphone, on le dit.
+                    if (!online) _toast(pendingSyncMessage);
+                    if (sheetContext.mounted) Navigator.pop(sheetContext, true);
+                  } catch (error) {
+                    if (!sheetContext.mounted) return;
+                    setSheetState(
+                      () => sheetError = _failureMessage(
+                        error,
+                        fallback:
+                            'Enregistrement impossible. Vérifiez les informations.',
+                      ),
+                    );
+                  } finally {
+                    // Le bouton s'arrête de tourner et « Annuler » revient.
+                    if (sheetContext.mounted) {
+                      setSheetState(() => saving = false);
+                    }
+                  }
                 }),
               ],
             ),
@@ -396,6 +563,7 @@ class _CatalogPageState extends State<CatalogPage>
     if (saved == true) await _load();
   }
 
+  /// Les cases à cocher des références.
   Widget _referenceChecks(
     String title,
     List<Map<String, dynamic>> values,
@@ -423,6 +591,7 @@ class _CatalogPageState extends State<CatalogPage>
     ],
   );
 
+  /// Le formulaire d'une référence.
   Future<void> _referenceForm(Map<String, dynamic>? item) async {
     final key = GlobalKey<FormState>();
     final code = TextEditingController(text: item?['code']?.toString());
@@ -446,7 +615,7 @@ class _CatalogPageState extends State<CatalogPage>
             key: key,
             child: Column(
               children: [
-                DropdownButtonFormField<String>(
+                AppSelectField<String>(
                   initialValue: type,
                   decoration: const InputDecoration(
                     labelText: 'Type de référentiel',
@@ -480,7 +649,7 @@ class _CatalogPageState extends State<CatalogPage>
                   if (!(key.currentState?.validate() ?? false)) return;
                   setSheetState(() => saving = true);
                   try {
-                    await _service.saveReference(
+                    final online = await _service.saveReference(
                       organizationId: _organizationId!,
                       id: item?['id']?.toString(),
                       type: type,
@@ -489,6 +658,8 @@ class _CatalogPageState extends State<CatalogPage>
                       description: description.text.trim(),
                       active: active,
                     );
+                    // Sans Internet : gardé sur le téléphone, on le dit.
+                    if (!online) _toast(pendingSyncMessage);
                     if (sheetContext.mounted) Navigator.pop(sheetContext, true);
                   } catch (_) {
                     setSheetState(() => saving = false);
@@ -515,6 +686,7 @@ class _CatalogPageState extends State<CatalogPage>
     if (saved == true) await _load();
   }
 
+  /// Le formulaire d'un produit.
   Future<void> _productForm(Map<String, dynamic>? item) async {
     final key = GlobalKey<FormState>();
     final code = TextEditingController(text: item?['code']?.toString());
@@ -526,7 +698,8 @@ class _CatalogPageState extends State<CatalogPage>
     final packaging = TextEditingController(
       text: item?['packaging']?.toString(),
     );
-    final barcode = TextEditingController(text: _barcode(item));
+    final barcode = TextEditingController(text: _barcodes(item));
+    final links = readProductLinks(item);
     final description = TextEditingController(
       text: item?['description']?.toString(),
     );
@@ -541,10 +714,7 @@ class _CatalogPageState extends State<CatalogPage>
     var saving = false;
     final saved = await showAppFormSheet<bool>(
       context: context,
-      title: item == null
-          ? 'Ajouter un produit médical'
-          : 'Modifier le produit',
-      description: 'Médicament, consommable, dispositif, réactif ou intrant.',
+      title: item == null ? 'Ajouter un produit' : 'Modifier le produit',
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) => SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -552,106 +722,117 @@ class _CatalogPageState extends State<CatalogPage>
             key: key,
             child: Column(
               children: [
-                _requiredField(code, 'Code interne'),
-                const SizedBox(height: 14),
                 _requiredField(name, 'Désignation'),
                 const SizedBox(height: 14),
-                _requiredField(packaging, 'Conditionnement'),
+                _requiredField(code, 'Code interne'),
                 const SizedBox(height: 14),
-                TextFormField(
-                  controller: generic,
-                  decoration: const InputDecoration(
-                    labelText: 'DCI / nom générique',
-                  ),
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
+                AppSelectField<String>(
                   initialValue: type,
                   decoration: const InputDecoration(
                     labelText: 'Type de produit',
                   ),
-                  items: productTypes.entries
-                      .map(
-                        (e) => DropdownMenuItem(
-                          value: e.key,
-                          child: Text(e.value),
-                        ),
-                      )
-                      .toList(),
+                  items: [
+                    for (final choice in productTypes.entries)
+                      DropdownMenuItem(
+                        value: choice.key,
+                        child: Text(choice.value),
+                      ),
+                  ],
                   onChanged: (value) => type = value ?? type,
-                ),
-                const SizedBox(height: 14),
-                _referenceSelect(
-                  'Catégorie',
-                  'category',
-                  category,
-                  (value) => category = value,
-                ),
-                const SizedBox(height: 14),
-                _referenceSelect(
-                  'Famille thérapeutique',
-                  'therapeutic_family',
-                  family,
-                  (value) => family = value,
-                ),
-                const SizedBox(height: 14),
-                _referenceSelect(
-                  'Unité de base',
-                  'unit',
-                  unit,
-                  (value) => unit = value,
-                ),
-                const SizedBox(height: 14),
-                _referenceSelect(
-                  'Forme pharmaceutique',
-                  'dosage_form',
-                  form,
-                  (value) => form = value,
-                ),
-                const SizedBox(height: 14),
-                _referenceSelect(
-                  'Voie d’administration',
-                  'administration_route',
-                  route,
-                  (value) => route = value,
                 ),
                 const SizedBox(height: 14),
                 TextFormField(
                   controller: strength,
                   decoration: const InputDecoration(
-                    labelText: 'Dosage / concentration',
+                    labelText: 'Dosage',
+                    hintText: 'Ex. 500 mg',
                   ),
                 ),
+                const SizedBox(height: 14),
+                _requiredField(packaging, 'Conditionnement'),
+                const SizedBox(height: 20),
+                ProductLinksEditor(links: links, references: _references),
                 const SizedBox(height: 14),
                 TextFormField(
                   controller: barcode,
+                  minLines: 1,
+                  maxLines: 4,
                   decoration: const InputDecoration(
-                    labelText: 'Code-barres (optionnel)',
-                    helperText:
-                        'Utilisé par le scanner lors de la dispensation.',
+                    labelText: 'Codes-barres (un par ligne)',
                   ),
                 ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: description,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Description'),
-                ),
-                SwitchListTile.adaptive(
-                  value: controlled,
-                  title: const Text('Produit contrôlé'),
-                  onChanged: (value) => setSheetState(() => controlled = value),
-                ),
-                SwitchListTile.adaptive(
-                  value: active,
-                  title: const Text('Produit actif'),
-                  onChanged: (value) => setSheetState(() => active = value),
+                const SizedBox(height: 8),
+                // Le moins utile reste fermé : la fiche est plus courte.
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(top: 8, bottom: 8),
+                  shape: const Border(),
+                  title: Text(tr('Plus de détails')),
+                  children: [
+                    TextFormField(
+                      controller: generic,
+                      decoration: const InputDecoration(
+                        labelText: 'DCI (nom générique)',
+                      ),
+                    ),
+                    ..._referenceSelect(
+                      'Catégorie',
+                      'category',
+                      category,
+                      (value) => category = value,
+                    ),
+                    ..._referenceSelect(
+                      'Famille thérapeutique',
+                      'therapeutic_family',
+                      family,
+                      (value) => family = value,
+                    ),
+                    ..._referenceSelect(
+                      'Unité de base',
+                      'unit',
+                      unit,
+                      (value) => unit = value,
+                    ),
+                    ..._referenceSelect(
+                      'Forme pharmaceutique',
+                      'dosage_form',
+                      form,
+                      (value) => form = value,
+                    ),
+                    ..._referenceSelect(
+                      'Voie d’administration',
+                      'administration_route',
+                      route,
+                      (value) => route = value,
+                    ),
+                    const SizedBox(height: 14),
+                    TextFormField(
+                      controller: description,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                      ),
+                    ),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      value: controlled,
+                      title: const Text('Sous contrôle particulier'),
+                      onChanged: (value) =>
+                          setSheetState(() => controlled = value),
+                    ),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      value: active,
+                      title: const Text('Produit en service'),
+                      onChanged: (value) => setSheetState(() => active = value),
+                    ),
+                  ],
                 ),
                 _formActions(sheetContext, saving, () async {
                   if (!(key.currentState?.validate() ?? false)) return;
                   setSheetState(() => saving = true);
                   try {
-                    await _service.saveProduct(
+                    final online = await _service.saveProduct(
                       organizationId: _organizationId!,
                       id: item?['id']?.toString(),
                       data: {
@@ -669,25 +850,24 @@ class _CatalogPageState extends State<CatalogPage>
                         'description': description.text.trim(),
                         'is_controlled': controlled,
                         'is_active': active,
-                        'codes': barcode.text.trim().isEmpty
-                            ? <dynamic>[]
-                            : [
-                                {
-                                  'code_type': 'barcode',
-                                  'value': barcode.text.trim(),
-                                  'is_primary': true,
-                                },
-                              ],
+                        'codes': _codes(item, barcode.text),
+                        'links': links,
                       },
                     );
+                    // Sans Internet : gardé sur le téléphone, on le dit.
+                    if (!online) _toast(pendingSyncMessage);
                     if (sheetContext.mounted) Navigator.pop(sheetContext, true);
-                  } catch (_) {
+                  } on DioException catch (error) {
                     setSheetState(() => saving = false);
                     if (sheetContext.mounted) {
                       ScaffoldMessenger.of(sheetContext).showSnackBar(
-                        const SnackBar(
+                        SnackBar(
                           content: Text(
-                            'Enregistrement impossible. Vérifiez les champs et les codes uniques.',
+                            formErrorMessage(
+                              error,
+                              fallback:
+                                  'Enregistrement impossible. Vérifiez les champs.',
+                            ),
                           ),
                         ),
                       );
@@ -714,113 +894,7 @@ class _CatalogPageState extends State<CatalogPage>
     if (saved == true) await _load();
   }
 
-  // Kept temporarily for backward compatibility with older deep links.
-  // ignore: unused_element
-  Future<void> _listForm([Map<String, dynamic>? item]) async {
-    final key = GlobalKey<FormState>();
-    final code = TextEditingController(text: item?['code']?.toString());
-    final name = TextEditingController(text: item?['name']?.toString());
-    final description = TextEditingController(
-      text: item?['description']?.toString(),
-    );
-    final selected = _listProductIds(item);
-    var saving = false;
-    final saved = await showAppFormSheet<bool>(
-      context: context,
-      title: item == null
-          ? 'Nouvelle liste standard'
-          : 'Modifier la liste standard',
-      description: 'Créez une première version rattachée à l’organisation.',
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Form(
-            key: key,
-            child: Column(
-              children: [
-                _requiredField(code, 'Code'),
-                const SizedBox(height: 14),
-                _requiredField(name, 'Nom de la liste'),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: description,
-                  maxLines: 3,
-                  decoration: const InputDecoration(labelText: 'Description'),
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Produits inclus',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                ..._products.map(
-                  (product) => CheckboxListTile(
-                    value: selected.contains('${product['id']}'),
-                    title: Text('${product['name']}'),
-                    subtitle: Text('${product['code']}'),
-                    onChanged: (value) => setSheetState(
-                      () => value == true
-                          ? selected.add('${product['id']}')
-                          : selected.remove('${product['id']}'),
-                    ),
-                  ),
-                ),
-                _formActions(sheetContext, saving, () async {
-                  if (!(key.currentState?.validate() ?? false)) return;
-                  if (selected.isEmpty) {
-                    ScaffoldMessenger.of(sheetContext).showSnackBar(
-                      const SnackBar(
-                        content: Text('Sélectionnez au moins un produit.'),
-                      ),
-                    );
-                    return;
-                  }
-                  setSheetState(() => saving = true);
-                  try {
-                    if (item == null) {
-                      await _service.saveList(
-                        organizationId: _organizationId!,
-                        code: code.text.trim(),
-                        name: name.text.trim(),
-                        description: description.text.trim(),
-                        productIds: selected.toList(),
-                      );
-                    } else {
-                      await _service.updateList(
-                        organizationId: _organizationId!,
-                        listId: '${item['id']}',
-                        code: code.text.trim(),
-                        name: name.text.trim(),
-                        description: description.text.trim(),
-                        productIds: selected.toList(),
-                      );
-                    }
-                    if (sheetContext.mounted) Navigator.pop(sheetContext, true);
-                  } catch (_) {
-                    setSheetState(() => saving = false);
-                    if (sheetContext.mounted) {
-                      ScaffoldMessenger.of(sheetContext).showSnackBar(
-                        const SnackBar(
-                          content: Text('Création de la liste impossible.'),
-                        ),
-                      );
-                    }
-                  }
-                }),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    code.dispose();
-    name.dispose();
-    description.dispose();
-    if (saved == true) await _load();
-  }
-
+  /// Une case obligatoire.
   Widget _requiredField(TextEditingController controller, String label) =>
       TextFormField(
         controller: controller,
@@ -829,7 +903,8 @@ class _CatalogPageState extends State<CatalogPage>
             value == null || value.trim().isEmpty ? 'Champ obligatoire' : null,
       );
 
-  Widget _referenceSelect(
+  /// Une liste de références à choisir, si le référentiel en contient.
+  List<Widget> _referenceSelect(
     String label,
     String type,
     String? value,
@@ -838,7 +913,9 @@ class _CatalogPageState extends State<CatalogPage>
     final values = _references
         .where((item) => item['reference_type'] == type)
         .toList();
-    return DropdownButtonFormField<String>(
+    // Aucun choix dans le référentiel : une liste vide ne sert à rien.
+    if (values.isEmpty) return const [];
+    final field = AppSelectField<String>(
       initialValue: values.any((item) => '${item['id']}' == value)
           ? value
           : null,
@@ -857,8 +934,10 @@ class _CatalogPageState extends State<CatalogPage>
       ],
       onChanged: changed,
     );
+    return [const SizedBox(height: 14), field];
   }
 
+  /// Les boutons du bas du formulaire.
   Widget _formActions(
     BuildContext context,
     bool saving,
@@ -880,32 +959,34 @@ class _CatalogPageState extends State<CatalogPage>
     ),
   );
 
-  String _barcode(Map<String, dynamic>? item) {
-    final codes = item?['codes'] as List<dynamic>? ?? const <dynamic>[];
-    for (final code in codes) {
-      if (code is Map && code['code_type'] == 'barcode') {
-        return '${code['value']}';
-      }
-    }
-    return '';
-  }
+  /// Les codes déjà enregistrés.
+  List<Map<String, dynamic>> _savedCodes(Map<String, dynamic>? item) =>
+      ((item?['codes'] as List?) ?? const [])
+          .map((code) => (code as Map).cast<String, dynamic>())
+          .toList();
 
-  Set<String> _listProductIds(Map<String, dynamic>? item) {
-    final versions =
-        (item?['versions'] as List<dynamic>? ?? const <dynamic>[])
-            .cast<Map<String, dynamic>>()
-            .toList()
-          ..sort(
-            (a, b) => ((b['version_number'] as num?) ?? 0).compareTo(
-              (a['version_number'] as num?) ?? 0,
-            ),
-          );
-    if (versions.isEmpty) return <String>{};
-    final products =
-        versions.first['products'] as List<dynamic>? ?? const <dynamic>[];
-    return products.map((product) => '${(product as Map)['id']}').toSet();
-  }
+  /// Les codes-barres enregistrés, un par ligne.
+  String _barcodes(Map<String, dynamic>? item) => _savedCodes(item)
+      .where((code) => code['code_type'] == 'barcode')
+      .map((code) => '${code['value']}')
+      .join('\n');
 
+  /// Les codes-barres écrits, plus les autres codes (QR, interne) qu'on garde.
+  List<Map<String, dynamic>> _codes(Map<String, dynamic>? item, String text) =>
+      [
+        for (final value
+            in text
+                .split('\n')
+                .map((line) => line.trim())
+                .where((line) => line.isNotEmpty)
+                .toSet())
+          {'code_type': 'barcode', 'value': value},
+        for (final code in _savedCodes(item))
+          if (code['code_type'] != 'barcode')
+            {'code_type': code['code_type'], 'value': code['value']},
+      ];
+
+  /// La dernière version de la liste.
   Map<String, dynamic>? _latestVersion(Map<String, dynamic> item) {
     final versions =
         (item['versions'] as List<dynamic>? ?? const <dynamic>[])
@@ -919,162 +1000,144 @@ class _CatalogPageState extends State<CatalogPage>
     return versions.isEmpty ? null : versions.first;
   }
 
+  /// Met en service, après confirmation.
   Future<void> _publish(Map<String, dynamic> item) async {
     final version = _latestVersion(item);
     if (version == null || version['status'] != 'draft') return;
     try {
-      await _service.publishListVersion(
-        organizationId: _organizationId!,
-        listId: '${item['id']}',
-        versionId: '${version['id']}',
-      );
+      final online = item['scope_type'] == 'project' && item['scope_id'] != null
+          ? await _service.publishProjectStandardList(
+              projectId: '${item['scope_id']}',
+              listId: '${item['id']}',
+              organizationId: _organizationId,
+            )
+          : await _service.publishListVersion(
+              organizationId: _organizationId!,
+              listId: '${item['id']}',
+              versionId: '${version['id']}',
+            );
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Liste standard publiée avec succès.')),
+          SnackBar(
+            content: Text(
+              online
+                  ? 'Liste standard publiée avec succès.'
+                  : pendingSyncMessage,
+            ),
+          ),
         );
       }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Publication impossible.')),
-        );
-      }
+    } catch (error) {
+      _toast(_failureMessage(error, fallback: 'Publication impossible.'));
     }
   }
+
+  /// Le nom d'un élément de cet onglet.
+  String get _addLabel => switch (_tabs.index) {
+    0 => 'Ajouter un produit',
+    1 => 'Ajouter une référence',
+    _ => 'Ajouter une liste',
+  };
+
+  /// « 1 produit », « 12 produits »…
+  String get _countLabel {
+    final plural = _items.length > 1 ? 's' : '';
+    return switch (_tabs.index) {
+      0 => '${_items.length} produit$plural',
+      1 => '${_items.length} référence$plural',
+      _ => '${_items.length} liste$plural',
+    };
+  }
+
+  /// Une liste pour trier : l'état, ou le type.
+  Widget _filter(
+    String label,
+    String value,
+    Map<String, String> choices,
+    ValueChanged<String> changed,
+  ) => AppSelectField<String>(
+    initialValue: value,
+    decoration: InputDecoration(labelText: tr(label)),
+    items: [
+      for (final choice in choices.entries)
+        DropdownMenuItem(
+          value: choice.key,
+          child: Text(tr(choice.value), overflow: TextOverflow.ellipsis),
+        ),
+    ],
+    onChanged: (value) {
+      changed(value ?? '');
+      _load();
+    },
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
     drawer: const AppNavigationDrawer(),
     appBar: AppBar(
-      title: const Text('Référentiels et produits'),
+      title: Text(tr('Produits et listes')),
       bottom: TabBar(
         controller: _tabs,
-        tabs: const [
-          Tab(text: 'Produits'),
-          Tab(text: 'Référentiels'),
-          Tab(text: 'Listes standards'),
+        // Trois parts égales : aucun nom n'est coupé.
+        isScrollable: false,
+        tabAlignment: TabAlignment.fill,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+        tabs: [
+          Tab(text: tr('Produits')),
+          Tab(text: tr('Référentiel')),
+          Tab(text: tr('Listes')),
         ],
       ),
     ),
-    floatingActionButton: _canManage && _status != 'archived'
-        ? AppFab(onPressed: _openForm, tooltip: 'Ajouter')
-        : null,
     body: RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          DropdownButtonFormField<String>(
-            initialValue: _organizationId,
-            decoration: const InputDecoration(
-              labelText: 'Organisation',
-              prefixIcon: Icon(Icons.business_outlined),
-            ),
-            items: _organizations
-                .map(
-                  (organization) => DropdownMenuItem(
-                    value: '${organization['id']}',
-                    child: Text('${organization['name']}'),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              setState(() => _organizationId = value);
-              _load();
-            },
-          ),
-          const SizedBox(height: 14),
-          TextField(
+          AppSearchField(
             controller: _search,
-            decoration: InputDecoration(
-              labelText: 'Rechercher',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                onPressed: _load,
-                icon: const Icon(Icons.arrow_forward),
-              ),
-            ),
+            hint: _tabs.index == 0 ? 'Nom, code ou code-barres' : 'Nom ou code',
+            options: () => _items.map((item) => '${item['name']}'),
+            source: _tabs.index == 0 ? 'products' : null,
             onSubmitted: (_) => _load(),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
+          Row(
             children: [
-              SizedBox(
-                width: 190,
-                child: DropdownButtonFormField<String>(
-                  initialValue: _status,
-                  decoration: const InputDecoration(labelText: 'Statut'),
-                  items: const [
-                    DropdownMenuItem(value: 'active', child: Text('Actifs')),
-                    DropdownMenuItem(
-                      value: 'inactive',
-                      child: Text('Inactifs'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'archived',
-                      child: Text('Archivés'),
-                    ),
-                  ],
-                  onChanged: (value) {
-                    _status = value ?? 'active';
-                    _load();
-                  },
-                ),
+              Expanded(
+                child: _filter('État', _status, const {
+                  'active': 'En service',
+                  'inactive': 'Hors service',
+                  'archived': 'Archivés',
+                }, (value) => _status = value),
               ),
-              if (_tabs.index == 0)
-                SizedBox(
-                  width: 230,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _productType,
-                    decoration: const InputDecoration(labelText: 'Type'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('Tous les types'),
-                      ),
-                      ...productTypes.entries.map(
-                        (e) => DropdownMenuItem(
-                          value: e.key,
-                          child: Text(e.value),
-                        ),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      _productType = value ?? '';
-                      _load();
-                    },
-                  ),
+              if (_tabs.index < 2) ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _tabs.index == 0
+                      ? _filter('Type', _productType, const {
+                          '': 'Tous',
+                          ...productTypes,
+                        }, (value) => _productType = value)
+                      : _filter('Type', _referenceType, const {
+                          '': 'Tous',
+                          ...referenceTypes,
+                        }, (value) => _referenceType = value),
                 ),
-              if (_tabs.index == 1)
-                SizedBox(
-                  width: 240,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _referenceType,
-                    decoration: const InputDecoration(labelText: 'Type'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('Tous les référentiels'),
-                      ),
-                      ...referenceTypes.entries.map(
-                        (e) => DropdownMenuItem(
-                          value: e.key,
-                          child: Text(e.value),
-                        ),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      _referenceType = value ?? '';
-                      _load();
-                    },
-                  ),
-                ),
+              ],
             ],
           ),
-          const SizedBox(height: 18),
+          if (_canManage && _status != 'archived') ...[
+            const SizedBox(height: 12),
+            AppButton.add(
+              label: _addLabel,
+              expanded: true,
+              // On attend l'organisation : sans elle, rien ne s'enregistre.
+              onPressed: _organizationId == null ? null : () => _openForm(),
+            ),
+          ],
+          const SizedBox(height: 16),
           if (_loading)
             const Center(
               child: Padding(
@@ -1083,107 +1146,127 @@ class _CatalogPageState extends State<CatalogPage>
               ),
             )
           else if (_error != null)
-            _MessageCard(icon: Icons.error_outline, text: _error!)
-          else if (_organizationId == null)
-            const _MessageCard(
-              icon: Icons.business_outlined,
-              text: 'Aucune organisation accessible.',
+            _MessageCard(
+              icon: Icons.error_outline,
+              text: tr(_error!),
+              onRetry: _organizationId == null ? _initialize : _load,
             )
           else if (_items.isEmpty)
-            const _MessageCard(
+            _MessageCard(
               icon: Icons.inventory_2_outlined,
-              text: 'Aucun élément ne correspond aux critères.',
+              text: tr(
+                _search.text.trim().isEmpty
+                    ? 'Rien à montrer pour le moment.'
+                    : 'Aucun résultat pour cette recherche.',
+              ),
             )
-          else
-            ..._items.map(_itemCard),
+          else ...[
+            Text(
+              _countLabel,
+              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            for (final item in _items) _itemCard(item),
+          ],
         ],
       ),
     ),
   );
 
+  /// La petite ligne grise sous le nom.
+  String _subtitle(Map<String, dynamic> item) => [
+    '${item['code']}',
+    ...switch (_tabs.index) {
+      0 => [
+        productTypes[item['product_type']] ?? '${item['product_type'] ?? ''}',
+        '${item['strength'] ?? ''}',
+        '${item['packaging'] ?? ''}',
+      ],
+      1 => [
+        referenceTypes[item['reference_type']] ?? '${item['reference_type']}',
+      ],
+      _ => ['Version ${item['latest_version']?['version_number'] ?? 1}'],
+    },
+  ].where((text) => text.isNotEmpty).join(' · ');
+
+  /// Les niveaux de soins où le produit sert.
+  Widget _productLevels(Map<String, dynamic> item) {
+    final levels = ((item['standard_links'] as List?) ?? const [])
+        .map(
+          (link) => '${((link as Map)['care_level'] as Map?)?['name'] ?? ''}',
+        )
+        .where((name) => name.isNotEmpty)
+        .toSet();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        levels.isEmpty
+            ? tr('Relié à aucun niveau de soins')
+            : levels.join(', '),
+        style: TextStyle(
+          color: levels.isEmpty ? AppColors.primaryText : AppColors.textMuted,
+          fontSize: 12,
+        ),
+      ),
+    );
+  }
+
+  /// La carte d'un élément. On la touche pour l'ouvrir ; le reste est dans le menu.
   Widget _itemCard(Map<String, dynamic> item) {
-    final subtitle = switch (_tabs.index) {
-      0 =>
-        '${item['code']} • ${productTypes[item['product_type']] ?? item['product_type']}${item['generic_name']?.toString().isNotEmpty == true ? ' • ${item['generic_name']}' : ''}',
-      1 =>
-        '${item['code']} • ${referenceTypes[item['reference_type']] ?? item['reference_type']}',
-      _ =>
-        '${item['code']} • Version ${item['latest_version']?['version_number'] ?? 1}',
-    };
+    final archived = _status == 'archived';
+    final canPublish =
+        _tabs.index == 2 &&
+        !archived &&
+        _canPublishList(item) &&
+        _latestVersion(item)?['status'] == 'draft';
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+      margin: const EdgeInsets.only(bottom: 10),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
+        onTap: _canManage && !archived ? () => _openForm(item) : null,
+        title: Text(
+          '${item['name']}',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  child: Icon(
-                    _tabs.index == 0
-                        ? Icons.medication_outlined
-                        : _tabs.index == 1
-                        ? Icons.list_alt_outlined
-                        : Icons.fact_check_outlined,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${item['name']}',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(subtitle),
-                    ],
-                  ),
-                ),
-                if (item['_sync_status'] != null) ...[
-                  const SizedBox(width: 8),
-                  _SyncStatusBadge(status: '${item['_sync_status']}'),
-                ],
-              ],
-            ),
-            if (_canManage) ...[
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (_status != 'archived')
-                    AppButton.edit(
-                      compact: true,
-                      onPressed: () => _openForm(item),
-                    ),
-                  if (_tabs.index == 2 &&
-                      _status != 'archived' &&
-                      _canPublish &&
-                      _latestVersion(item)?['status'] == 'draft')
-                    AppButton.validate(
-                      label: 'Publier',
-                      compact: true,
-                      onPressed: () => _publish(item),
-                    ),
-                  AppButton.archive(
-                    label: _status == 'archived' ? 'Restaurer' : 'Archiver',
-                    compact: true,
-                    onPressed: () => _confirmAction(item),
-                  ),
-                ],
-              ),
+            const SizedBox(height: 2),
+            Text(_subtitle(item)),
+            if (_tabs.index == 0) _productLevels(item),
+            if (item['_sync_status'] != null) ...[
+              const SizedBox(height: 8),
+              _SyncStatusBadge(status: '${item['_sync_status']}'),
             ],
           ],
         ),
+        trailing: !_canManage
+            ? null
+            : PopupMenuButton<String>(
+                tooltip: tr('Actions'),
+                onSelected: (action) => switch (action) {
+                  'edit' => _openForm(item),
+                  'publish' => _publish(item),
+                  _ => _confirmAction(item),
+                },
+                itemBuilder: (_) => [
+                  if (!archived)
+                    PopupMenuItem(value: 'edit', child: Text(tr('Modifier'))),
+                  if (canPublish)
+                    PopupMenuItem(value: 'publish', child: Text(tr('Publier'))),
+                  PopupMenuItem(
+                    value: 'archive',
+                    child: Text(tr(archived ? 'Restaurer' : 'Archiver')),
+                  ),
+                ],
+              ),
       ),
     );
   }
 }
 
+/// La pastille « en attente d'envoi ».
 class _SyncStatusBadge extends StatelessWidget {
   const _SyncStatusBadge({required this.status});
 
@@ -1192,9 +1275,17 @@ class _SyncStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, icon, color) = switch (status) {
-      'conflict' => ('Conflit', Icons.warning_amber_rounded, AppColors.dangerText),
+      'conflict' => (
+        'Conflit',
+        Icons.warning_amber_rounded,
+        AppColors.dangerText,
+      ),
       'failed' => ('Échec', Icons.error_outline_rounded, AppColors.dangerText),
-      'synced' => ('Synchronisé', Icons.cloud_done_outlined, AppColors.successText),
+      'synced' => (
+        'Synchronisé',
+        Icons.cloud_done_outlined,
+        AppColors.successText,
+      ),
       _ => ('En attente', Icons.cloud_upload_outlined, AppColors.infoText),
     };
     return Container(
@@ -1213,7 +1304,7 @@ class _SyncStatusBadge extends StatelessWidget {
             label,
             style: TextStyle(
               color: color,
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1223,10 +1314,15 @@ class _SyncStatusBadge extends StatelessWidget {
   }
 }
 
+/// Une carte avec un message.
 class _MessageCard extends StatelessWidget {
-  const _MessageCard({required this.icon, required this.text});
+  const _MessageCard({required this.icon, required this.text, this.onRetry});
   final IconData icon;
   final String text;
+
+  /// Pour essayer encore, après une erreur.
+  final VoidCallback? onRetry;
+
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
@@ -1236,6 +1332,14 @@ class _MessageCard extends StatelessWidget {
           Icon(icon, size: 38),
           const SizedBox(height: 10),
           Text(text, textAlign: TextAlign.center),
+          if (onRetry != null) ...[
+            const SizedBox(height: 14),
+            AppButton.secondary(
+              label: 'Réessayer',
+              icon: Icons.refresh_rounded,
+              onPressed: onRetry,
+            ),
+          ],
         ],
       ),
     ),

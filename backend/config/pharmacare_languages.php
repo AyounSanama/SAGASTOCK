@@ -1,5 +1,6 @@
 <?php
 
+// Les langues de l'application.
 return [
     'catalog' => [
         'fr' => 'Français',

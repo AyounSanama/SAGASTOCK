@@ -1,9 +1,11 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/data/session_organizations.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/data/local_first_repository.dart';
 
+/// Les inventaires : compter le stock, même sans Internet.
 class InventoryService {
   InventoryService({ApiClient? client}) {
     _client = client ?? ApiClient();
@@ -14,13 +16,20 @@ class InventoryService {
   late final OfflineOperationService _operations;
   late final LocalFirstRepository _repository;
   final _storage = const FlutterSecureStorage();
-  Future<List<Map<String, dynamic>>> organizations() =>
-      _list('/organizations', 'offline_organizations');
+
+  /// Les organisations de la personne.
+  Future<List<Map<String, dynamic>>> organizations() => sessionOrganizations(
+    _storage,
+    () => _list('/organizations', 'offline_organizations'),
+  );
+
+  /// Les inventaires.
   Future<List<Map<String, dynamic>>> inventories(String id) async {
     await sync();
     return _list('/organizations/$id/inventories', 'offline_inventories_$id');
   }
 
+  /// Les sites.
   Future<List<Map<String, dynamic>>> sites(String id) async {
     return _repository.list(
       collection: 'inventory.sites',
@@ -30,13 +39,75 @@ class InventoryService {
     );
   }
 
-  Future<bool> create(String id, Map<String, dynamic> data) {
+  /// Crée. Sans Internet, une fiche « en attente » est aussi gardée sur le
+  /// téléphone pour que la personne la voie tout de suite dans la liste.
+  Future<bool> create(
+    String id,
+    Map<String, dynamic> data, {
+    Map<String, dynamic>? site,
+  }) async {
     data['offline_uuid'] ??= const Uuid().v4();
-    return _send('post', '/organizations/$id/inventories', data);
+    final online = await _send('post', '/organizations/$id/inventories', data);
+    if (!online) {
+      final cached = [
+        ...await _repository.localList(
+          collection: 'offline_inventories_$id',
+          organizationId: id,
+        ),
+        {
+          ...data,
+          'id': 'local-${data['offline_uuid']}',
+          'status': 'draft',
+          'lines': const [],
+          'site': ?site,
+          '_sync_status': 'pending',
+          '_pending_action': 'create',
+        },
+      ];
+      await _repository.cacheList(
+        collection: 'offline_inventories_$id',
+        organizationId: id,
+        values: cached,
+      );
+    }
+    return online;
   }
 
-  Future<bool> start(String id, String inventory) =>
-      _send('post', '/organizations/$id/inventories/$inventory/start', {});
+  /// Commence le comptage. Sans Internet, la fiche est marquée « en attente »
+  /// pour qu'on ne puisse pas mettre la même action deux fois dans la file.
+  Future<bool> start(String id, String inventory) async {
+    final online = await _send(
+      'post',
+      '/organizations/$id/inventories/$inventory/start',
+      {},
+    );
+    if (!online) await _markPending(id, inventory, 'start');
+    return online;
+  }
+
+  /// Dit si une action attend déjà d'être envoyée pour cet inventaire
+  /// (création ou démarrage faits sans Internet).
+  static bool hasPendingAction(Map<String, dynamic> inventory) =>
+      inventory['_pending_action'] != null;
+
+  /// Marque une fiche gardée sur le téléphone : « action en attente ».
+  Future<void> _markPending(String id, String inventory, String action) async {
+    final cached = await _repository.localList(
+      collection: 'offline_inventories_$id',
+      organizationId: id,
+    );
+    for (final item in cached.where((item) => '${item['id']}' == inventory)) {
+      item['_sync_status'] = 'pending';
+      item['_pending_action'] = action;
+    }
+    await _repository.cacheList(
+      collection: 'offline_inventories_$id',
+      organizationId: id,
+      values: cached,
+    );
+  }
+
+  /// Compte.
   Future<bool> count(
     String id,
     String inventory,
@@ -78,10 +149,45 @@ class InventoryService {
     return online;
   }
 
-  Future<bool> submit(String id, String inventory) =>
-      _send('post', '/organizations/$id/inventories/$inventory/submit', {});
+  /// Envoie pour validation. Sans Internet, la fiche est marquée « en attente ».
+  Future<bool> submit(String id, String inventory) async {
+    final online = await _send(
+      'post',
+      '/organizations/$id/inventories/$inventory/submit',
+      {},
+    );
+    if (!online) await _markPending(id, inventory, 'submit');
+    return online;
+  }
+
+  /// L'Admin Projet valide (« approve ») ou refuse (« reject », avec un motif)
+  /// un inventaire soumis (décision du porteur, 22/12/2026). Sans Internet,
+  /// la décision attend et part au retour du réseau.
+  Future<bool> decide(
+    String id,
+    String inventory, {
+    required bool approve,
+    String? reason,
+  }) async {
+    final online = await _send(
+      'post',
+      '/organizations/$id/inventories/$inventory/validate',
+      {
+        'decision': approve ? 'approve' : 'reject',
+        if (!approve) 'rejection_reason': reason,
+      },
+    );
+    if (!online) {
+      await _markPending(id, inventory, approve ? 'approve' : 'reject');
+    }
+    return online;
+  }
+
+  /// Combien d'actions attendent d'être envoyées.
   Future<int> pendingCount() =>
       _operations.pendingCount(entityType: 'inventories');
+
+  /// Envoie, ou met en attente.
   Future<bool> _send(
     String method,
     String path,
@@ -96,8 +202,10 @@ class InventoryService {
     );
   }
 
+  /// Envoie ce qui attend.
   Future<void> sync() => _operations.synchronize();
 
+  /// Lit une liste.
   Future<List<Map<String, dynamic>>> _list(String path, String key) async {
     return _repository.list(
       collection: key,
@@ -106,6 +214,7 @@ class InventoryService {
     );
   }
 
+  /// Retrouve l'organisation dans l'adresse.
   String? _organizationFrom(String path) =>
       RegExp(r'/organizations/([^/]+)').firstMatch(path)?.group(1);
 }

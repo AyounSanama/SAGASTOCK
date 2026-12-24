@@ -1,3 +1,4 @@
+{{-- Une carte blanche avec des coins ronds. --}}
 @props(['title' => null, 'description' => null])
 <section {{ $attributes->class('app-card') }}>
     @if($title || $description || isset($actions))

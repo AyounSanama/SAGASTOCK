@@ -4,6 +4,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/pharmacare_wordmark.dart';
 
+/// Le cadre commun des pages de connexion.
 class AuthPageShell extends StatelessWidget {
   const AuthPageShell({
     super.key,
@@ -30,11 +31,16 @@ class AuthPageShell extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Image.asset(
-                      'assets/images/pharmacare-logo.png',
-                      height: 52,
-                      fit: BoxFit.contain,
-                      semanticLabel: 'Logo PharmaCare',
+                    Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.asset(
+                          'assets/images/pharmacare-logo.png',
+                          height: 52,
+                          fit: BoxFit.contain,
+                          semanticLabel: 'Logo PharmaCare',
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 2),
                     const PharmaCareWordmark(fontSize: 26),
@@ -50,7 +56,9 @@ class AuthPageShell extends StatelessWidget {
                     Text(
                       description,
                       textAlign: TextAlign.center,
-                      style: AppTypography.secondary,
+                      style: AppTypography.secondary.copyWith(
+                        color: AppColors.textMuted,
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
                     child,

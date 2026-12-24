@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Services\AccountCountryService;
+use App\Support\AccountFields;
 use App\Http\Controllers\Controller;
 use App\Models\HealthFacility;
 use App\Models\Mission;
@@ -20,27 +22,50 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 use App\Support\PasswordPolicy;
 
+/** Les comptes des personnes. */
 class UserController extends Controller
 {
     public function __construct(
         private AuditService $audit,
         private UserScopeService $scopes,
         private GovernanceService $governance,
+        private AccountCountryService $countries,
     ) {}
 
+    /** Montre les comptes. */
     public function index(Request $request): JsonResponse
     {
         $users = $this->scopes->users($request->user(), User::with('roles:id,code,name'))
             ->when($request->string('search')->toString(), fn ($query, $search) => $query
-                ->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%")))
+                ->whereContains(['name', 'email'], $search))
             ->orderBy('name')->paginate(20);
+        $users->getCollection()->each(fn (User $user) => $user->setAttribute('can', $this->abilities($request->user(), $user)));
 
         return response()->json($users);
     }
 
+    /**
+     * Ce que la personne connectée peut faire sur ce compte : le téléphone
+     * n'affiche que ces actions (mêmes règles que les routes et la Policy).
+     *
+     * @return array<string, bool>
+     */
+    private function abilities(User $actor, User $target): array
+    {
+        $gate = Gate::forUser($actor);
+
+        return [
+            'update' => ($actor->hasPermission('users.manage') || $actor->hasPermission('users.update_site_admin')) && $gate->check('update', $target),
+            'reset_password' => ($actor->hasPermission('users.manage') || $actor->hasPermission('users.update_site_admin')) && $gate->check('resetPassword', $target),
+            'delete' => ($actor->hasPermission('users.manage') || $actor->hasPermission('users.suspend_site_admin')) && $gate->check('delete', $target),
+            // L'Admin Projet ressort aussi des archives les comptes de site de son projet.
+            'restore' => ($actor->hasPermission('users.manage') || $actor->hasPermission('users.update_site_admin')) && $gate->check('restore', $target),
+        ];
+    }
+
+    /** Montre les comptes. */
     public function show(User $user): JsonResponse
     {
         Gate::authorize('view', $user);
@@ -48,20 +73,23 @@ class UserController extends Controller
         return response()->json(['user' => $user->load(['roles.permissions', 'devices'])]);
     }
 
+    /** Montre ce qui est rangé aux archives. */
     public function archived(Request $request): JsonResponse
     {
         return response()->json($this->scopes->users($request->user(), User::onlyTrashed()->with('roles:id,code,name'))
             ->when($request->string('search')->toString(), fn ($query, $search) => $query
-                ->where(fn ($nested) => $nested->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")->orWhere('username', 'like', "%{$search}%")))
-            ->latest('deleted_at')->paginate(20));
+                ->whereContains(['name', 'email', 'username'], $search))
+            ->latest('deleted_at')->paginate(20)
+            ->through(fn (User $user) => $user->setAttribute('can', $this->abilities($request->user(), $user))));
     }
 
+    /** Montre une fiche rangée aux archives. */
     public function showArchived(string $user): JsonResponse
     {
         return response()->json(['user' => $this->scopes->users(request()->user(), User::onlyTrashed()->with(['roles.permissions', 'devices']))->findOrFail($user)]);
     }
 
+    /** Ressort l’élément des archives. */
     public function restore(Request $request, string $user): JsonResponse
     {
         $managedUser = $this->scopes->users($request->user(), User::onlyTrashed())->findOrFail($user);
@@ -74,6 +102,7 @@ class UserController extends Controller
         return response()->json(['user' => $managedUser->load('roles:id,code,name')]);
     }
 
+    /** Crée un compte, après avoir vérifié les informations. */
     public function store(Request $request): JsonResponse
     {
         abort_unless(
@@ -81,25 +110,35 @@ class UserController extends Controller
                 || $request->user()->hasPermission('users.create_site_admin'),
             403,
         );
+        // On met la saisie au propre, puis on la vérifie (mêmes règles que le site).
+        AccountFields::prepare($request, $this->countries->forScope($request->input('scope_type'), $request->input('scope_id')));
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'first_name' => ['nullable', 'string', 'max:80'],
-            'last_name' => ['nullable', 'string', 'max:80'],
-            'username' => ['nullable', 'alpha_dash', 'max:80', 'unique:users,username'],
-            'email' => ['required', 'email', 'max:190', 'unique:users,email'],
-            'phone' => ['nullable', 'string', 'max:40'],
+            'name' => AccountFields::name(120),
+            'first_name' => AccountFields::name(required: false),
+            'last_name' => AccountFields::name(required: false),
+            'username' => AccountFields::username(required: false),
+            'email' => AccountFields::email(),
+            'phone' => AccountFields::phone(),
+            'address' => AccountFields::address(),
             'role_id' => ['nullable', 'required_without:role_ids', 'integer', 'exists:roles,id'],
             'role_ids' => ['nullable', 'array'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
             'scope_type' => ['nullable', Rule::in(['platform', 'organization', 'mission', 'project', 'facility', 'site'])],
             'scope_id' => ['nullable', 'uuid'],
             'password' => ['nullable', 'confirmed', PasswordPolicy::rule()],
+            // H-2 : compte créé sans internet, seulement l'empreinte du mot de passe.
+            'password_hash' => [...\App\Support\OfflinePasswordHash::rule(), 'prohibits:password'],
             'must_change_password' => ['nullable', 'boolean'],
             'permission_ids' => ['nullable', 'array'],
             'permission_ids.*' => ['integer', 'exists:permissions,id'],
         ]);
-        $generated = empty($data['password']);
-        $password = $generated ? Str::password(16, symbols: true) : $data['password'];
+        $offline = ! empty($data['password_hash']);
+        $password = match (true) {
+            // Remplacé par l'empreinte juste après la création (voir plus bas).
+            $offline => Str::password(32, symbols: true),
+            empty($data['password']) => Str::password(16, symbols: true),
+            default => $data['password'],
+        };
         [$scopeType, $scopeId] = $this->scope($data['scope_type'] ?? 'platform', $data['scope_id'] ?? null);
         // Compte FOSA désigné par sa FOSA : rattaché à son site principal (DEC-05).
         if ($scopeType === 'facility') {
@@ -122,12 +161,16 @@ class UserController extends Controller
         $user = User::create([
             'name' => $data['name'], 'first_name' => $data['first_name'] ?? null,
             'last_name' => $data['last_name'] ?? null, 'username' => $data['username'] ?? null,
-            'email' => $data['email'], 'phone' => $data['phone'] ?? null,
+            'email' => $data['email'], 'phone' => $data['phone'] ?? null, ...AccountFields::addressChange($data),
             'organization_id' => $this->organizationIdForScope($scopeType, $scopeId),
             'password' => $password, 'is_active' => true,
-            'must_change_password' => $generated || ($data['must_change_password'] ?? false),
+            // Quelqu'un d'autre connaît ce mot de passe : la personne le change toujours à sa première connexion.
+            'must_change_password' => true,
             'read_only' => collect($roleIds)->contains(fn ($id) => $this->governance->createsReadOnlyAccount($request->user(), Role::findOrFail($id))),
         ]);
+        if ($offline) {
+            \App\Support\OfflinePasswordHash::store($user, $data['password_hash']);
+        }
         $user->roles()->sync(collect($roleIds)->mapWithKeys(fn ($id) => [$id => ['scope_type' => $scopeType, 'scope_id' => $scopeId]]));
         $this->syncDelegatedPermissions($request, $user, $data['permission_ids'] ?? []);
         $this->audit->record($request, 'user.created', $user, [], ['name' => $user->name, 'email' => $user->email, 'scope_type' => $scopeType, 'scope_id' => $scopeId]);
@@ -137,17 +180,19 @@ class UserController extends Controller
         ], 201);
     }
 
+    /** Enregistre les changements. */
     public function update(Request $request, User $user): JsonResponse
     {
         Gate::authorize('update', $user);
         $old = $user->only(['name', 'email', 'phone', 'is_active']);
+        AccountFields::prepare($request, $this->countries->forUser($user));
         $data = $request->validate([
-            'name' => ['sometimes', 'required', 'string', 'max:120'],
-            'first_name' => ['nullable', 'string', 'max:80'],
-            'last_name' => ['nullable', 'string', 'max:80'],
-            'username' => ['nullable', 'alpha_dash', 'max:80', Rule::unique('users')->ignore($user->id)],
-            'email' => ['sometimes', 'required', 'email', 'max:190', Rule::unique('users')->ignore($user->id)],
-            'phone' => ['nullable', 'string', 'max:40'], 'is_active' => ['sometimes', 'boolean'],
+            'name' => ['sometimes', ...AccountFields::name(120)],
+            'first_name' => AccountFields::name(required: false),
+            'last_name' => AccountFields::name(required: false),
+            'username' => AccountFields::username($user, required: false),
+            'email' => ['sometimes', ...AccountFields::email($user)],
+            'phone' => AccountFields::phone($user), 'address' => AccountFields::address(), 'is_active' => ['sometimes', 'boolean'],
             'role_id' => ['nullable', 'integer', 'exists:roles,id'], 'role_ids' => ['nullable', 'array'],
             'role_ids.*' => ['integer', 'exists:roles,id'],
             'scope_type' => ['nullable', Rule::in(['platform', 'organization', 'mission', 'project', 'facility', 'site'])], 'scope_id' => ['nullable', 'uuid'],
@@ -167,8 +212,13 @@ class UserController extends Controller
                 $scopeId,
             )), 403);
         }
-        $user->update(collect($data)->only(['name', 'first_name', 'last_name', 'username', 'email', 'phone', 'is_active'])->all());
+        $user->update([
+            ...collect($data)->only(['name', 'first_name', 'last_name', 'username', 'email', 'phone', 'is_active'])->all(),
+            ...AccountFields::addressChange($data, $user),
+        ]);
         if ($changesRole) {
+            // Une Coordination ne peut nommer une autre Coordination qu'en lecture seule.
+            $user->update(['read_only' => $this->governance->readOnlyAfterRoleChange($request->user(), $user, Role::findMany($roleIds))]);
             $user->roles()->sync(collect($roleIds)->mapWithKeys(fn ($id) => [$id => ['scope_type' => $scopeType, 'scope_id' => $scopeId]]));
             $user->update(['organization_id' => $this->organizationIdForScope($scopeType, $scopeId)]);
         }
@@ -180,19 +230,29 @@ class UserController extends Controller
         return response()->json(['user' => $user->load('roles:id,code,name')]);
     }
 
+    /**
+     * Réinitialise le mot de passe : la personne reçoit un e-mail pour choisir
+     * le sien (décision du porteur, 22/12/2026). Sans Internet (H-2), le
+     * téléphone envoie l'empreinte du mot de passe remis en main propre.
+     */
     public function resetPassword(Request $request, User $user): JsonResponse
     {
         Gate::authorize('resetPassword', $user);
-        $temporary = Str::password(16, symbols: true);
-        $user->update(['password' => Hash::make($temporary), 'must_change_password' => true]);
-        $user->tokens()->delete();
+        $data = $request->validate(['password_hash' => \App\Support\OfflinePasswordHash::rule()]);
+        $result = app(\App\Services\ManagedPasswordReset::class)->reset($user, $data['password_hash'] ?? null);
         $this->audit->record($request, 'user.password_reset', $user);
 
         return response()->json([
-            'message' => 'Mot de passe réinitialisé. L’utilisateur devra le modifier lors de sa prochaine connexion.',
+            'message' => match ($result) {
+            \App\Services\ManagedPasswordReset::MAILED => "Mot de passe réinitialisé. {$user->name} a reçu un e-mail pour choisir son nouveau mot de passe.",
+            \App\Services\ManagedPasswordReset::HANDED => 'Mot de passe réinitialisé.',
+            default => "Mot de passe réinitialisé, mais l’e-mail n’a pas pu partir. {$user->name} devra utiliser « Mot de passe oublié » sur la page de connexion.",
+        },
+            'email_sent' => $result === \App\Services\ManagedPasswordReset::MAILED,
         ]);
     }
 
+    /** Range un compte aux archives. Rien n’est effacé. */
     public function destroy(Request $request, User $user): JsonResponse
     {
         Gate::authorize('delete', $user);
@@ -210,11 +270,13 @@ class UserController extends Controller
         return response()->json(status: 204);
     }
 
+    /** Montre les rôles que la personne peut donner. */
     public function roles(): JsonResponse
     {
         return response()->json(['roles' => $this->scopes->assignableRoles(request()->user())->orderBy('name')->get(['id', 'code', 'name', 'scope_type', 'scope_id'])]);
     }
 
+    /** Les rôles que la personne peut donner. */
     public function assignableRoles(Request $request): JsonResponse
     {
         $roles = $this->scopes->assignableRoles($request->user())
@@ -224,6 +286,7 @@ class UserController extends Controller
         return response()->json(['roles' => $roles]);
     }
 
+    /** Vérifie l’endroit choisi pour ce compte. */
     private function scope(string $type, ?string $id): array
     {
         if ($type === 'platform') {
@@ -243,6 +306,7 @@ class UserController extends Controller
         return [$type, $id];
     }
 
+    /** Retrouve l’organisation de l’endroit choisi. */
     private function organizationIdForScope(string $type, ?string $id): ?string
     {
         return match ($type) {
@@ -255,6 +319,7 @@ class UserController extends Controller
         };
     }
 
+    /** Enregistre les droits en plus donnés à un compte de site. */
     private function syncDelegatedPermissions(Request $request, User $user, array $permissionIds): void
     {
         $actorRole = $this->governance->roleCode($request->user());

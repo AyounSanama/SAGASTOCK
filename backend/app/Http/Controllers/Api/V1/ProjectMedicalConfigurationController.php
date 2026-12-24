@@ -22,6 +22,7 @@ class ProjectMedicalConfigurationController extends Controller
         private AuditService $audit,
     ) {}
 
+    /** Montre les choix médicaux du projet. */
     public function show(Request $request, Project $project): JsonResponse
     {
         Gate::authorize('view', $project);
@@ -35,17 +36,12 @@ class ProjectMedicalConfigurationController extends Controller
         ]);
     }
 
+    /** Enregistre les niveaux, populations et pathologies du projet. */
     public function update(SaveProjectMedicalConfigurationRequest $request, Project $project): JsonResponse
     {
         $old = $this->configuration->get($project);
         $new = $this->configuration->save($project, $request->validated());
-        $this->audit->record($request, 'project.medical_configuration.updated', $project, [
-            'care_levels' => collect($old['care_levels'])->pluck('id')->all(),
-            'target_populations' => collect($old['target_populations'])->pluck('id')->all(),
-        ], [
-            'care_levels' => collect($new['care_levels'])->pluck('id')->all(),
-            'target_populations' => collect($new['target_populations'])->pluck('id')->all(),
-        ]);
+        $this->audit->record($request, 'project.medical_configuration.updated', $project, ['levels' => collect($old['levels'])->toArray()], ['levels' => collect($new['levels'])->toArray()]);
 
         return response()->json(['configuration' => $new]);
     }

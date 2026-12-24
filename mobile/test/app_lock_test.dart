@@ -1,5 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sagastock_mobile/src/core/config/app_config.dart';
 import 'package:sagastock_mobile/src/core/security/app_lock.dart';
 
 void main() {
@@ -68,5 +69,22 @@ void main() {
     now = now.add(const Duration(hours: 1));
     await lock.evaluate(hasSession: false);
     expect(lock.state.value, AppLockState.unlocked);
+  });
+
+  // TEMPORAIRE recette 22/12/2026 : à retirer avec le réglage SKIP_PIN.
+  test('sans SKIP_PIN, la version normale demande toujours le PIN', () async {
+    expect(AppConfig.skipPin, isFalse);
+    expect(lock.skipPin, isFalse);
+    await lock.evaluate(hasSession: true);
+    expect(lock.state.value, AppLockState.setupRequired);
+  });
+
+  test('avec SKIP_PIN (recette), ni création ni demande du PIN', () async {
+    final noPin = AppLock(clock: () => now, skipPin: true);
+    await noPin.evaluate(hasSession: true);
+    expect(noPin.state.value, AppLockState.unlocked);
+    now = now.add(const Duration(hours: 1));
+    await noPin.evaluate(hasSession: true);
+    expect(noPin.state.value, AppLockState.unlocked);
   });
 }

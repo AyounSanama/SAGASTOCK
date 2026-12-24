@@ -1,3 +1,4 @@
+{{-- Les cases du formulaire d'une organisation. --}}
 @php($withAdmin = $withAdmin ?? false)
 <div class="sheet-grid">
     <div class="field"><label>Code unique</label><input name="code" value="{{ old('code', $organization?->code) }}" placeholder="Ex. ONG_CM" required maxlength="80"></div>
@@ -24,5 +25,5 @@
     @endif
 </div>
 @if($withAdmin)
-<script>document.addEventListener('DOMContentLoaded',()=>{const t=document.getElementById('geographic-access-type'),c=document.getElementById('organization-countries');const sync=()=>{c.multiple=t.value==='multi_country';c.size=c.multiple?Math.min(7,Math.max(3,c.options.length)):1};t?.addEventListener('change',sync);sync()})</script>
+<script nonce="{{ Vite::cspNonce() }}">document.addEventListener('DOMContentLoaded',()=>{const t=document.getElementById('geographic-access-type'),c=document.getElementById('organization-countries');const sync=()=>{c.multiple=t.value==='multi_country';c.size=c.multiple?Math.min(7,Math.max(3,c.options.length)):1};t?.addEventListener('change',sync);sync()})</script>
 @endif

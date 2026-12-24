@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+/** L'assistant de configuration, pour le téléphone. */
 class ConfigurationWorkflowController extends Controller
 {
     private const STEPS = [
@@ -33,6 +34,7 @@ class ConfigurationWorkflowController extends Controller
         private readonly UserScopeService $scopes,
     ) {}
 
+    /** Montre les parcours. */
     public function index(Request $request): JsonResponse
     {
         $items = SetupProgress::query()
@@ -58,6 +60,7 @@ class ConfigurationWorkflowController extends Controller
         ]);
     }
 
+    /** Commence un nouveau parcours. */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -75,6 +78,7 @@ class ConfigurationWorkflowController extends Controller
         ], 201);
     }
 
+    /** Montre où en est le parcours. */
     public function show(Request $request, string $workflow): JsonResponse
     {
         return response()->json([
@@ -82,6 +86,7 @@ class ConfigurationWorkflowController extends Controller
         ]);
     }
 
+    /** Garde un brouillon de l’étape. */
     public function draft(Request $request, string $workflow): JsonResponse
     {
         $data = $request->validate([
@@ -97,6 +102,7 @@ class ConfigurationWorkflowController extends Controller
         ]);
     }
 
+    /** Retrouve le parcours, seulement s’il est à cette personne. */
     private function owned(Request $request, string $workflow): SetupProgress
     {
         return SetupProgress::query()
@@ -105,6 +111,7 @@ class ConfigurationWorkflowController extends Controller
             ->firstOrFail();
     }
 
+    /** Prépare le parcours pour le téléphone. */
     private function serialize(SetupProgress $progress): array
     {
         $states = $this->workflows->states($progress);

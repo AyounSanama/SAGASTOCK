@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie que l'Admin Projet ne voit que son projet. */
 class ProjectAdminScopeIsolationTest extends TestCase
 {
     use RefreshDatabase;

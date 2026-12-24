@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Services\AccountCountryService;
+use App\Support\AccountFields;
 use App\Enums\ConfigurationFlowType;
 use App\Http\Controllers\Controller;
 use App\Models\Donor;
@@ -24,10 +26,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 use App\Support\PasswordPolicy;
 use Illuminate\View\View;
 
+/** L'assistant de configuration du site, étape par étape. */
 class ConfigurationWizardController extends Controller
 {
     public const STEPS = [
@@ -62,6 +64,7 @@ class ConfigurationWizardController extends Controller
         private readonly ConfigurationWorkflowService $workflows,
     ) {}
 
+    /** Commence un nouveau parcours. */
     public function start(Request $request, string $flowType): RedirectResponse
     {
         $type = ConfigurationFlowType::from($flowType);
@@ -118,6 +121,7 @@ class ConfigurationWizardController extends Controller
         };
     }
 
+    /** Garde un brouillon de l’étape. */
     public function saveDraft(Request $request, string $workflow): JsonResponse
     {
         $request->merge([ConfigurationWorkflowService::REQUEST_KEY => $workflow]);
@@ -139,6 +143,7 @@ class ConfigurationWizardController extends Controller
         ]);
     }
 
+    /** Montre une étape. */
     public function show(Request $request, string $step): View
     {
         $number = self::STEPS[$step] ?? abort(404);
@@ -159,6 +164,7 @@ class ConfigurationWizardController extends Controller
         ]);
     }
 
+    /** Enregistre une étape, puis passe à la suivante. */
     public function save(Request $request, string $step): RedirectResponse
     {
         $number = self::STEPS[$step] ?? abort(404);
@@ -198,16 +204,18 @@ class ConfigurationWizardController extends Controller
             ->with('success', 'Étape enregistrée avec succès.');
     }
 
+    /** Crée le compte de l’administrateur du projet. */
     public function storeUserAccount(Request $request): RedirectResponse
     {
         $progress = $this->workflows->resolve($request);
         abort_unless(collect($progress->completed_steps ?? [])->map(fn ($v) => (int) $v)->contains(10), 403);
         $organization = $this->organization($request);
         $this->authorizeStep($request, 11);
+        AccountFields::prepare($request, app(AccountCountryService::class)->forOrganization($organization));
         $data = $request->validate([
-            'first_name'=>['required','string','max:80'], 'last_name'=>['required','string','max:80'],
-            'username'=>['required','alpha_dash','max:80','unique:users,username'],
-            'email'=>['required','email','unique:users,email'], 'phone'=>['nullable','string','max:40'],
+            'first_name'=>AccountFields::name(), 'last_name'=>AccountFields::name(),
+            'username'=>AccountFields::username(),
+            'email'=>AccountFields::email(), 'phone'=>AccountFields::phone(),
             'role_id'=>['required','integer','exists:roles,id'],
             'password'=>['required','confirmed',PasswordPolicy::rule()],
         ]);
@@ -226,6 +234,7 @@ class ConfigurationWizardController extends Controller
             ->with('success', 'Utilisateur créé avec succès');
     }
 
+    /** Reprend un compte déjà créé. */
     public function loadUserAccount(Request $request, User $user): RedirectResponse
     {
         $progress = $this->workflows->resolve($request);
@@ -255,6 +264,7 @@ class ConfigurationWizardController extends Controller
             ->with('success', 'Compte chargé et étape Utilisateurs et accès validée.');
     }
 
+    /** Range l’élément de cette étape aux archives. */
     public function archive(Request $request, string $step): RedirectResponse
     {
         $number = self::STEPS[$step] ?? abort(404);
@@ -282,6 +292,7 @@ class ConfigurationWizardController extends Controller
             ->with('success', 'Élément archivé. Vous pouvez le restaurer à tout moment.');
     }
 
+    /** Ressort l’élément de cette étape des archives. */
     public function restore(Request $request, string $step, string $id): RedirectResponse
     {
         $number = self::STEPS[$step] ?? abort(404);
@@ -304,6 +315,7 @@ class ConfigurationWizardController extends Controller
             ->with('success', 'Élément restauré. Vérifiez les informations puis validez de nouveau l’étape.');
     }
 
+    /** Enregistre l’étape « Projet ». */
     private function saveProject(Request $r, Organization $o, SetupProgress $progress): Project
     {
         $model = $progress->flow_type === ConfigurationFlowType::NewProject
@@ -327,6 +339,7 @@ class ConfigurationWizardController extends Controller
         return $project;
     }
 
+    /** Enregistre l’étape « Bailleur ». */
     private function saveDonor(Request $r, Organization $o, SetupProgress $progress): Donor
     {
         $project = $this->workflowProject($o, $progress);
@@ -346,6 +359,7 @@ class ConfigurationWizardController extends Controller
         return $donor;
     }
 
+    /** Enregistre l’étape « Programme ». */
     private function saveProgram(Request $r, Organization $o, SetupProgress $progress): Program
     {
         $project = $this->workflowProject($o, $progress);
@@ -363,6 +377,7 @@ class ConfigurationWizardController extends Controller
         return $program;
     }
 
+    /** Enregistre les modules allumés ou éteints. */
     private function saveActivations(Request $r, Organization $o, array $allowed, string $prefix): ModuleActivation
     {
         $d = $r->validate(['choices' => ['required', 'array', 'min:1'], 'choices.*' => [Rule::in(array_keys($allowed))]]);
@@ -375,6 +390,7 @@ class ConfigurationWizardController extends Controller
         return ModuleActivation::where('target_id', $o->id)->where('module_code', $prefix.$d['choices'][0])->firstOrFail();
     }
 
+    /** Enregistre l’étape « Liste standard ». */
     private function saveStandardList(Request $r, Organization $o, SetupProgress $progress): StandardList
     {
         $project = $this->workflowProject($o, $progress);
@@ -388,12 +404,13 @@ class ConfigurationWizardController extends Controller
         $base = $d + ['scope_type' => 'project', 'scope_id' => $project->id, 'is_active' => true];
         $list = $model ? tap($model)->update($base) : $o->standardLists()->create($base);
         $list->versions()->updateOrCreate(['version_number' => 1], [
-            'status' => 'published', 'effective_from' => now()->toDateString(),
+            'status' => 'published', 'effective_from' => \App\Support\LocalTime::today()->toDateString(),
             'published_by' => $r->user()->id, 'published_at' => now(),
         ]);
         return $list;
     }
 
+    /** Enregistre l’étape « FOSA ». */
     private function saveFacility(Request $r, Organization $o, SetupProgress $progress): HealthFacility
     {
         $project = $this->workflowProject($o, $progress);
@@ -412,6 +429,7 @@ class ConfigurationWizardController extends Controller
         return $facility;
     }
 
+    /** Enregistre l’étape « Site ». */
     private function saveSite(Request $r, Organization $o, SetupProgress $progress)
     {
         $facility = $o->healthFacilities()
@@ -437,6 +455,7 @@ class ConfigurationWizardController extends Controller
         return $site;
     }
 
+    /** Enregistre l’étape « Compte ». */
     private function saveUser(Request $r, Organization $o, SetupProgress $progress): User
     {
         if ($progress->flow_type !== ConfigurationFlowType::NewUser
@@ -444,9 +463,10 @@ class ConfigurationWizardController extends Controller
         $role = Role::findOrFail($r->input('role_id'));
         $scope = $this->scopeForRole($role, $o);
         abort_unless($this->governance->canAssign($r->user(), $role, $scope[0], $scope[1]), 403);
+        AccountFields::prepare($r, app(AccountCountryService::class)->forOrganization($o));
         $d = $r->validate([
-            'name' => ['required', 'string', 'max:160'], 'email' => ['required', 'email', 'unique:users,email'],
-            'phone' => ['nullable', 'string', 'max:40'], 'password' => ['required', 'confirmed', PasswordPolicy::rule()],
+            'name' => AccountFields::name(160), 'email' => AccountFields::email(),
+            'phone' => AccountFields::phone(), 'password' => ['required', 'confirmed', PasswordPolicy::rule()],
             'role_id' => ['required', 'integer', 'exists:roles,id'],
         ]);
         unset($d['role_id']); $d += ['organization_id' => $o->id, 'is_active' => true, 'must_change_password' => true];
@@ -456,6 +476,7 @@ class ConfigurationWizardController extends Controller
         return $user;
     }
 
+    /** Termine, si toutes les étapes sont faites. */
     private function finalize(Request $r, SetupProgress $progress): SetupProgress
     {
         $states = $this->workflows->states($progress);
@@ -485,6 +506,7 @@ class ConfigurationWizardController extends Controller
         return $progress;
     }
 
+    /** Prépare ce que l’étape doit afficher. */
     private function data(Request $r, Organization $o, SetupProgress $progress): array
     {
         $project = isset($progress->context['project_id'])
@@ -533,6 +555,7 @@ class ConfigurationWizardController extends Controller
         ];
     }
 
+    /** Retrouve l’élément de cette étape. */
     private function entity(Organization $organization, int $step)
     {
         return match ($step) {
@@ -546,6 +569,7 @@ class ConfigurationWizardController extends Controller
         };
     }
 
+    /** Retrouve l’élément de cette étape dans les archives. */
     private function archivedEntity(Organization $organization, int $step, string $id)
     {
         return match ($step) {
@@ -559,6 +583,7 @@ class ConfigurationWizardController extends Controller
         };
     }
 
+    /** Retrouve l’organisation de la personne. */
     private function organization(Request $r): Organization
     {
         $progress = $this->workflows->resolve($r);
@@ -569,6 +594,7 @@ class ConfigurationWizardController extends Controller
             : $query->oldest()->firstOrFail();
     }
 
+    /** Retrouve le projet de ce parcours. */
     private function workflowProject(Organization $organization, SetupProgress $progress): Project
     {
         return isset($progress->context['project_id'])
@@ -576,6 +602,7 @@ class ConfigurationWizardController extends Controller
             : $organization->projects()->where('is_active', true)->firstOrFail();
     }
 
+    /** Refuse si la personne n’a pas le droit de faire cette étape. */
     private function authorizeStep(Request $r, int $step): void
     {
         $permission = match ($step) {
@@ -586,6 +613,7 @@ class ConfigurationWizardController extends Controller
         abort_unless($r->user()?->hasPermission($permission), 403);
     }
 
+    /** Dit à quel endroit un rôle s’applique. */
     private function scopeForRole(Role $role, Organization $o): array
     {
         return match ($this->governance->canonicalCode($role->code)) {
@@ -596,12 +624,14 @@ class ConfigurationWizardController extends Controller
         };
     }
 
+    /** Retrouve le compte créé pendant ce parcours. */
     private function configuredUser(Organization $o): ?User
     {
         $scopeIds = collect([$o->id, $o->projects()->value('id'), $o->healthFacilities()->first()?->sites()->value('id')])->filter();
         return User::whereHas('roles', fn ($q) => $q->whereIn('role_user.scope_id', $scopeIds))->oldest()->first();
     }
 
+    /** Retrouve ce compte dans les archives. */
     private function archivedUser(Organization $organization): ?User
     {
         return User::onlyTrashed()
@@ -609,6 +639,7 @@ class ConfigurationWizardController extends Controller
             ->latest('deleted_at')->first();
     }
 
+    /** Tous les endroits de l’organisation, même archivés. */
     private function scopeIds(Organization $organization): array
     {
         return collect([

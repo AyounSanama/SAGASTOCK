@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Controllers\Concerns\ChecksPermissionAndOrganization;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\Inventory;
@@ -16,10 +17,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
+/** Les commandes de produits. */
 class SupplyOrderController extends Controller
 {
+    use ChecksPermissionAndOrganization;
     public function __construct(private UserScopeService $scopes, private AuditService $audit) {}
 
+    /** Montre les commandes. */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'orders.view');
@@ -31,6 +35,7 @@ class SupplyOrderController extends Controller
         return response()->json($orders);
     }
 
+    /** Prépare les choix à proposer dans le formulaire. */
     public function options(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'orders.manage');
@@ -45,6 +50,7 @@ class SupplyOrderController extends Controller
         ]);
     }
 
+    /** Crée une commande, après avoir vérifié les informations. */
     public function store(Request $request, Organization $organization): JsonResponse
     {
         $this->access($request, $organization, 'orders.manage');
@@ -60,7 +66,7 @@ class SupplyOrderController extends Controller
             'offline_uuid'=>['nullable','uuid','unique:supply_orders,offline_uuid'],
             'requesting_site_id'=>['required','uuid'],'supplying_site_id'=>['nullable','uuid','different:requesting_site_id'],
             'reference'=>['required','max:80',Rule::unique('supply_orders')->where('organization_id',$organization->id)],
-            'requested_delivery_date'=>['nullable','date','after_or_equal:today'],'priority'=>['required',Rule::in(['normal','urgent','emergency'])],
+            'requested_delivery_date'=>['nullable','date','after_or_equal:'.\App\Support\LocalTime::today()->toDateString()],'priority'=>['required',Rule::in(['normal','urgent','emergency'])],
             'required_approval_levels'=>['required','integer','between:1,3'],'notes'=>['nullable','string','max:2000'],
             'lines'=>['required','array','min:1'],'lines.*.product_id'=>['required','uuid','distinct'],
             'lines.*.requested_quantity'=>['required','numeric','gt:0'],'lines.*.justification'=>['nullable','string','max:1000'],
@@ -83,6 +89,7 @@ class SupplyOrderController extends Controller
         return response()->json(['order'=>$order->fresh(['requestingSite','lines.product'])],201);
     }
 
+    /** Envoie la commande pour accord. */
     public function submit(Request $request, Organization $organization, SupplyOrder $order): JsonResponse
     {
         $this->manage($request,$organization,$order); abort_unless(in_array($order->status,['draft','rejected'],true),422,'Cette commande ne peut pas être soumise.');
@@ -99,6 +106,7 @@ class SupplyOrderController extends Controller
         return response()->json(['order'=>$order->fresh(['lines.product','approvals'])]);
     }
 
+    /** Dit oui ou non à la commande. */
     public function decide(Request $request, Organization $organization, SupplyOrder $order): JsonResponse
     {
         $this->access($request,$organization,'orders.approve'); $this->withinScope($request,$organization,$order);
@@ -117,6 +125,7 @@ class SupplyOrderController extends Controller
         return response()->json(['order'=>$order->fresh(['lines.product','approvals.decisionMaker'])]);
     }
 
+    /** Prépare les produits de la commande. */
     public function prepare(Request $request, Organization $organization, SupplyOrder $order): JsonResponse
     {
         $this->access($request,$organization,'orders.prepare'); $this->withinScope($request,$organization,$order); abort_unless(in_array($order->status,['approved','preparing'],true),422);
@@ -126,9 +135,12 @@ class SupplyOrderController extends Controller
         return response()->json(['order'=>$order->fresh(['lines.product','approvals'])]);
     }
 
-    private function access(Request $request,Organization $organization,string $permission):void{abort_unless($request->user()->hasPermission($permission),403);abort_unless($this->scopes->organizations($request->user())->whereKey($organization->id)->exists(),404);}
+    /** Les identifiants des sites que la personne peut voir. */
     private function siteIds(Request $request,Organization $organization){return $this->scopes->sites($request->user())->where('organization_id',$organization->id)->pluck('id');}
+    /** Retrouve un site, seulement si la personne peut le voir. */
     private function site(Request $request,Organization $organization,string $id):Site{return $this->scopes->sites($request->user())->where('organization_id',$organization->id)->findOrFail($id);}
+    /** Vérifie que la commande concerne un site de la personne. */
     private function withinScope(Request $request,Organization $organization,SupplyOrder $order):void{abort_unless($order->organization_id===$organization->id&&$this->siteIds($request,$organization)->contains($order->requesting_site_id),404);}
+    /** Vérifie que la personne a le droit de modifier. */
     private function manage(Request $request,Organization $organization,SupplyOrder $order):void{$this->access($request,$organization,'orders.manage');$this->withinScope($request,$organization,$order);}
 }

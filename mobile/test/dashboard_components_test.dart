@@ -1,3 +1,4 @@
+// Vérifie l'accueil, sur toutes les tailles d'écran.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/core/widgets/app_dashboard_panel.dart';

@@ -3,6 +3,7 @@
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
+// Passe des anciens rôles aux rôles officiels.
 return new class extends Migration
 {
     public function up(): void

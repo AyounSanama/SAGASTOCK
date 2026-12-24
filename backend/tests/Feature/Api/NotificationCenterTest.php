@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
+/** Vérifie la cloche. */
 class NotificationCenterTest extends TestCase
 {
     use RefreshDatabase;

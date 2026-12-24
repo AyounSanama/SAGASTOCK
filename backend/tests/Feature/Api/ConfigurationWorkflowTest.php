@@ -49,8 +49,8 @@ class ConfigurationWorkflowTest extends TestCase
         $request->setUserResolver(fn () => $user);
         $service = app(\App\Services\ConfigurationWorkflowService::class);
         $progress = $service->start($request, ConfigurationFlowType::NewUser);
-        // Draft sanitization is still a service contract. Official V1 roles cannot call the legacy API.
-        $service->saveDraft($progress, 11, ['first_name' => 'Serge', 'password' => 'Secret-123!', 'password_confirmation' => 'Secret-123!']);
+        // Le nettoyage du brouillon reste une règle. Les rôles de la V1 n'ont pas accès à l'ancienne API.
+        $service->saveDraft($progress, 11, ['first_name' => 'Serge', 'password' => 'Tabouret-123!', 'password_confirmation' => 'Tabouret-123!']);
         $data = $progress->fresh()->drafts['11']['data'];
         $this->assertSame('Serge', $data['first_name']);
         $this->assertArrayNotHasKey('password', $data);

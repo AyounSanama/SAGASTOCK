@@ -7,6 +7,7 @@ use Illuminate\Routing\Exceptions\UrlGenerationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Route;
 
+/** Prépare le menu selon le rôle et les droits. */
 class ApplicationNavigationService
 {
     /** Manifeste unique : chaque entrée dépend exclusivement d'une permission. */
@@ -21,12 +22,12 @@ class ApplicationNavigationService
         ['key' => 'facilities', 'label' => 'Formations sanitaires', 'route' => 'modules.health-facilities', 'path' => '/health-facilities', 'icon' => 'facilities', 'permission' => 'health_facilities.view'],
         ['key' => 'sites', 'label' => 'Sites de dispensation', 'route' => 'modules.dispensing-sites', 'path' => '/dispensing-sites', 'icon' => 'sites', 'permission' => 'dispensing_sites.view'],
         ['key' => 'users', 'label' => 'Utilisateurs', 'route' => 'users.index', 'path' => '/users', 'icon' => 'users', 'permission' => 'users.view'],
-        ['key' => 'standard-lists', 'label' => 'Listes standards de médicaments', 'route' => 'modules.standard-lists', 'path' => '/standard-lists', 'icon' => 'standard_lists', 'permission' => 'standard_lists.view'],
+        ['key' => 'standard-lists', 'label' => 'Listes standards', 'route' => 'modules.standard-lists', 'path' => '/standard-lists', 'icon' => 'standard_lists', 'permission' => 'standard_lists.view'],
         ['key' => 'products', 'label' => 'Produits', 'route' => 'modules.products', 'path' => '/products', 'icon' => 'products', 'permission' => 'products.view'],
         ['key' => 'stocks', 'label' => 'Stocks', 'route' => 'modules.stocks', 'path' => '/stocks', 'icon' => 'stocks', 'permission' => 'stocks.view'],
         ['key' => 'receipts', 'label' => 'Entrées en stock', 'route' => 'modules.receipts', 'path' => '/receipts', 'icon' => 'receipts', 'permission' => 'receipts.view'],
-        ['key' => 'dispensing', 'label' => 'Dispensation de médicaments', 'route' => 'modules.dispensing', 'path' => '/dispensations', 'icon' => 'dispensing', 'permission' => 'dispensing.view'],
-        ['key' => 'inventory-orders', 'label' => 'Inventaires & Commandes', 'route' => 'modules.inventories', 'path' => '/inventories', 'icon' => 'inventories', 'permission' => 'inventories.view'],
+        ['key' => 'dispensing', 'label' => 'Dispensation', 'route' => 'modules.dispensing', 'path' => '/dispensations', 'icon' => 'dispensing', 'permission' => 'dispensing.view'],
+        ['key' => 'inventory-orders', 'label' => 'Inventaires', 'route' => 'modules.inventories', 'path' => '/inventories', 'icon' => 'inventories', 'permission' => 'inventories.view'],
         ['key' => 'inventories', 'label' => 'Inventaires', 'route' => 'modules.inventories', 'path' => '/inventories', 'icon' => 'inventories', 'permission' => 'inventories.view'],
         ['key' => 'orders', 'label' => 'Commandes', 'route' => 'modules.orders', 'path' => '/orders', 'icon' => 'orders', 'permission' => 'orders.view'],
         ['key' => 'reports', 'label' => 'Rapports', 'route' => 'modules.reports', 'path' => '/reports', 'icon' => 'reports', 'permission' => 'reports.view'],
@@ -39,6 +40,7 @@ class ApplicationNavigationService
         ['key' => 'profile', 'label' => 'Mon profil', 'route' => 'profile.show', 'path' => '/profile', 'icon' => 'profile', 'permission' => null],
     ];
 
+    /** Tous les droits de la personne. */
     public function permissions(User $user): Collection
     {
         return $user->roles()->with('permissions:id,code')->get()
@@ -48,6 +50,7 @@ class ApplicationNavigationService
             ->unique()->values();
     }
 
+    /** Les lignes du menu, pour cette personne. */
     public function items(User $user): array
     {
         $permissions = $this->permissions($user);
@@ -101,6 +104,7 @@ class ApplicationNavigationService
             })->values()->all();
     }
 
+    /** Les lignes de menu permises pour ce rôle. */
     private function allowedKeys(?string $role): ?array
     {
         return match ($role) {
@@ -120,6 +124,7 @@ class ApplicationNavigationService
         };
     }
 
+    /** L’adresse de la page, ou rien si elle n’existe pas. */
     private function buildUrl(?string $route): ?string
     {
         if ($route === null || ! Route::has($route)) {
@@ -133,6 +138,7 @@ class ApplicationNavigationService
         }
     }
 
+    /** Dit si la personne peut voir cette ligne. */
     private function isVisible(array $item, Collection $permissions): bool
     {
         if ($item['permission'] === null) {
@@ -144,6 +150,7 @@ class ApplicationNavigationService
         return $permissions->contains($permission) || $permissions->contains($this->compatibilityPermission($permission));
     }
 
+    /** L’ancien nom d’un droit, encore accepté. */
     private function compatibilityPermission(string $permission): string
     {
         return match ($permission) {
@@ -189,6 +196,7 @@ class ApplicationNavigationService
         ];
     }
 
+    /** Le même menu, préparé pour le téléphone. */
     public function mobileItems(User $user): array
     {
         $sago = app(GovernanceService::class)->roleCode($user) === GovernanceService::SAGO_ADMIN;
@@ -203,6 +211,7 @@ class ApplicationNavigationService
             ])->values()->all();
     }
 
+    /** Les endroits que la personne peut voir. */
     public function scope(User $user): array
     {
         $scopes = app(UserScopeService::class);

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use Illuminate\Support\Facades\Blade;
 use Tests\TestCase;
 
+/** Vérifie les morceaux d'écran communs. */
 class DesignSystemComponentsTest extends TestCase
 {
     public function test_fundamental_components_render_accessible_markup(): void

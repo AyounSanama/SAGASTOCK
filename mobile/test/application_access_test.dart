@@ -1,7 +1,26 @@
+// Vérifie les droits de chaque rôle.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/core/access/application_access.dart';
 
 void main() {
+  test('chaque compte peut ouvrir la page de ses envois en attente', () {
+    for (final role in [
+      'sago_admin', 'coordination_admin', 'project_admin', 'site_admin', //
+    ]) {
+      final user = {'role': role, 'permissions': <String>[]};
+      final path = '/synchronization';
+      expect(
+        ApplicationAccess.moduleAvailable(user, path) &&
+            ApplicationAccess.allows(
+              user,
+              ApplicationAccess.requiredPermission(path),
+            ),
+        isTrue,
+        reason: role,
+      );
+    }
+  });
+
   test('chaque route protégée exige la permission attendue', () {
     expect(
       ApplicationAccess.requiredPermission('/configuration'),
@@ -200,6 +219,31 @@ void main() {
       isTrue,
     );
     expect(ApplicationAccess.moduleAvailable(project, '/users'), isTrue);
+  });
+
+  test('Rapports : ouverts à l’Admin Projet et à la Coordination', () {
+    for (final role in ['project_admin', 'coordination_admin']) {
+      final user = <String, dynamic>{
+        'role': role,
+        'permissions': <String>['reports.view'],
+        'navigation': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'key': 'reports',
+            'label': 'Rapports',
+            'path': '/reports',
+            'icon': 'reports',
+            'permission': 'reports.view',
+          },
+        ],
+      };
+      expect(ApplicationAccess.moduleAvailable(user, '/reports'), isTrue);
+      expect(ApplicationAccess.navigation(user).single.label, 'Rapports');
+      // Sans le droit, la ligne disparaît.
+      expect(
+        ApplicationAccess.navigation({...user, 'permissions': <String>[]}),
+        isEmpty,
+      );
+    }
   });
 
   test('les autres rôles entrent sur le tableau de bord', () {

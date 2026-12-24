@@ -1,3 +1,4 @@
+// Vérifie le formulaire d'une coordination.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/core/theme/app_theme.dart';

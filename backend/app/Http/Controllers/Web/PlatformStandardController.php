@@ -3,11 +3,9 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
-use App\Models\AuditLog;
 use App\Models\Country;
 use App\Models\PlatformStandard;
 use App\Models\PlatformStandardVersion;
-use App\Models\PlatformStandardAssignment;
 use App\Models\OrganizationEffectiveConfiguration;
 use App\Models\Organization;
 use App\Services\AuditService;
@@ -18,6 +16,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Illuminate\Support\Facades\DB;
 
+/** Les modèles de réglages de l'Admin Sago et leur historique. */
 class PlatformStandardController extends Controller
 {
     public function __construct(
@@ -25,6 +24,7 @@ class PlatformStandardController extends Controller
         private readonly PlatformStandardVersionService $versions,
     ) {}
 
+    /** Montre les modèles de réglages. */
     public function index(Request $request): View
     {
         if ($request->input('tab') === 'history') {
@@ -57,8 +57,7 @@ class PlatformStandardController extends Controller
             ]);
         if ($request->filled('organization_q')) {
             $term = trim((string) $request->input('organization_q'));
-            $organizationQuery->where(fn ($query) => $query->where('name', 'like', "%{$term}%")
-                ->orWhere('code', 'like', "%{$term}%"));
+            $organizationQuery->whereContains(['name', 'code'], $term);
         }
         if ($request->filled('country_id')) {
             $organizationQuery->whereHas('countries', fn ($query) => $query->where('countries.id', $request->input('country_id')));
@@ -87,6 +86,7 @@ class PlatformStandardController extends Controller
         ]);
     }
 
+    /** Montre les changements déjà faits. */
     private function history(Request $request): View
     {
         $query = OrganizationEffectiveConfiguration::query()->with([
@@ -99,8 +99,10 @@ class PlatformStandardController extends Controller
         if ($request->input('intervention') === 'creation') $query->whereNull('previous_configuration_version')->where('intervention_action', 'applied');
         if ($request->input('intervention') === 'modification') $query->whereNotNull('previous_configuration_version')->where('intervention_action', 'applied');
         if ($request->input('intervention') === 'restoration') $query->where('intervention_action', 'restored');
-        if ($request->filled('date_from')) $query->whereDate('effective_at', '>=', $request->input('date_from'));
-        if ($request->filled('date_to')) $query->whereDate('effective_at', '<=', $request->input('date_to'));
+        // Une date mal écrite dans l'adresse est ignorée (pas de page d'erreur).
+        $isDay = fn (string $key) => is_string($request->input($key)) && \Illuminate\Support\Facades\Validator::make($request->only($key), [$key => 'required|date_format:Y-m-d'])->passes();
+        if ($isDay('date_from')) $query->where('effective_at', '>=', \App\Support\LocalTime::startOfDay((string) $request->input('date_from')));
+        if ($isDay('date_to')) $query->where('effective_at', '<=', \App\Support\LocalTime::endOfDay((string) $request->input('date_to')));
         if (in_array($request->input('history_status'), ['pending','synced','error'], true)) {
             $query->where('synchronization_status', $request->input('history_status'));
         }
@@ -126,6 +128,7 @@ class PlatformStandardController extends Controller
         ]);
     }
 
+    /** Montre un changement en détail. */
     public function historyDetail(OrganizationEffectiveConfiguration $configuration): View
     {
         $configuration->load(['organization:id,name,code,geographic_access_type', 'appliedBy:id,name', 'standard:id,name,code']);
@@ -135,11 +138,13 @@ class PlatformStandardController extends Controller
         ]);
     }
 
+    /** Le nom français de chaque famille de réglages. */
     private function manualCategoryLabels(): array
     {
         return ['general'=>'Général','access'=>'Accès & rôles','security'=>'Sécurité','synchronization'=>'Synchronisation','platform'=>'Paramètres plateforme'];
     }
 
+    /** Ouvre l’aide pour une organisation. */
     public function assist(Organization $organization): View
     {
         $organization->load([
@@ -158,6 +163,7 @@ class PlatformStandardController extends Controller
         ]);
     }
 
+    /** Les familles de réglages, avec leur image et leur explication. */
     private function assistanceCategories($effectiveConfigurations): array
     {
         return [
@@ -169,6 +175,7 @@ class PlatformStandardController extends Controller
         ];
     }
 
+    /** Crée un modèle de réglages, après avoir vérifié les informations. */
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
@@ -183,6 +190,7 @@ class PlatformStandardController extends Controller
             ->with('success', 'Modèle créé avec succès. Il reste en brouillon jusqu’à l’étape de publication.');
     }
 
+    /** Enregistre les changements. */
     public function update(Request $request, PlatformStandard $platformStandard): RedirectResponse
     {
         $data = $this->validated($request, $platformStandard);
@@ -197,6 +205,7 @@ class PlatformStandardController extends Controller
             ->with('success', 'Modèle modifié avec succès.');
     }
 
+    /** Range l’élément aux archives. Rien n’est effacé. */
     public function archive(Request $request, PlatformStandard $platformStandard): RedirectResponse
     {
         $platformStandard->update(['status' => 'archived', 'is_active' => false, 'updated_by' => $request->user()->id]);
@@ -205,6 +214,7 @@ class PlatformStandardController extends Controller
         return back()->with('success', 'Standard archivé. Son historique est conservé.');
     }
 
+    /** Ressort l’élément des archives. */
     public function restore(Request $request, string $platformStandard): RedirectResponse
     {
         $standard = PlatformStandard::onlyTrashed()->findOrFail($platformStandard);
@@ -217,6 +227,7 @@ class PlatformStandardController extends Controller
         return back()->with('success', 'Standard restauré avec succès.');
     }
 
+    /** Met une version en service. */
     public function publish(Request $request, PlatformStandard $platformStandard, PlatformStandardVersion $version): RedirectResponse
     {
         $this->versions->publish($platformStandard, $version, $request->user());
@@ -224,6 +235,7 @@ class PlatformStandardController extends Controller
         return back()->with('success', "Version {$version->label} publiée avec succès.");
     }
 
+    /** Revient à une ancienne version. */
     public function rollback(Request $request, PlatformStandard $platformStandard, PlatformStandardVersion $version): RedirectResponse
     {
         $data = $request->validate(['change_notes' => ['nullable', 'string', 'max:1000']]);
@@ -232,6 +244,7 @@ class PlatformStandardController extends Controller
         return back()->with('success', "Version {$version->label} restaurée sous la nouvelle version {$restored->label}.");
     }
 
+    /** Vérifie les informations écrites dans le formulaire. */
     private function validated(Request $request, ?PlatformStandard $standard = null): array
     {
         return $request->validate([
@@ -246,6 +259,7 @@ class PlatformStandardController extends Controller
         ]);
     }
 
+    /** Range les informations avant de les enregistrer. */
     private function payload(array $data, string $actorId, bool $creating = false): array
     {
         return [
