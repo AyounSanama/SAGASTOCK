@@ -10,15 +10,27 @@ use App\Models\Receipt;
 use App\Models\StockBalance;
 use App\Models\SupplyOrder;
 use App\Services\UserScopeService;
+use App\Support\LocalTime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /** Le rapport d'activité. */
 class OperationalReportController extends Controller
 {
-    public function __construct(private readonly UserScopeService $scopes) {}
+    public function __construct(private readonly UserScopeService $scopes)
+    {
+    }
 
-    /** Rend les chiffres du rapport. */
+    /**
+     * Rend les chiffres du rapport.
+     *
+     * Adresse : GET /organizations/{organization}/operational-report.
+     * Qui : Admin FOSA et Agent FOSA.
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : aucun bouton aujourd’hui.
+     * Change : rien, on lit seulement.
+     * Protection : seulement les chiffres des sites de la personne.
+     */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         abort_unless($request->user()->hasPermission('reports.view'), 403);
@@ -39,15 +51,22 @@ class OperationalReportController extends Controller
             'inventories' => [
                 'total' => Inventory::whereIn('site_id', $siteIds)->count(),
                 'validated' => Inventory::whereIn('site_id', $siteIds)->where('status', 'validated')->count(),
-                'open' => Inventory::whereIn('site_id', $siteIds)->whereIn('status', ['draft', 'counting', 'submitted'])->count(),
+                'open' => Inventory::whereIn('site_id', $siteIds)
+                    ->whereIn('status', ['draft', 'counting', 'submitted'])
+                    ->count(),
             ],
             'orders' => [
                 'total' => SupplyOrder::whereIn('requesting_site_id', $siteIds)->count(),
-                'pending' => SupplyOrder::whereIn('requesting_site_id', $siteIds)->whereIn('status', ['submitted', 'approved', 'preparing'])->count(),
+                'pending' => SupplyOrder::whereIn('requesting_site_id', $siteIds)
+                    ->whereIn('status', ['submitted', 'approved', 'preparing'])
+                    ->count(),
             ],
             'dispensations' => [
                 'total' => Dispensation::whereIn('site_id', $siteIds)->count(),
-                'this_month' => Dispensation::whereIn('site_id', $siteIds)->whereBetween('dispensed_at', [\App\Support\LocalTime::now()->startOfMonth()->utc(), \App\Support\LocalTime::now()->endOfMonth()->utc()])->count(),
+                'this_month' => Dispensation::whereIn('site_id', $siteIds)->whereBetween(
+                    'dispensed_at',
+                    [LocalTime::now()->startOfMonth()->utc(), LocalTime::now()->endOfMonth()->utc()],
+                )->count(),
             ],
         ]);
     }

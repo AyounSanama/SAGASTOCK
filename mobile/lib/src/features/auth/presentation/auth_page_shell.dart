@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/app_texts.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_card.dart';
@@ -38,7 +39,7 @@ class AuthPageShell extends StatelessWidget {
                           'assets/images/pharmacare-logo.png',
                           height: 52,
                           fit: BoxFit.contain,
-                          semanticLabel: 'Logo PharmaCare',
+                          semanticLabel: tr('Logo PharmaCare'),
                         ),
                       ),
                     ),

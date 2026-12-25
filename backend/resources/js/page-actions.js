@@ -28,10 +28,13 @@ const prepareReason = (button) => {
     sheet.dispatchEvent(new Event('sheet:filled'));
 };
 
+// La question dans la langue de la personne.
+const t = (value) => window.pcTranslate?.(value) ?? value;
+
 // data-confirm sur un formulaire : on demande avant d'envoyer.
 document.addEventListener('submit', (event) => {
     const question = event.target.dataset.confirm;
-    if (question && !window.confirm(question)) stop(event);
+    if (question && !window.confirm(t(question))) stop(event);
 }, true);
 
 document.addEventListener('click', (event) => {
@@ -39,13 +42,13 @@ document.addEventListener('click', (event) => {
     if (!button) return;
 
     // data-confirm sur un bouton : on demande avant de continuer.
-    if (button.dataset.confirm && !window.confirm(button.dataset.confirm)) {
+    if (button.dataset.confirm && !window.confirm(t(button.dataset.confirm))) {
         stop(event);
         return;
     }
     // data-prompt : on demande un motif et on le range dans la case « data-prompt-field ».
     if (button.dataset.prompt) {
-        const answer = window.prompt(button.dataset.prompt);
+        const answer = window.prompt(t(button.dataset.prompt));
         if (!answer) {
             stop(event);
             return;

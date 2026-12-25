@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\CatalogReference;
+use App\Support\EnglishTexts;
 use App\Models\HealthFacility;
 use App\Models\Mission;
 use App\Models\Organization;
@@ -115,14 +116,14 @@ class SaveHealthFacilityRequest extends FormRequest
     /** Le nom français de chaque champ. */
     public function attributes(): array
     {
-        return [
+        return EnglishTexts::translated([
             'name' => 'nom de la FOSA', 'code' => 'code FOSA', 'care_level_id' => 'niveau de soins',
             'facility_category_id' => 'catégorie de FOSA', 'target_population_ids' => 'population cible',
             'pathology_ids' => 'pathologies / activités', 'order_period_months' => 'périodicité de commande',
             'delivery_lead_time_months' => 'délai de livraison', 'safety_stock_months' => 'stock de sécurité',
             'inventory_date' => 'date d’inventaire', 'order_submission_date' => 'date de soumission de commande',
             'order_receipt_date' => 'date de réception de commande',
-        ];
+        ]);
     }
 
     /** Les phrases montrées quand une règle n’est pas suivie. */

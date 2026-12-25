@@ -21,7 +21,9 @@ class SingleReportService
     public function receipt(User $user, Organization $organization, Receipt $receipt): array
     {
         $receipt->loadMissing(['site.healthFacility', 'supplier', 'items.product', 'items.batch']);
-        $rows = $receipt->items->map(function (ReceiptItem $item) {
+        // Réception refusée : rien n'est entré, tout compte comme refusé.
+        $refused = $receipt->status === 'refused';
+        $rows = $receipt->items->map(function (ReceiptItem $item) use ($refused) {
             $ordered = (float) $item->quantity_ordered;
             $received = (float) $item->quantity_received;
 
@@ -32,8 +34,8 @@ class SingleReportService
                 'expires_on' => $item->batch?->expires_on?->toDateString(),
                 'ordered' => $ordered,
                 'received' => $received,
-                'accepted' => (float) $item->quantity_accepted,
-                'rejected' => (float) $item->quantity_rejected,
+                'accepted' => $refused ? 0.0 : (float) $item->quantity_accepted,
+                'rejected' => $refused ? $received : (float) $item->quantity_rejected,
                 'gap' => $received - $ordered,
                 'rate' => $ordered > 0 ? $received / $ordered * 100 : null,
                 'reason' => $item->discrepancy_reason,
@@ -48,10 +50,13 @@ class SingleReportService
             'facts' => array_filter([
                 'Site' => $receipt->site?->name,
                 'Fournisseur' => $receipt->supplier?->name ?? 'Non renseigné',
+                'Origine (ONG/Bailleur)' => $receipt->items->map(fn (ReceiptItem $item) => $item->batch?->stockOrigin?->label)->filter()->unique()->implode(', '),
                 'Commande' => $receipt->order_reference,
                 'Reçue le' => $receipt->received_on?->format('d/m/Y'),
-                'État' => $receipt->status === 'validated' ? 'Validée' : 'Brouillon',
+                'État' => ['validated' => 'Validée', 'refused' => 'Refusée'][$receipt->status] ?? 'Brouillon',
                 'Validée par' => $this->signature($receipt->validated_by, $receipt->validated_at),
+                'Refusée par' => $this->signature($receipt->refused_by, $receipt->refused_at),
+                'Motif du refus' => $receipt->refusal_reason,
             ], filled(...)),
             'summary' => [
                 ['group' => 'Quantités (en unités)', 'label' => 'Commandées', 'value' => $ordered],
@@ -128,7 +133,7 @@ class SingleReportService
                 'rows' => $inventory->lines->map(fn (InventoryLine $line) => [
                     'code' => $line->product?->code,
                     'product' => $line->product?->name,
-                    'batch' => $line->batch?->batch_number,
+                    'batch' => $line->batch?->fullName(),
                     'theoretical' => $number($line->theoretical_quantity),
                     'physical' => $number($line->physical_quantity),
                     'variance' => $number($line->variance_quantity),

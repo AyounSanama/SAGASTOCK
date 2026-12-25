@@ -175,7 +175,8 @@ class AuthController extends Controller
             'project_id' => ['nullable', 'uuid', 'exists:projects,id'],
             'health_facility_id' => ['nullable', 'uuid', 'exists:health_facilities,id'],
             'dispensing_site_id' => ['nullable', 'uuid', 'exists:sites,id'],
-            'password' => ['nullable', 'confirmed', PasswordPolicy::rule()],
+            // Depuis la page des projets, on choisit toujours le mot de passe : sinon personne ne le connaîtrait.
+            'password' => [Rule::requiredIf($request->input('form_context') === 'project-admin-sheet'), 'nullable', 'confirmed', PasswordPolicy::rule()],
             'must_change_password' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
             'permission_ids' => ['nullable', 'array'],
@@ -252,6 +253,11 @@ class AuthController extends Controller
             'scope_type' => $scopeType,
             'scope_id' => $scopeId,
         ]);
+        // Compte créé depuis la page des projets : on y revient, le nom est écrit sur la ligne du projet.
+        if (($data['form_context'] ?? null) === 'project-admin-sheet' && $roleCode === GovernanceService::PROJECT_ADMIN) {
+            return redirect()->route('modules.projects')
+                ->with('status', "L’Admin Projet {$user->name} a été créé et rattaché au projet « {$project->name} ».");
+        }
         $response = ($data['form_context'] ?? null) === 'mission-project-admin' && isset($mission)
             ? redirect()->route('organizations.missions.show', [$organization, $mission])
                 ->with('status', "L’administrateur projet {$user->name} a été créé et affecté avec succès.")

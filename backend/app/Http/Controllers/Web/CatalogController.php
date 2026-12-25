@@ -77,6 +77,8 @@ class CatalogController extends Controller
             ],
             'suppliers' => $organization->suppliers()->orderBy('name')->get(),
             'batches' => $organization->batches()->with(['product', 'supplier'])->orderBy('expires_on')->get(),
+            // Les origines (ONG/Bailleur) à proposer pour un lot.
+            'origins' => app(\App\Services\StockOriginService::class)->asChoice(app(\App\Services\StockOriginService::class)->forUser($request->user(), $organization)),
             'kits' => $organization->kits()->with('products')->orderBy('name')->get(),
             'lists' => $organization->standardLists()->where('scope_type', 'project')->whereIn('scope_id', $this->scopes->projects($request->user())->pluck('projects.id'))->with(['versions.products', 'latestVersion'])->orderBy('name')->get(),
             'archivedReferences' => $organization->catalogReferences()->onlyTrashed()->get(),

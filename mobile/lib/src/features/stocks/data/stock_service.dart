@@ -7,6 +7,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/data/local_first_repository.dart';
+import 'stock_origin.dart';
 
 /// Le stock : ce qui reste, ce qui entre, ce qui sort.
 class StockService {
@@ -165,6 +166,17 @@ class StockService {
     return {'products': results[0], 'suppliers': results[1]};
   }
 
+  /// Les origines (ONG/Bailleur) à proposer pour un lot, gardées aussi pour
+  /// travailler sans Internet.
+  Future<OriginChoice> batchOrigins(String organizationId) async =>
+      OriginChoice.from(
+        await _repository.document(
+          collection: 'stock.batch-origins',
+          organizationId: organizationId,
+          endpoint: '/organizations/$organizationId/catalog/batch-origins',
+        ),
+      );
+
   /// Enregistre un lot. Rend vrai si le serveur l'a reçu, faux s'il attend
   /// sur le téléphone (pas d'Internet) : il apparaît tout de suite dans la
   /// liste, marqué « en attente », et part au retour du réseau.
@@ -180,6 +192,8 @@ class StockService {
     double? unitCost,
     String? currency,
     String? origin,
+    String? originId,
+    String? originLabel,
     required String status,
     Map<String, dynamic>? current,
     Map<String, dynamic>? product,
@@ -195,6 +209,7 @@ class StockService {
       'unit_cost': unitCost,
       'currency': currency?.trim().toUpperCase(),
       'origin': origin?.trim(),
+      'origin_id': ?originId,
       'status': status,
     };
     return _repository.mutate(
@@ -204,7 +219,14 @@ class StockService {
       method: id == null ? 'POST' : 'PUT',
       payload: data,
       remoteId: id,
-      optimisticPayload: {...?current, ...data, 'product': ?product},
+      optimisticPayload: {
+        ...?current,
+        ...data,
+        'product': ?product,
+        // Le nom de l'origine, pour la fiche qui attend Internet.
+        if (originLabel != null)
+          'stock_origin': {'id': originId, 'label': originLabel},
+      },
     );
   }
 
@@ -276,16 +298,20 @@ class StockService {
         .cast<Map<String, dynamic>>();
   }
 
-  /// Les choix pour une entrée ou une sortie.
-  Future<Map<String, List<Map<String, dynamic>>>> movementOptions(
-    String organizationId,
-  ) async {
+  /// Les choix pour une entrée ou une sortie, avec les origines de chaque site.
+  Future<
+    ({
+      Map<String, List<Map<String, dynamic>>> lists,
+      Map<String, OriginChoice> origins,
+    })
+  >
+  movementOptions(String organizationId) async {
     final data = await _repository.document(
       collection: 'stock.options',
       organizationId: organizationId,
       endpoint: '/organizations/$organizationId/stocks/options',
     );
-    return _optionsFrom(data);
+    return (lists: _optionsFrom(data), origins: originsBySite(data['origins']));
   }
 
   /// Enregistre une entrée ou une sortie.
@@ -301,6 +327,7 @@ class StockService {
     String? productId,
     String? newBatchNumber,
     DateTime? newBatchExpiresOn,
+    String? originId,
   }) async {
     final path = '/organizations/$organizationId/stocks/movements';
     final clientReference = const Uuid().v4();
@@ -310,6 +337,8 @@ class StockService {
       'batch_id': batchId,
       // « new » : premier stock d'un lot encore inconnu (numéro et expiration).
       'product_id': ?productId,
+      // D'où viennent les boîtes : l'ONG et le bailleur.
+      'origin_id': ?originId,
       if (batchId == 'new') 'new_batch_number': newBatchNumber,
       if (batchId == 'new' && newBatchExpiresOn != null)
         'new_batch_expires_on':

@@ -10,8 +10,19 @@ use Illuminate\Http\Request;
 trait FindsUserSites
 {
     /** Les identifiants des sites que la personne peut voir. */
-    private function siteIds(Request $request, Organization $organization) { return $this->scopes->sites($request->user())->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))->pluck('id'); }
+    private function siteIds(Request $request, Organization $organization)
+    {
+        return $this->scopes->sites($request->user())
+            ->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))
+            ->pluck('id');
+    }
 
     /** Retrouve un site, seulement si la personne peut le voir. */
-    private function site(Request $request, Organization $organization, string $id): Site { return $this->scopes->sites($request->user())->whereKey($id)->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))->firstOrFail(); }
+    private function site(Request $request, Organization $organization, string $id): Site
+    {
+        return $this->scopes->sites($request->user())
+            ->whereKey($id)
+            ->whereHas('healthFacility', fn ($q) => $q->where('organization_id', $organization->id))
+            ->firstOrFail();
+    }
 }

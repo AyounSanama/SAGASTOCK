@@ -269,6 +269,20 @@ class UserScopeService
             : Project::whereIn('id', $this->projectIds($actor));
     }
 
+    /** Les projets archivés de cette organisation que la personne a le droit de voir. */
+    public function archivedProjects(User $actor, Organization $organization): Builder
+    {
+        $query = Project::onlyTrashed()->where('organization_id', $organization->id);
+
+        return match (app(GovernanceService::class)->roleCode($actor)) {
+            // La Coordination : les projets de ses missions.
+            GovernanceService::COORDINATION_ADMIN => $query->whereIn('mission_id', $this->coordinationMissionIds($actor)),
+            // L’Admin Projet : seulement ses projets.
+            GovernanceService::PROJECT_ADMIN => $query->whereIn('id', $this->directProjectIds($actor)),
+            default => $query,
+        };
+    }
+
     /** Les FOSA qu’elle peut voir. */
     public function facilities(User $actor): Builder
     {
@@ -279,6 +293,15 @@ class UserScopeService
     public function sites(User $actor): Builder
     {
         return $this->isPlatform($actor) ? Site::query() : Site::whereIn('id', $this->siteIds($actor));
+    }
+
+    /** Parmi les sites qu’elle peut voir, ceux dont la FOSA travaille pour ce projet. */
+    public function projectSiteIds(User $actor, string $projectId): Collection
+    {
+        return Site::whereIn('id', $this->siteIds($actor))
+            ->whereIn('health_facility_id', HealthFacility::withTrashed()
+                ->whereHas('projects', fn (Builder $q) => $q->where('projects.id', $projectId))->select('id'))
+            ->pluck('id');
     }
 
     /** Dit si cet endroit est bien à elle. */

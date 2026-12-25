@@ -8,7 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const close = sheet => {
     if (sheet.dataset.submitting === 'true') return;
     if (snapshots.has(sheet) && snapshots.get(sheet) !== signature(sheet)
-        && !window.confirm('Abandonner les modifications ?')) return;
+        && !window.confirm(window.pcTranslate?.('Abandonner les modifications ?') ?? 'Abandonner les modifications ?')) return;
     sheet.close();
   };
   document.querySelectorAll('.form-sheet').forEach(sheet => {

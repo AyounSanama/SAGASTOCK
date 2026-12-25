@@ -24,6 +24,16 @@ class Donor extends Model
         return ['is_active' => 'boolean'];
     }
 
+    /** Un bailleur change de nom : le nom montré sur ses boîtes change aussi. */
+    protected static function booted(): void
+    {
+        static::updated(function (Donor $donor): void {
+            if ($donor->wasChanged('name')) {
+                StockOrigin::where('donor_id', $donor->id)->update(['donor_name' => $donor->name]);
+            }
+        });
+    }
+
     /** L’organisation. */
     public function organization(): BelongsTo { return $this->belongsTo(Organization::class); }
     /** Les programmes. */

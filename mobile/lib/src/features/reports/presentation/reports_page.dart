@@ -2,7 +2,7 @@
 // On choisit un rapport et une période (jour, semaine, mois, année), on voit
 // les chiffres et les tableaux, puis on peut le télécharger en Excel,
 // Word, CSV ou PDF — même sans Internet, avec la copie gardée.
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/access/application_access.dart';
@@ -17,6 +17,8 @@ import '../data/report_catalog.dart';
 import '../export/report_exporter.dart';
 import '../export/report_file_saver.dart';
 import '../export/report_text.dart';
+import '../../../core/localization/app_locale.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Le message quand un rapport n'a jamais été gardé sur le téléphone.
 const neverOpenedMessage =
@@ -161,8 +163,8 @@ class _ReportsPageState extends State<ReportsPage> {
       firstDate: first,
       lastDate: last,
       // Le calendrier en français (lundi en premier, mois en français).
-      locale: const Locale('fr'),
-      helpText: 'Choisir une date',
+      locale: AppLocale.current.value,
+      helpText: tr('Choisir une date'),
     );
     if (picked == null || !mounted) return;
     _move(ReportPeriod.containing(_period.kind, picked));
@@ -430,7 +432,7 @@ class _Filters extends StatelessWidget {
         Row(
           children: [
             IconButton(
-              tooltip: 'Période précédente',
+              tooltip: tr('Période précédente'),
               icon: const Icon(Icons.chevron_left_rounded),
               onPressed: () => onMove(period.previous),
             ),
@@ -438,7 +440,7 @@ class _Filters extends StatelessWidget {
               // On touche la période (ou le calendrier) pour choisir une date.
               child: Semantics(
                 button: true,
-                label: 'Choisir une date',
+                label: tr('Choisir une date'),
                 child: InkWell(
                   key: const ValueKey('report-period-picker'),
                   borderRadius: BorderRadius.circular(AppRadius.sm),
@@ -475,7 +477,7 @@ class _Filters extends StatelessWidget {
               ),
             ),
             IconButton(
-              tooltip: 'Période suivante',
+              tooltip: tr('Période suivante'),
               icon: const Icon(Icons.chevron_right_rounded),
               onPressed: canGoNext ? () => onMove(period.next) : null,
             ),
@@ -574,7 +576,7 @@ class _ReportPreview extends StatelessWidget {
                       reportLogoAsset,
                       width: 40,
                       height: 40,
-                      semanticLabel: 'Logo PharmaCare',
+                      semanticLabel: tr('Logo PharmaCare'),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/access/application_access.dart';
@@ -93,7 +93,7 @@ class _LoginPageState extends State<LoginPage> {
                             'assets/images/pharmacare-logo.png',
                             height: 52,
                             fit: BoxFit.contain,
-                            semanticLabel: 'Logo PharmaCare',
+                            semanticLabel: tr('Logo PharmaCare'),
                           ),
                         ),
                       ),

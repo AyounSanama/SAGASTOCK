@@ -18,7 +18,11 @@ trait ParsesUserScope
             return ['platform', null];
         }
         [$type, $id] = array_pad(explode(':', $scope, 2), 2, null);
-        abort_unless($id && in_array($type, ['organization', 'mission', 'project', 'facility', 'site'], true), 422, 'Périmètre invalide.');
+        abort_unless(
+            $id && in_array($type, ['organization', 'mission', 'project', 'facility', 'site'], true),
+            422,
+            'Périmètre invalide.',
+        );
         $exists = match ($type) {
             'organization' => Organization::whereKey($id)->exists(),
             'mission' => Mission::whereKey($id)->exists(),

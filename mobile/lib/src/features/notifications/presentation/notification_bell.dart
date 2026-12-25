@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/sync/stock_watch.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../data/notification_service.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La cloche des accueils, avec le nombre de messages pas encore lus.
 ///
@@ -103,8 +104,8 @@ class _NotificationBellState extends State<NotificationBell>
   @override
   Widget build(BuildContext context) => IconButton(
     tooltip: _count == 0
-        ? 'Notifications'
-        : 'Notifications : $_count non lue${_count > 1 ? 's' : ''}',
+        ? tr('Notifications')
+        : tr('Notifications : $_count non lue${_count > 1 ? 's' : ''}'),
     onPressed: _open,
     // Même taille et même forme que le bouton du menu.
     style: IconButton.styleFrom(

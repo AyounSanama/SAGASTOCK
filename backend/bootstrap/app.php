@@ -21,6 +21,7 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Validation\ValidationException;
 
@@ -42,7 +43,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // S-01 / S-04 : compte actif et mot de passe temporaire remplacé, à chaque requête.
         // CloseOldSessions : si le mot de passe change, les autres pages Web ouvertes sont déconnectées.
         $middleware->web(append: [CloseOldSessions::class, EnforceSagoPlatformBoundary::class, EnforceV1ModuleAvailability::class, EnsureAccountIsActive::class, EnforcePasswordChange::class, EnforceTwoFactorSetup::class, ApplyUserLocale::class, EnforceReadOnlyAccount::class]);
-        $middleware->api(append: [EnforceSagoPlatformBoundary::class, EnforceV1ModuleAvailability::class, EnsureAccountIsActive::class, EnforcePasswordChange::class, EnforceTwoFactorSetup::class, EnforceReadOnlyAccount::class, ExtendMobileTokenLifetime::class]);
+        $middleware->api(append: [ApplyUserLocale::class, EnforceSagoPlatformBoundary::class, EnforceV1ModuleAvailability::class, EnsureAccountIsActive::class, EnforcePasswordChange::class, EnforceTwoFactorSetup::class, EnforceReadOnlyAccount::class, ExtendMobileTokenLifetime::class]);
         // Ces deux gardiens doivent savoir QUI demande : ils passent donc après la connexion.
         // Ils passent aussi avant la recherche en base : un refus ne dit pas si la donnée existe.
         $middleware->prependToPriorityList(SubstituteBindings::class, EnforceSagoPlatformBoundary::class);
@@ -64,6 +65,15 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return $error;
+        });
+        // Stock bloqué par un inventaire (code 423), sur le site : on revient au formulaire avec la phrase.
+        // Le téléphone reçoit la même phrase en JSON : pour lui, rien à changer ici.
+        $exceptions->render(function (HttpException $error, Request $request) {
+            if ($error->getStatusCode() !== 423 || $request->expectsJson() || $request->is('api/*')) {
+                return null;
+            }
+
+            return back()->withInput()->withErrors(['stock' => $error->getMessage()]);
         });
         // Refus sans explication : si c'est le chef qui a coupé le droit, on le dit clairement (lot D4).
         $explain = function (Throwable $error): Throwable {

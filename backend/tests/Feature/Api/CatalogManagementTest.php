@@ -48,6 +48,8 @@ class CatalogManagementTest extends TestCase
 
     public function test_complete_catalog_product_batch_kit_and_standard_list_cycle(): void
     {
+        // Les kits sont masqués en vrai : on les rallume ici pour garder leur code testé.
+        config(['pharmacare_v1.features.kits' => true]);
         $organization = Organization::create(['code' => 'CAT', 'name' => 'Catalogue ONG']);
         Sanctum::actingAs($this->administrator($organization));
         $unit = $this->postJson("/api/v1/organizations/{$organization->id}/catalog/references", [
@@ -64,6 +66,9 @@ class CatalogManagementTest extends TestCase
             'name' => 'Paracétamol 500 mg', 'generic_name' => 'Paracétamol', 'product_type' => 'medicine', 'strength' => '500 mg',
             'codes' => [['code_type' => 'barcode', 'value' => '1234567890123', 'is_primary' => true]],
         ])->assertCreated()->assertJsonPath('product.codes.0.value', '1234567890123')->json('product');
+        // Une Coordination ne crée une liste standard que pour un de ses projets.
+        $project = \App\Models\Project::create(['organization_id' => $organization->id, 'mission_id' => Mission::where('organization_id', $organization->id)->value('id'), 'code' => 'P-LISTE', 'name' => 'Projet']);
+        $this->giveDonor($project);
         $batch = $this->postJson("/api/v1/organizations/{$organization->id}/catalog/batches", [
             'product_id' => $product['id'], 'supplier_id' => $supplier['id'], 'batch_number' => 'LOT-2026-01',
             'manufactured_on' => '2026-01-01', 'expires_on' => '2028-01-01', 'unit_cost' => 12.5, 'currency' => 'eur', 'status' => 'available',
@@ -71,8 +76,6 @@ class CatalogManagementTest extends TestCase
         $kit = $this->postJson("/api/v1/organizations/{$organization->id}/catalog/kits", [
             'code' => 'KIT_URGENCE', 'name' => 'Kit urgence', 'items' => [['product_id' => $product['id'], 'quantity' => 20]],
         ])->assertCreated()->json('kit');
-        // Une Coordination ne crée une liste standard que pour un de ses projets.
-        $project = \App\Models\Project::create(['organization_id' => $organization->id, 'mission_id' => Mission::where('organization_id', $organization->id)->value('id'), 'code' => 'P-LISTE', 'name' => 'Projet']);
         $list = $this->postJson("/api/v1/organizations/{$organization->id}/catalog/lists", [
             'code' => 'LISTE_ESS', 'name' => 'Liste essentielle', 'scope_type' => 'project', 'scope_id' => $project->id,
             'allow_outside_list' => false, 'items' => [['product_id' => $product['id'], 'minimum_quantity' => 10, 'maximum_quantity' => 100]],

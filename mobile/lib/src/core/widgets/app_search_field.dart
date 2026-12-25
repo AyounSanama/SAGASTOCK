@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 
 import '../data/suggestion_service.dart';
 import '../localization/app_texts.dart';

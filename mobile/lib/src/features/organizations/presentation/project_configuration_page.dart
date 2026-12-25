@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../auth/data/auth_service.dart';
 import 'scoped_funding_page.dart';

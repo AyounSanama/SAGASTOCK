@@ -1,10 +1,10 @@
 {{-- LA PAGE DE CONNEXION : la porte d'entrée du site. Ces textes d'explication ne sont pas envoyés au visiteur. --}}
 <!doctype html>
 {{-- On dit au navigateur la langue de la page. --}}
-<html lang="{{ app()->getLocale() }}">
+<html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 <head>
     {{-- On accepte tous les caractères, comme é, à et ç. --}}
-    <meta charset="utf-8">
+    <meta charset="utf-8"><x-no-browser-translation />
     {{-- La page s'adapte à la taille de l'écran, même sur un téléphone. --}}
     <meta name="viewport" content="width=device-width,initial-scale=1">
     {{-- Le nom écrit sur l'onglet du navigateur. --}}

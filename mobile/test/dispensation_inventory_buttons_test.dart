@@ -268,6 +268,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Nouveau patient'), findsNothing);
   });
+
+  testWidgets('Ordonnance : l’appareil photo seulement, pas la galerie', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    _signIn(['dispensations.manage']);
+    final service = _FakeClinicalService()
+      ..sent.addAll([
+        {},
+        {'code': 'P1', 'last_name': 'ABENA', 'first_name': 'Essai'},
+      ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NewDispensationFlowPage(organizationId: 'o1', service: service),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('ABENA').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continuer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Prendre la photo'), findsOne);
+    expect(find.text('Galerie'), findsNothing);
+    // Sans photo, on ne passe pas à la suite.
+    await tester.tap(find.text('Continuer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Photographiez l’ordonnance.'), findsOne);
+  });
 }
 
 /// Simule une personne connectée avec ces droits.

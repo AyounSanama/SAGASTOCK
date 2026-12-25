@@ -1,7 +1,7 @@
 // Les quarantaines du téléphone : la liste, et le formulaire pour isoler
 // des boîtes qu'on ne doit plus donner (abîmées, à contrôler…).
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/security/form_fields.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -11,6 +11,8 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_select_field.dart';
 import 'stock_movement_form.dart';
 import 'stocks_page.dart';
+import '../data/stock_origin.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Dit si cette ligne est une quarantaine encore en cours.
 bool isActiveHold(Map<String, dynamic> hold) =>
@@ -106,7 +108,7 @@ class QuarantineCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              '$nature ${active ? 'active' : 'terminée'} · Lot ${batch?['batch_number'] ?? '—'}\n'
+              '$nature ${active ? 'active' : 'terminée'} · Lot ${batchName(batch)}\n'
               '${hold['site']?['name'] ?? 'Site'} · ${frenchDateText(hold['created_at'])}\n'
               '${hold['reason'] ?? ''}',
             ),
@@ -178,7 +180,7 @@ class _QuarantineFormState extends State<QuarantineForm> {
     if (error != null || _index == null) return error;
     final free = freeQuantity(widget.balances[_index!], widget.holds);
     return FormFields.parse(value!)! > free
-        ? 'Il reste ${frenchQuantity(free)} en stock sur ce lot.'
+        ? tr('Il reste ${frenchQuantity(free)} en stock sur ce lot.')
         : null;
   }
 
@@ -229,14 +231,15 @@ class _QuarantineFormState extends State<QuarantineForm> {
                   DropdownMenuItem(
                     value: index,
                     child: Text(
-                      '${row['product']?['name']} · ${row['batch']?['batch_number']} · '
+                      '${row['product']?['name']} · ${batchName(row['batch'])} · '
                       '${row['site']?['name']} (${frenchQuantity(freeQuantity(row, widget.holds))})',
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
             ],
             onChanged: (value) => _index = value,
-            validator: (value) => value == null ? 'Sélectionnez un lot.' : null,
+            validator: (value) =>
+                value == null ? tr('Sélectionnez un lot.') : null,
           ),
           const SizedBox(height: 14),
           TextFormField(

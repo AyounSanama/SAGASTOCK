@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../auth/data/auth_service.dart';
 import '../../../core/access/application_access.dart';

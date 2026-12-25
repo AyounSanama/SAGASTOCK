@@ -173,4 +173,60 @@ class AccessPoliciesTest extends TestCase
         $this->postJson("/api/v1/organizations/{$this->organization->id}/projects/archived/{$otherProject->id}/restore")->assertNotFound();
         $this->assertSoftDeleted($otherProject);
     }
+
+    /** Un Admin Projet ne ressort des archives que les FOSA de son projet, sur le site et par l'API. */
+    public function test_project_admin_restores_only_facilities_of_their_project(): void
+    {
+        ['projectAdmin' => $projectAdmin, 'facility' => $facility] = $this->zones['yde'];
+        $other = $this->zones['dla']['facility'];
+        foreach ([$facility, $other] as $model) {
+            $model->update(['is_active' => false]);
+            $model->delete();
+        }
+        $api = "/api/v1/organizations/{$this->organization->id}/facilities/archived";
+
+        // La FOSA d'un autre projet : introuvable. Elle reste rangée, et rien n'est noté au journal.
+        Sanctum::actingAs($projectAdmin);
+        $this->postJson("{$api}/{$other->id}/restore")->assertNotFound();
+        $this->actingAs($projectAdmin, 'web')
+            ->post(route('organizations.facilities.restore', [$this->organization, $other->id]))->assertNotFound();
+        $this->assertSoftDeleted($other);
+        $this->assertFalse((bool) HealthFacility::withTrashed()->find($other->id)->is_active);
+        $this->assertDatabaseMissing('audit_logs', ['event' => 'facility.restored', 'auditable_id' => $other->id]);
+
+        // La sienne : elle revient, par l'API puis par le site.
+        $this->postJson("{$api}/{$facility->id}/restore")->assertOk();
+        $this->assertNotSoftDeleted($facility);
+        $facility->fresh()->delete();
+        $this->post(route('organizations.facilities.restore', [$this->organization, $facility->id]))->assertRedirect();
+        $this->assertNotSoftDeleted($facility);
+        $this->assertTrue((bool) $facility->fresh()->is_active);
+    }
+
+    /** Les projets archivés : chacun ne voit que les siens, sur le site et par l'API. */
+    public function test_archived_projects_are_limited_to_the_scope_of_the_person(): void
+    {
+        ['projectAdmin' => $projectAdmin, 'coordination' => $coordination, 'project' => $project, 'mission' => $mission] = $this->zones['yde'];
+        $sameMission = Project::create(['organization_id' => $this->organization->id, 'mission_id' => $mission->id, 'code' => 'P-VOISIN', 'name' => 'Projet voisin',
+            'order_period_months' => 3, 'delivery_lead_time_months' => 1, 'safety_stock_months' => 1]);
+        $otherMission = $this->zones['dla']['project'];
+        foreach ([$project, $sameMission, $otherMission] as $model) {
+            $model->delete();
+        }
+        $expected = [
+            [$projectAdmin, [$project->id]],
+            [$coordination, [$project->id, $sameMission->id]],
+        ];
+        foreach ($expected as [$person, $ids]) {
+            Sanctum::actingAs($person);
+            $seen = $this->getJson("/api/v1/organizations/{$this->organization->id}/projects/archived")->assertOk()->json('data.*.id');
+            $this->assertEqualsCanonicalizing($ids, $seen);
+        }
+
+        // Sur le site : la Coordination voit les siens ; cette page est fermée à l'Admin Projet.
+        $address = route('organizations.projects.index', $this->organization);
+        $page = $this->actingAs($coordination, 'web')->get($address)->assertOk();
+        $this->assertEqualsCanonicalizing([$project->id, $sameMission->id], $page->viewData('archivedProjects')->pluck('id')->all());
+        $this->actingAs($projectAdmin, 'web')->get($address)->assertForbidden();
+    }
 }

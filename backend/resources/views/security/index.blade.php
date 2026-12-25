@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 <head>
-    <meta charset="utf-8">
+    <meta charset="utf-8"><x-no-browser-translation />
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Rôles et permissions · PharmaCare</title>
     <style>

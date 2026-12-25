@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/sync/offline_operation_service.dart';

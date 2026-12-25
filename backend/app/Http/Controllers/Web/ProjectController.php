@@ -67,6 +67,12 @@ class ProjectController extends Controller
             'coordination' => $coordination,
             'canCreateProject' => $canCreateProject,
             'projectMode' => $projectMode,
+            // Le rôle « Admin Projet », seulement si la personne a le droit de créer ce compte (sinon : pas de bouton).
+            'projectAdminRole' => $request->user()->hasPermission('users.manage')
+                ? $this->scopes->assignableRoles($request->user())->where('code', GovernanceService::PROJECT_ADMIN)->first()
+                : null,
+            // Tous les projets, même ceux que le filtre de la page cache.
+            'accountProjects' => $this->scopes->projects($request->user())->orderBy('name')->get(['id', 'organization_id', 'mission_id', 'code', 'name']),
             'donors' => $organization?->donors()->where('is_active', true)->orderBy('name')->get() ?? collect(),
             'programs' => $organization?->programs()->where('is_active', true)->orderBy('name')->get() ?? collect(),
             'archivedProjects' => $organization?->projects()->onlyTrashed()->whereIn('mission_id', $missionIds)->latest('deleted_at')->get() ?? collect(),
@@ -89,11 +95,8 @@ class ProjectController extends Controller
                 ->with('country')->orderBy('name')->get(),
             'projects' => $this->scopes->projects($request->user())->where('organization_id', $organization->id)
                 ->with('mission.country')->orderBy('name')->paginate(20),
-            'archivedProjects' => $organization->projects()->onlyTrashed()
-                ->when(
-                    app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::COORDINATION_ADMIN,
-                    fn ($query) => $query->whereIn('mission_id', $this->scopes->coordinationMissionIds($request->user())),
-                )
+            // Chacun ne voit que les archives de son périmètre.
+            'archivedProjects' => $this->scopes->archivedProjects($request->user(), $organization)
                 ->with('mission.country')->latest('deleted_at')->get(),
         ]);
     }
@@ -110,7 +113,7 @@ class ProjectController extends Controller
         // Configuration Mission : la création enchaîne sur la configuration
         // de la Liste Standard (niveaux de soins, populations, pathologies).
         return redirect()->route('projects.medical-configuration', $project)
-            ->with('status', $result['admin'] ? 'Projet et premier Admin Projet créés avec succès.' : 'Projet créé avec succès.');
+            ->with('status', $result['admin'] ? 'Projet et premier Admin Projet créés avec succès.' : 'Projet créé avec succès. Il n’a pas encore d’Admin Projet : son compte se crée sur la page des projets.');
     }
 
     /** Enregistre les changements. */

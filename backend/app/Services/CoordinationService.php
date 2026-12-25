@@ -228,8 +228,8 @@ class CoordinationService
 
     /**
      * Tableau de bord de la Coordination (maquettes Coordination 07 et 08) :
-     * chiffres réels pour les FOSA et la synchronisation. Les ruptures,
-     * péremptions et graphiques arrivent avec les analyses de base (niveau 9).
+     * chiffres réels pour les FOSA et la synchronisation. Sur le site, les ruptures
+     * et les péremptions viennent de StockAnalysisService (lot A4).
      *
      * Synchronisation d'une FOSA, calculée côté serveur :
      * - dernier contact = dernier appel de l'API par un de ses comptes (jeton) ou dernière connexion ;
@@ -290,8 +290,6 @@ class CoordinationService
             'projects' => $projects,
             'facilities' => $rows->map(fn ($row) => collect($row)->except('project_ids')->all())->values(),
             'todo' => $todo->values(),
-            // Indicateurs prévus au niveau 9 (analyses de base) : jamais de chiffre inventé.
-            'analyses_available' => false,
         ];
     }
 

@@ -46,6 +46,7 @@ class StockMovementFormTest extends TestCase
         $this->organization = Organization::create(['code' => 'ALIMA', 'name' => 'ALIMA']);
         $mission = Mission::create(['organization_id' => $this->organization->id, 'country_id' => Country::where('iso2', 'CM')->value('id'), 'code' => 'M', 'name' => 'Mission']);
         $project = Project::create(['organization_id' => $this->organization->id, 'mission_id' => $mission->id, 'code' => 'P', 'name' => 'Projet']);
+        $this->giveDonor($project);
         $facility = HealthFacility::create(['organization_id' => $this->organization->id, 'mission_id' => $mission->id, 'code' => 'F', 'name' => 'CSI Dogba', 'facility_type' => 'health_center', 'validation_status' => 'validated']);
         $facility->projects()->attach($project);
         $this->project = $project;

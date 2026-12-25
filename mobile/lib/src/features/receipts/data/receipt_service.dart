@@ -9,6 +9,15 @@ import '../../../core/data/session_organizations.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
+import '../../stocks/data/stock_origin.dart';
+
+/// Les listes du formulaire d'une réception.
+typedef ReceiptOptions = ({
+  List<Map<String, dynamic>> sites,
+  List<Map<String, dynamic>> suppliers,
+  List<Map<String, dynamic>> products,
+  Map<String, OriginChoice> origins,
+});
 
 /// Les réceptions de produits, même sans Internet.
 ///
@@ -66,10 +75,8 @@ class ReceiptService {
     );
   }
 
-  /// Les choix à proposer.
-  Future<Map<String, List<Map<String, dynamic>>>> options(
-    String organizationId,
-  ) async {
+  /// Les choix à proposer, avec les origines de chaque site.
+  Future<ReceiptOptions> options(String organizationId) async {
     final cacheKey = 'offline_receipt_options_$organizationId';
     try {
       final response = await _client.dio.get<Map<String, dynamic>>(
@@ -93,6 +100,7 @@ class ReceiptService {
   Future<bool> create(
     String organizationId, {
     required Map<String, dynamic> data,
+    String? originLabel,
   }) async {
     data['offline_uuid'] ??= const Uuid().v4();
     final online = await _operations.execute(
@@ -115,6 +123,8 @@ class ReceiptService {
             ...data,
             'id': 'local-${data['offline_uuid']}',
             'status': 'draft',
+            // Le nom de l'origine, pour la fiche qui attend.
+            '_origin_label': ?originLabel,
             '_sync_status': 'pending',
             '_pending_action': 'create',
           },
@@ -127,11 +137,25 @@ class ReceiptService {
 
   /// Dit oui à la réception : le stock monte. Rend faux si la validation
   /// attend le réseau (elle partira toute seule ensuite).
-  Future<bool> validate(String organizationId, String receiptId) async {
+  Future<bool> validate(String organizationId, String receiptId) =>
+      _answer(organizationId, receiptId, 'validate');
+
+  /// Dit non à la réception, avec un motif : le stock ne bouge pas. Rend faux
+  /// si le refus attend le réseau.
+  Future<bool> refuse(String organizationId, String receiptId, String reason) =>
+      _answer(organizationId, receiptId, 'refuse', reason: reason);
+
+  /// Envoie la réponse. Sans réseau, la fiche gardée est marquée « en attente ».
+  Future<bool> _answer(
+    String organizationId,
+    String receiptId,
+    String answer, {
+    String? reason,
+  }) async {
     final online = await _operations.execute(
       method: 'POST',
-      endpoint: '/organizations/$organizationId/receipts/$receiptId/validate',
-      payload: const {},
+      endpoint: '/organizations/$organizationId/receipts/$receiptId/$answer',
+      payload: {'reason': ?reason},
       entityType: 'receipts',
       organizationId: organizationId,
     );
@@ -142,7 +166,8 @@ class ReceiptService {
       );
       for (final item in cached.where((item) => '${item['id']}' == receiptId)) {
         item['_sync_status'] = 'pending';
-        item['_pending_action'] = 'validate';
+        item['_pending_action'] = answer;
+        if (reason != null) item['refusal_reason'] = reason;
       }
       await _repository.cacheList(
         collection: _listKey(organizationId),
@@ -169,14 +194,12 @@ class ReceiptService {
   String _listKey(String organizationId) => 'offline_receipts_$organizationId';
 
   /// Range les choix.
-  Map<String, List<Map<String, dynamic>>> _optionsFrom(
-    Map<String, dynamic> data,
-  ) => {
-    'sites': (data['sites'] as List<dynamic>? ?? [])
+  ReceiptOptions _optionsFrom(Map<String, dynamic> data) => (
+    sites: (data['sites'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>(),
+    suppliers: (data['suppliers'] as List<dynamic>? ?? [])
         .cast<Map<String, dynamic>>(),
-    'suppliers': (data['suppliers'] as List<dynamic>? ?? [])
+    products: (data['products'] as List<dynamic>? ?? [])
         .cast<Map<String, dynamic>>(),
-    'products': (data['products'] as List<dynamic>? ?? [])
-        .cast<Map<String, dynamic>>(),
-  };
+    origins: originsBySite(data['origins']),
+  );
 }

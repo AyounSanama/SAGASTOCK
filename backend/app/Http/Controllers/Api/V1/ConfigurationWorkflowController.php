@@ -32,9 +32,19 @@ class ConfigurationWorkflowController extends Controller
     public function __construct(
         private readonly ConfigurationWorkflowService $workflows,
         private readonly UserScopeService $scopes,
-    ) {}
+    ) {
+    }
 
-    /** Montre les parcours. */
+    /**
+     * Montre les parcours.
+     *
+     * Adresse : GET /configuration/workflows.
+     * Qui : Admin Sago (droit « configuration.view »).
+     * Téléphone : page « Configuration ».
+     * Site : page « Configuration ».
+     * Change : rien, on lit seulement.
+     * Protection : chacun ne voit que les parcours qu’il a commencés.
+     */
     public function index(Request $request): JsonResponse
     {
         $items = SetupProgress::query()
@@ -53,14 +63,23 @@ class ConfigurationWorkflowController extends Controller
                 ->reject(fn ($type) => $type === ConfigurationFlowType::NewOrganization
                     && ! $request->user()?->hasPermission('organizations.manage'))
                 ->map(fn ($type) => [
-                'value' => $type->value,
-                'label' => $type->label(),
-                'start_step' => $type->startStep(),
+                    'value' => $type->value,
+                    'label' => $type->label(),
+                    'start_step' => $type->startStep(),
                 ])->values(),
         ]);
     }
 
-    /** Commence un nouveau parcours. */
+    /**
+     * Commence un nouveau parcours.
+     *
+     * Adresse : POST /configuration/workflows.
+     * Qui : Admin Sago (droit « configuration.view »).
+     * Téléphone : page « Configuration », bouton « Démarrer ».
+     * Site : page « Configuration », démarrer un parcours.
+     * Change : un nouveau parcours est ouvert.
+     * Protection : chacun ne voit que les parcours qu’il a commencés.
+     */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -78,7 +97,16 @@ class ConfigurationWorkflowController extends Controller
         ], 201);
     }
 
-    /** Montre où en est le parcours. */
+    /**
+     * Montre où en est le parcours.
+     *
+     * Adresse : GET /configuration/workflows/{workflow}.
+     * Qui : Admin Sago (droit « configuration.view »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Configuration », une étape.
+     * Change : rien, on lit seulement.
+     * Protection : chacun ne voit que les parcours qu’il a commencés.
+     */
     public function show(Request $request, string $workflow): JsonResponse
     {
         return response()->json([
@@ -86,7 +114,16 @@ class ConfigurationWorkflowController extends Controller
         ]);
     }
 
-    /** Garde un brouillon de l’étape. */
+    /**
+     * Garde un brouillon de l’étape.
+     *
+     * Adresse : PUT /configuration/workflows/{workflow}/draft.
+     * Qui : Admin Sago (droit « configuration.view »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Configuration », garder un brouillon.
+     * Change : le brouillon de l’étape.
+     * Protection : chacun ne voit que les parcours qu’il a commencés.
+     */
     public function draft(Request $request, string $workflow): JsonResponse
     {
         $data = $request->validate([

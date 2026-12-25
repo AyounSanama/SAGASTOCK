@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/security/account_fields.dart';
@@ -16,6 +16,10 @@ import '../../auth/data/auth_service.dart';
 import '../data/stock_service.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
+import '../data/stock_origin.dart';
+import 'origin_field.dart';
+import 'stock_movement_form.dart' show stockServerError;
+import '../../../core/localization/app_texts.dart';
 
 /// La page des lots.
 class BatchesPage extends StatefulWidget {
@@ -130,8 +134,10 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
       return;
     }
     final Map<String, List<Map<String, dynamic>>> options;
+    final OriginChoice origins;
     try {
       options = await _service.batchOptions(organizationId);
+      origins = await _service.batchOrigins(organizationId);
     } catch (error) {
       _message(
         _errorText(error, 'Impossible de préparer le formulaire du lot.'),
@@ -149,6 +155,7 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
         batch: batch,
         products: options['products'] ?? const [],
         suppliers: options['suppliers'] ?? const [],
+        origins: origins,
         onSubmit:
             ({
               required productId,
@@ -159,6 +166,7 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
               unitCost,
               currency,
               origin,
+              originId,
               required status,
             }) => _service.saveBatch(
               organizationId,
@@ -171,6 +179,8 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
               unitCost: unitCost,
               currency: currency,
               origin: origin,
+              originId: originId,
+              originLabel: origins.label(originId),
               status: status,
               current: batch,
               product: (options['products'] ?? const [])
@@ -248,7 +258,7 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
     drawer: const AppNavigationDrawer(),
     appBar: AppBar(title: const Text('Lots pharmaceutiques')),
     floatingActionButton: _canManage && _status != 'archived'
-        ? AppFab(onPressed: _openForm, tooltip: 'Ajouter un lot')
+        ? AppFab(onPressed: _openForm, tooltip: tr('Ajouter un lot'))
         : null,
     body: RefreshIndicator(
       onRefresh: _load,
@@ -380,7 +390,7 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w800),
                       ),
-                      Text('Lot ${batch['batch_number']}'),
+                      Text('Lot ${batchName(batch)}'),
                     ],
                   ),
                 ),
@@ -432,6 +442,7 @@ typedef _BatchSubmit =
       double? unitCost,
       String? currency,
       String? origin,
+      String? originId,
       required String status,
     });
 
@@ -441,11 +452,15 @@ class _BatchForm extends StatefulWidget {
     required this.batch,
     required this.products,
     required this.suppliers,
+    required this.origins,
     required this.onSubmit,
   });
   final Map<String, dynamic>? batch;
   final List<Map<String, dynamic>> products;
   final List<Map<String, dynamic>> suppliers;
+
+  /// Les origines (ONG/Bailleur) à proposer.
+  final OriginChoice origins;
   final _BatchSubmit onSubmit;
   @override
   State<_BatchForm> createState() => _BatchFormState();
@@ -460,6 +475,10 @@ class _BatchFormState extends State<_BatchForm> {
   late final TextEditingController _origin;
   String? _productId;
   String? _supplierId;
+  String? _originId;
+
+  /// Les origines proposées, avec celle du lot si elle n'est plus dans la liste.
+  late final OriginChoice _origins;
   DateTime? _manufacturedOn;
   DateTime? _expiresOn;
   String _status = 'available';
@@ -507,6 +526,17 @@ class _BatchFormState extends State<_BatchForm> {
       batch?['product'],
       'Produit',
     );
+    _originId = batch == null
+        ? widget.origins.defaultId
+        : batch['origin_id']?.toString();
+    _origins = widget.origins.label(_originId) != null || _originId == null
+        ? widget.origins
+        : OriginChoice(
+            origins: [
+              ...widget.origins.origins,
+              {'id': _originId, 'label': originLabel(batch) ?? '—'},
+            ],
+          );
     _suppliers = _withCurrent(
       widget.suppliers,
       _supplierId,
@@ -560,6 +590,7 @@ class _BatchFormState extends State<_BatchForm> {
         unitCost: FormFields.parse(_cost.text),
         currency: _currency.text,
         origin: _origin.text,
+        originId: _originId,
         status: _status,
       );
       if (mounted) Navigator.pop(context, online);
@@ -568,7 +599,8 @@ class _BatchFormState extends State<_BatchForm> {
       setState(() {
         _saving = false;
         _error = error.response?.statusCode == 422
-            ? 'Vérifiez l’unicité du lot et la cohérence des dates.'
+            ? stockServerError(error.response?.data) ??
+                  'Vérifiez l’unicité du lot et la cohérence des dates.'
             : error.response == null
             ? 'Pas d’Internet. Le lot n’a pas été enregistré.'
             : 'Enregistrement impossible.';
@@ -608,7 +640,7 @@ class _BatchFormState extends State<_BatchForm> {
                 .toList(),
             onChanged: (value) => _productId = value,
             validator: (value) =>
-                value == null ? 'Sélectionnez un produit.' : null,
+                value == null ? tr('Sélectionnez un produit.') : null,
           ),
           const SizedBox(height: 14),
           TextFormField(
@@ -686,6 +718,13 @@ class _BatchFormState extends State<_BatchForm> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 14),
+          OriginField(
+            choice: _origins,
+            value: _originId,
+            required: widget.batch == null,
+            onChanged: (value) => setState(() => _originId = value),
           ),
           const SizedBox(height: 14),
           TextFormField(

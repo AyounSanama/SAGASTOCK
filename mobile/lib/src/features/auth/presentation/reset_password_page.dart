@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/security/password_policy.dart';
@@ -9,6 +9,7 @@ import '../../../core/widgets/app_password_field.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../data/auth_service.dart';
 import 'auth_page_shell.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page pour écrire un nouveau mot de passe.
 class ResetPasswordPage extends StatefulWidget {
@@ -91,15 +92,16 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
             prefixIcon: Icons.mail_outline,
             validator: (value) => value != null && value.contains('@')
                 ? null
-                : 'Adresse e-mail invalide.',
+                : tr('Adresse e-mail invalide.'),
           ),
           const SizedBox(height: AppSpacing.md),
           AppTextField(
             label: 'Code de réinitialisation',
             controller: _token,
             prefixIcon: Icons.password_outlined,
-            validator: (value) =>
-                value == null || value.trim().isEmpty ? 'Code requis.' : null,
+            validator: (value) => value == null || value.trim().isEmpty
+                ? tr('Code requis.')
+                : null,
           ),
           const SizedBox(height: AppSpacing.md),
           AppPasswordField(
@@ -112,7 +114,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
             label: 'Confirmer le mot de passe',
             controller: _confirmation,
             validator: (value) => value != _password.text
-                ? 'Les mots de passe ne correspondent pas.'
+                ? tr('Les mots de passe ne correspondent pas.')
                 : null,
           ),
           if (_error != null)

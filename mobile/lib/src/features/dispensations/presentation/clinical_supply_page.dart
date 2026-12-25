@@ -1,6 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
@@ -9,12 +10,13 @@ import '../../../core/config/app_config.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'dart:typed_data';
-import '../../../core/files/private_attachment_store.dart';
+import '../../../core/files/photo_vault.dart';
 import '../../../core/access/application_access.dart';
 import '../../../core/access/session_scope.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/refusal_message.dart';
 import '../../../core/widgets/app_date_field.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
@@ -23,6 +25,7 @@ import '../data/dispensation_draft.dart';
 import '../../stocks/presentation/stocks_page.dart' show frenchQuantity;
 import '../../auth/data/auth_service.dart';
 import '../../../core/widgets/app_select_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page des patients, ordonnances et remises.
 class ClinicalSupplyPage extends StatefulWidget {
@@ -298,7 +301,7 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     floatingActionButton: !_canAdd(tabs.index)
         ? null
         : AppFab(
-            tooltip: 'Ajouter',
+            tooltip: tr('Ajouter'),
             onPressed: organizationId == null
                 ? null
                 : () => switch (tabs.index) {
@@ -542,8 +545,13 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
   String? _patientId;
   String? _siteId;
   String? _productId;
-  String? _attachmentPath;
-  String? _attachmentName;
+
+  /// Le numéro de la photo, rangée dans la base chiffrée.
+  String? _photoId;
+
+  /// Vrai quand la remise est partie ou mise en attente : la photo lui
+  /// appartient, on n'y touche plus.
+  bool _photoUsed = false;
   Uint8List? _attachmentPreview;
 
   /// Vrai si la personne peut créer un patient (pas l'Utilisateur du Site).
@@ -567,6 +575,9 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
 
   @override
   void dispose() {
+    // Remise abandonnée : sa photo ne reste pas sur le téléphone.
+    final photo = _photoId;
+    if (photo != null && !_photoUsed) unawaited(PhotoVault().forget(photo));
     _pages.dispose();
     _quantity.dispose();
     super.dispose();
@@ -602,7 +613,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
   /// Dit si l'étape est finie.
   bool _stepComplete(int step) => switch (step) {
     0 => _patientId != null && _siteId != null,
-    1 => _attachmentPath != null,
+    1 => _photoId != null,
     2 => _items.isNotEmpty,
     _ => true,
   };
@@ -617,7 +628,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     if (firstIncomplete != null) {
       _notice(switch (firstIncomplete) {
         0 => 'Sélectionnez un patient et une formation sanitaire.',
-        1 => 'Photographiez ou sélectionnez l’ordonnance.',
+        1 => 'Photographiez l’ordonnance.',
         _ => 'Ajoutez au moins un produit à dispenser.',
       });
       await _pages.animateToPage(
@@ -656,15 +667,14 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
         (_options[list] ?? const []).any((row) => '${row['id']}' == '$id')
         ? '$id'
         : null;
-    final path = photo == null ? null : await persistPrivateAttachment(photo);
     final preview = photo == null ? null : await photo.readAsBytes();
+    final photoId = photo == null ? null : await PhotoVault().keep(photo);
     if (!mounted) return;
     setState(() {
       _siteId = known('sites', draft['site_id']) ?? _siteId;
       _patientId = known('patients', draft['patient_id']) ?? _patientId;
-      if (path != null) {
-        _attachmentPath = path;
-        _attachmentName = photo!.name;
+      if (photoId != null) {
+        _photoId = photoId;
         _attachmentPreview = preview;
       }
     });
@@ -675,14 +685,14 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
       setState(() => _step = 1);
     });
     _notice(
-      path != null
+      photoId != null
           ? 'Photo récupérée : la remise reprend où elle en était.'
           : 'La remise reprend : reprenez la photo de l’ordonnance.',
     );
   }
 
   /// Prend une photo de l'ordonnance.
-  Future<void> _capture(ImageSource source) async {
+  Future<void> _capture() async {
     // Android peut fermer PharmaCare pendant la photo : on garde d'abord
     // la remise en cours pour pouvoir la reprendre.
     await _draft.save(
@@ -690,21 +700,32 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
       siteId: _siteId,
       patientId: _patientId,
     );
-    final selected = await _picker.pickImage(
-      source: source,
-      imageQuality: 88,
-      maxWidth: 2200,
-    );
-    await _draft.clear();
-    if (selected == null) return;
-    final path = await persistPrivateAttachment(selected);
-    final preview = await selected.readAsBytes();
-    if (!mounted) return;
-    setState(() {
-      _attachmentPath = path;
-      _attachmentName = selected.name;
-      _attachmentPreview = preview;
-    });
+    try {
+      // 1 600 points et qualité 70 % : lisible, et environ trois fois plus
+      // légère qu'avant.
+      final selected = await _picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 70,
+        maxWidth: 1600,
+      );
+      await _draft.clear();
+      if (selected == null) return;
+      final preview = await selected.readAsBytes();
+      final photoId = await PhotoVault().keep(selected);
+      if (!mounted) {
+        await PhotoVault().forget(photoId);
+        return;
+      }
+      final previous = _photoId;
+      setState(() {
+        _photoId = photoId;
+        _attachmentPreview = preview;
+      });
+      if (previous != null) await PhotoVault().forget(previous);
+    } catch (_) {
+      await _draft.clear();
+      _notice('La photo n’a pas pu être prise. Réessayez.');
+    }
   }
 
   /// Crée un patient sans quitter la remise.
@@ -828,8 +849,8 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
         'site_id': _siteId,
         'dispensed_at': DateTime.now().toUtc().toIso8601String(),
         'allow_partial': false,
-        '_attachment_path': _attachmentPath,
-        '_attachment_name': _attachmentName ?? 'ordonnance.jpg',
+        '_attachment_id': _photoId,
+        '_attachment_name': 'ordonnance.jpg',
         'items': _items
             .map(
               (item) => {
@@ -839,6 +860,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
             )
             .toList(),
       });
+      _photoUsed = true;
       if (!mounted) return;
       _notice(
         online
@@ -848,11 +870,14 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
       Navigator.pop(context, true);
     } on DioException catch (error) {
       final response = error.response?.data;
-      _notice(
-        response is Map && response['message'] != null
-            ? '${response['message']}'
-            : 'La dispensation n’a pas pu être enregistrée.',
-      );
+      if (mounted) {
+        showRefusal(
+          context,
+          response is Map && response['message'] != null
+              ? '${response['message']}'
+              : 'La dispensation n’a pas pu être enregistrée.',
+        );
+      }
     } catch (_) {
       // Autre souci (ex. : photo illisible) : on le dit au lieu de ne rien
       // faire.
@@ -975,7 +1000,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
   /// L'étape « Ordonnance ».
   Widget _prescriptionStep() => _stepBody(
     'Scanner / Photographier l’ordonnance',
-    'La photo est conservée dans l’espace privé de PharmaCare.',
+    'La photo est chiffrée sur ce téléphone, puis effacée après son envoi.',
     [
       Container(
         height: 280,
@@ -997,24 +1022,11 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
             : Image.memory(_attachmentPreview!, fit: BoxFit.contain),
       ),
       const SizedBox(height: 14),
-      Row(
-        children: [
-          Expanded(
-            child: AppButton.primary(
-              label: 'Caméra',
-              icon: Icons.camera_alt_outlined,
-              onPressed: () => _capture(ImageSource.camera),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: AppButton.secondary(
-              label: 'Galerie',
-              icon: Icons.image_outlined,
-              onPressed: () => _capture(ImageSource.gallery),
-            ),
-          ),
-        ],
+      AppButton.primary(
+        label: _photoId == null ? 'Prendre la photo' : 'Reprendre la photo',
+        icon: Icons.camera_alt_outlined,
+        expanded: true,
+        onPressed: _capture,
       ),
     ],
   );
@@ -1094,7 +1106,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
       ListTile(
         leading: const Icon(Icons.description_outlined),
         title: const Text('Ordonnance'),
-        subtitle: Text(_attachmentName ?? 'Photo enregistrée'),
+        subtitle: const Text('Photo enregistrée'),
       ),
       ListTile(
         leading: const Icon(Icons.medication_outlined),
@@ -1733,7 +1745,7 @@ Widget field(
   validator:
       check ??
       (v) => required && (v == null || v.trim().isEmpty)
-          ? 'Champ obligatoire.'
+          ? tr('Champ obligatoire.')
           : null,
 );
 Widget drop(
@@ -1754,7 +1766,7 @@ Widget drop(
       )
       .toList(),
   onChanged: changed,
-  validator: (v) => v == null ? 'Sélection obligatoire.' : null,
+  validator: (v) => v == null ? tr('Sélection obligatoire.') : null,
 );
 
 /// Une copie complète d'une saisie (listes comprises), gardée avant l'envoi

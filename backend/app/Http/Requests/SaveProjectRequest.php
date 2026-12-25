@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Services\AccountCountryService;
+use App\Support\EnglishTexts;
 use App\Support\AccountFields;
 use App\Models\Mission;
 use App\Models\Organization;
@@ -51,9 +52,13 @@ class SaveProjectRequest extends FormRequest
         if (! $this->filled('status')) {
             $this->merge(['status' => $this->has('is_active') && ! $this->boolean('is_active') ? 'suspended' : 'active']);
         }
-        foreach (['admin', 'donor_ids', 'program_ids'] as $key) {
+        if ($this->has('admin') && in_array($this->input('admin'), ['', null], true)) {
+            $this->request->remove('admin');
+        }
+        // Une liste montrée mais sans case cochée veut dire « aucun » : on la garde, vide.
+        foreach (['donor_ids', 'program_ids'] as $key) {
             if ($this->has($key) && in_array($this->input($key), ['', null], true)) {
-                $this->request->remove($key);
+                $this->merge([$key => []]);
             }
         }
         // Section « Admin Projet » facultative : un bloc entièrement vide est ignoré.
@@ -115,7 +120,7 @@ class SaveProjectRequest extends FormRequest
     /** Le nom français de chaque champ. */
     public function attributes(): array
     {
-        return [
+        return EnglishTexts::translated([
             'implementing_partner' => 'organisation / programme de mise en œuvre',
             'donor_reference_code' => 'code bailleur',
             'moh_program_code' => 'code programme MoH',
@@ -126,7 +131,7 @@ class SaveProjectRequest extends FormRequest
             'order_period_months' => 'périodicité de commande',
             'delivery_lead_time_months' => 'délai de livraison',
             'safety_stock_months' => 'stock de sécurité',
-        ];
+        ]);
     }
 
     /** Dernières vérifications, une fois que tout est bien écrit. */

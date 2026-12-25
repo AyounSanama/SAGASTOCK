@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -8,6 +8,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 
 import '../data/organization_service.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page des projets d'une organisation.
 class ProjectsPage extends StatefulWidget {
@@ -82,14 +83,16 @@ class _ProjectsPageState extends State<ProjectsPage> {
               TextFormField(
                 controller: code,
                 decoration: const InputDecoration(labelText: 'Code projet'),
-                validator: (value) =>
-                    value?.trim().isEmpty == true ? 'Champ obligatoire' : null,
+                validator: (value) => value?.trim().isEmpty == true
+                    ? tr('Champ obligatoire')
+                    : null,
               ),
               TextFormField(
                 controller: name,
                 decoration: const InputDecoration(labelText: 'Nom'),
-                validator: (value) =>
-                    value?.trim().isEmpty == true ? 'Champ obligatoire' : null,
+                validator: (value) => value?.trim().isEmpty == true
+                    ? tr('Champ obligatoire')
+                    : null,
               ),
               TextFormField(
                 controller: description,
@@ -147,7 +150,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       appBar: AppBar(title: Text(widget.missionName)),
       floatingActionButton: AppFab(
         onPressed: _create,
-        tooltip: 'Ajouter un projet',
+        tooltip: tr('Ajouter un projet'),
       ),
       body: RefreshIndicator(
         onRefresh: _load,

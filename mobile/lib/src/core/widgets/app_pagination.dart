@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 
 import '../theme/app_tokens.dart';
 import 'app_button.dart';
+import '../localization/app_texts.dart';
 
 /// Les boutons « page précédente » et « page suivante ».
 class AppPagination extends StatelessWidget {
@@ -18,13 +19,13 @@ class AppPagination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Pagination, page $currentPage sur $totalPages',
+    label: tr('Pagination, page $currentPage sur $totalPages'),
     child: Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         AppIconButton(
           icon: Icons.chevron_left,
-          tooltip: 'Page précédente',
+          tooltip: tr('Page précédente'),
           onPressed: currentPage > 1
               ? () => onPageChanged(currentPage - 1)
               : null,
@@ -38,7 +39,7 @@ class AppPagination extends StatelessWidget {
         ),
         AppIconButton(
           icon: Icons.chevron_right,
-          tooltip: 'Page suivante',
+          tooltip: tr('Page suivante'),
           onPressed: currentPage < totalPages
               ? () => onPageChanged(currentPage + 1)
               : null,

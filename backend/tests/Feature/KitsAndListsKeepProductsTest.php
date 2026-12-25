@@ -41,6 +41,8 @@ class KitsAndListsKeepProductsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Les kits sont masqués en vrai : on les rallume ici pour garder leur code testé.
+        config(['pharmacare_v1.features.kits' => true]);
         $this->seed(DatabaseSeeder::class);
         $this->organization = Organization::create(['code' => 'ORG', 'name' => 'Organisation']);
         $mission = Mission::create(['organization_id' => $this->organization->id, 'country_id' => Country::where('iso2', 'CM')->firstOrFail()->id, 'code' => 'MIS', 'name' => 'Mission', 'is_active' => true]);
@@ -127,6 +129,34 @@ class KitsAndListsKeepProductsTest extends TestCase
         $second = $list->versions()->where('version_number', 2)->firstOrFail();
         $kept = $second->products->firstWhere('code', 'P25')->pivot;
         $this->assertSame([2, ['x' => 1], 4.0, 40.0, 'Froid'], [$second->products->count(), $second->configuration, (float) $kept->minimum_quantity, (float) $kept->maximum_quantity, $kept->notes]);
+    }
+
+    /** Kits masqués : plus aucun bouton, plus aucune adresse, et les kits enregistrés restent. */
+    public function test_hidden_kits_are_nowhere_and_nothing_is_lost(): void
+    {
+        $kit = $this->kit();
+        config(['pharmacare_v1.features.kits' => false]);
+        $this->actingAs($this->manager);
+
+        $this->get("{$this->url}?section=kits")->assertForbidden();
+        $this->get('/kits')->assertForbidden();
+        $this->post("{$this->url}/kits", ['code' => 'NEUF', 'name' => 'Neuf'])->assertForbidden();
+        $this->delete("{$this->url}/kits/{$kit->id}")->assertForbidden();
+        $this->postJson("/api/v1{$this->apiPath()}/kits", ['code' => 'NEUF', 'name' => 'Neuf'])->assertForbidden();
+        foreach (['lists', 'batches', 'products'] as $section) {
+            $this->get("{$this->url}?section={$section}")->assertOk()
+                ->assertDontSee('section=kits', false)->assertDontSee('kit-sheet', false)->assertDontSee('Créer un kit');
+        }
+        $this->get('/standard-lists')->assertDontSee(route('modules.kits'), false);
+
+        $this->assertDatabaseHas('kits', ['id' => $kit->id, 'deleted_at' => null]);
+        $this->assertDatabaseMissing('kits', ['code' => 'NEUF']);
+    }
+
+    /** L'adresse du catalogue, sans le nom du site. */
+    private function apiPath(): string
+    {
+        return parse_url($this->url, PHP_URL_PATH);
     }
 
     /** Sans le droit, on lit les kits mais aucun bouton n'est montré, et le serveur refuse. */

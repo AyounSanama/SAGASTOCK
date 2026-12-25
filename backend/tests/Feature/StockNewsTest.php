@@ -41,6 +41,7 @@ class StockNewsTest extends TestCase
     {
         $mission = Mission::create(['organization_id' => $this->organization->id, 'country_id' => Country::where('iso2', 'CM')->firstOrFail()->id, 'code' => $code, 'name' => "Coordination $code", 'is_active' => true]);
         $project = Project::create(['organization_id' => $this->organization->id, 'mission_id' => $mission->id, 'code' => "P-$code", 'name' => "Projet $code", 'order_period_months' => 3, 'delivery_lead_time_months' => 1, 'safety_stock_months' => 1]);
+        $this->giveDonor($project);
         $facility = HealthFacility::create(['organization_id' => $this->organization->id, 'mission_id' => $mission->id, 'code' => "CSI-$code", 'name' => "CSI $code", 'facility_type' => 'health_center', 'validation_status' => HealthFacility::STATUS_VALIDATED, 'is_active' => true]);
         $facility->projects()->sync([$project->id]);
 

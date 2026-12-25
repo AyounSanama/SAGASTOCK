@@ -7,7 +7,7 @@
     $tone = ['ok' => 'success', 'late' => 'info', 'never' => 'neutral', 'failed' => 'danger', 'suspended' => 'danger'];
     $refused = $board['refused']->count();
     // « il y a 2 heures ». Une personne qui travaille seulement sur le site n'a pas de téléphone relié.
-    $ago = fn ($moment) => $moment ? $moment->locale('fr')->diffForHumans() : 'aucun téléphone';
+    $ago = fn ($moment) => $moment ? $moment->locale(app()->getLocale())->diffForHumans() : 'aucun téléphone';
     $when = fn ($moment) => $moment->local()->format('d/m/Y à H:i');
 @endphp
 @include('dashboard.partials.styles')

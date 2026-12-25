@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Concerns;
 
-use Illuminate\Http\Request;
 use App\Support\FormFields;
+use Illuminate\Http\Request;
 
 /** Lit le motif écrit par l’utilisateur. */
 trait ReadsRefusalReason

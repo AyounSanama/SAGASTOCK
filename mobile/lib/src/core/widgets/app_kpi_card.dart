@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../localization/app_texts.dart';
+import '../localization/material.dart';
 
 import '../theme/app_tokens.dart';
 
@@ -37,7 +38,7 @@ class AppKpiCard extends StatelessWidget {
     final color = _color;
     return Semantics(
       button: onTap != null,
-      label: '$label : $value',
+      label: '${tr(label)} : ${tr(value)}',
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.lg),

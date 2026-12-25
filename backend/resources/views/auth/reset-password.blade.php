@@ -1,6 +1,6 @@
 {{-- Page pour écrire un nouveau mot de passe. --}}
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nouveau mot de passe · PharmaCare</title>@include('components.auth-styles')@include('components.assets')
+<html lang="{{ app()->getLocale() }}" translate="no" class="notranslate"><head><meta charset="utf-8"><x-no-browser-translation /><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nouveau mot de passe · PharmaCare</title>@include('components.auth-styles')@include('components.assets')
 </head>
 <body class="auth-page"><main class="auth-card" aria-labelledby="reset-title">
  <header class="auth-brand"><img class="auth-logo" src="{{ asset('images/pharmacare-logo.png') }}" alt="Logo PharmaCare"><h1 id="reset-title" class="auth-wordmark"><span>Pharma</span><strong>Care</strong></h1><p>Choisissez un nouveau mot de passe sécurisé.</p></header>

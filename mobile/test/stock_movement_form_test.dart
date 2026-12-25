@@ -1,6 +1,7 @@
 import 'package:sagastock_mobile/src/features/stocks/presentation/stocks_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sagastock_mobile/src/features/stocks/data/stock_origin.dart';
 import 'package:sagastock_mobile/src/features/stocks/presentation/stock_movement_form.dart';
 
 /// Signalé le 22/12/2026 : impossible de choisir le médicament et le lot
@@ -29,7 +30,12 @@ void main() {
   ];
 
   /// Ouvre le formulaire ; [sent] reçoit ce qui part au serveur.
-  Future<void> open(WidgetTester tester, Map<String, Object?> sent) async {
+  Future<void> open(
+    WidgetTester tester,
+    Map<String, Object?> sent, {
+    Map<String, OriginChoice> origins = const {},
+    List<Map<String, dynamic>>? lots,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(420, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -37,7 +43,8 @@ void main() {
         home: Scaffold(
           body: StockMovementForm(
             sites: sites,
-            batches: batches,
+            batches: lots ?? batches,
+            origins: origins,
             products: products,
             onSubmit:
                 ({
@@ -49,6 +56,7 @@ void main() {
                   productId,
                   newBatchNumber,
                   newBatchExpiresOn,
+                  originId,
                 }) async {
                   sent.addAll({
                     'site': siteId,
@@ -58,6 +66,7 @@ void main() {
                     'product': productId,
                     'number': newBatchNumber,
                     'expires': newBatchExpiresOn,
+                    'origin': originId,
                   });
                 },
           ),
@@ -161,6 +170,113 @@ void main() {
     expect(find.text('Numéro du nouveau lot'), findsOneWidget);
   });
 
+  /// Remplit une entrée avec un nouveau lot, sans l'origine.
+  Future<void> newLot(WidgetTester tester) async {
+    await choose(
+      tester,
+      'Site de stockage / dispensation',
+      'Pharmacie · CSI Dogba',
+    );
+    await choose(tester, 'Nature du mouvement', 'Stock initial');
+    await choose(tester, 'Médicament / produit médical', 'Paracétamol · PARA');
+    await choose(tester, 'Lot', '＋ Nouveau lot');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Numéro du nouveau lot'),
+      'L-1',
+    );
+    await tester.tap(find.text('Choisir une date'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextFormField, 'Quantité'), '9');
+  }
+
+  const two = [
+    {'id': 'or1', 'label': 'ONG / NGOSSO'},
+    {'id': 'or2', 'label': 'ONG / UNICEF'},
+  ];
+
+  testWidgets('deux origines possibles : il faut choisir', (tester) async {
+    final sent = <String, Object?>{};
+    await open(tester, sent, origins: {'s1': const OriginChoice(origins: two)});
+    await newLot(tester);
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    expect(sent, isEmpty);
+    expect(
+      find.text('Choisissez l’origine (ONG/Bailleur) de ces boîtes.'),
+      findsOneWidget,
+    );
+    await choose(tester, 'Origine (ONG/Bailleur) *', 'ONG / UNICEF');
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    expect(sent['origin'], 'or2');
+  });
+
+  testWidgets('une seule origine : elle est déjà mise', (tester) async {
+    final sent = <String, Object?>{};
+    await open(
+      tester,
+      sent,
+      origins: {
+        's1': OriginChoice(origins: two.take(1).toList(), defaultId: 'or1'),
+      },
+    );
+    await newLot(tester);
+    expect(find.text('ONG / NGOSSO'), findsOneWidget);
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    expect(sent['origin'], 'or1');
+  });
+
+  testWidgets('sans bailleur, rien ne part', (tester) async {
+    const problem =
+        'Le bailleur du projet manque : demandez à la Coordination de le renseigner.';
+    final sent = <String, Object?>{};
+    await open(
+      tester,
+      sent,
+      origins: {'s1': const OriginChoice(problem: problem)},
+    );
+    await newLot(tester);
+    expect(find.text(problem), findsOneWidget);
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    expect(sent, isEmpty);
+  });
+
+  testWidgets('un lot connu montre son origine et ne la redemande pas', (
+    tester,
+  ) async {
+    final sent = <String, Object?>{};
+    await open(
+      tester,
+      sent,
+      origins: {'s1': const OriginChoice(origins: two)},
+      lots: [
+        {
+          ...batches.first,
+          'origin_id': 'or2',
+          'stock_origin': {'id': 'or2', 'label': 'ONG / UNICEF'},
+        },
+      ],
+    );
+    await choose(
+      tester,
+      'Site de stockage / dispensation',
+      'Pharmacie · CSI Dogba',
+    );
+    await choose(tester, 'Nature du mouvement', 'Autre entrée');
+    await choose(tester, 'Médicament / produit médical', 'Amoxicilline · AMOX');
+    await choose(tester, 'Lot', 'A-1 (ONG / UNICEF) · expire le 31/01/2027');
+    expect(find.text('Origine (ONG/Bailleur) *'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextFormField, 'Quantité'), '2');
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    expect(sent['batch'], 'b2');
+    expect(sent['origin'], isNull);
+  });
+
   testWidgets('une erreur inattendue rend le bouton Valider utilisable', (
     tester,
   ) async {
@@ -184,6 +300,7 @@ void main() {
                   productId,
                   newBatchNumber,
                   newBatchExpiresOn,
+                  originId,
                 }) async {
                   calls++;
                   throw StateError('panne');

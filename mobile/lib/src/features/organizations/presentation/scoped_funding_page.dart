@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
 import '../../../core/widgets/app_button.dart';
@@ -10,6 +10,7 @@ import '../../auth/data/auth_service.dart';
 import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
 import '../../../core/widgets/app_search_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Ce que la page montre : les bailleurs ou les programmes.
 enum FundingSection { donors, programs }
@@ -332,7 +333,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
 
   /// Rappelle qu'une case est obligatoire.
   static String? _required(String? value) =>
-      value?.trim().isEmpty == true ? 'Champ obligatoire' : null;
+      value?.trim().isEmpty == true ? tr('Champ obligatoire') : null;
 
   @override
   Widget build(BuildContext context) {

@@ -30,6 +30,7 @@ class ApplicationNavigationService
         ['key' => 'inventory-orders', 'label' => 'Inventaires', 'route' => 'modules.inventories', 'path' => '/inventories', 'icon' => 'inventories', 'permission' => 'inventories.view'],
         ['key' => 'inventories', 'label' => 'Inventaires', 'route' => 'modules.inventories', 'path' => '/inventories', 'icon' => 'inventories', 'permission' => 'inventories.view'],
         ['key' => 'orders', 'label' => 'Commandes', 'route' => 'modules.orders', 'path' => '/orders', 'icon' => 'orders', 'permission' => 'orders.view'],
+        ['key' => 'analyses', 'label' => 'Analyses', 'route' => 'modules.analyses', 'path' => '/analyses', 'icon' => 'analyses', 'permission' => 'reports.view'],
         ['key' => 'reports', 'label' => 'Rapports', 'route' => 'modules.reports', 'path' => '/reports', 'icon' => 'reports', 'permission' => 'reports.view'],
         ['key' => 'synchronization', 'label' => 'Synchronisation', 'route' => 'modules.synchronization', 'path' => '/synchronization', 'icon' => 'synchronization', 'permission' => 'synchronization.view'],
         ['key' => 'settings', 'label' => 'Paramètres organisation', 'route' => 'modules.settings', 'path' => '/settings', 'icon' => 'settings', 'permission' => 'settings.view'],
@@ -120,7 +121,7 @@ class ApplicationNavigationService
             GovernanceService::SITE_ADMIN,
             GovernanceService::SITE_USER => [
                 'dashboard', 'standard-lists', 'stocks', 'receipts', 'dispensing',
-                'inventory-orders', 'reports', 'synchronization', 'profile',
+                'inventory-orders', 'analyses', 'reports', 'synchronization', 'profile',
             ],
             default => null,
         };

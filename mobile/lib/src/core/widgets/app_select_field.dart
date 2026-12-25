@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 
 import '../localization/app_texts.dart';
 import '../text/plain_text.dart';
@@ -88,7 +88,11 @@ class AppSelectField<T> extends StatelessWidget {
               enabled: enabled,
               suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
             ),
-            child: selected?.child ?? hint,
+            // La même écriture que la liste courte, juste à côté.
+            child: DefaultTextStyle.merge(
+              style: Theme.of(context).textTheme.titleMedium,
+              child: selected?.child ?? hint ?? const SizedBox.shrink(),
+            ),
           ),
         );
       },
@@ -98,7 +102,7 @@ class AppSelectField<T> extends StatelessWidget {
 
 /// Retrouve le texte affiché par une ligne, pour chercher dedans.
 String choiceLabel(Widget? widget) => switch (widget) {
-  Text(:final data) => data ?? '',
+  Text(:final data) => tr(data),
   Flex(:final children) =>
     children.map(choiceLabel).where((text) => text.isNotEmpty).join(' '),
   Flexible(:final child) => choiceLabel(child),

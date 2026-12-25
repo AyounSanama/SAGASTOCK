@@ -136,7 +136,6 @@ class _FakeService implements CoordinationService {
         'sync_label': 'Échec de synchro',
       },
     ],
-    'analyses_available': false,
   };
 
   @override
@@ -275,7 +274,7 @@ void main() {
   });
 
   testWidgets(
-    'tableau de bord : chiffres réels FOSA et synchro, le reste annoncé (maquette 08)',
+    'tableau de bord : chiffres réels FOSA et synchro (maquette 08)',
     (tester) async {
       tester.view.physicalSize = const Size(390 * 3, 844 * 3);
       tester.view.devicePixelRatio = 3;
@@ -290,10 +289,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('14 / 17'), findsOneWidget);
-      expect(
-        find.text('Disponible avec les analyses de base'),
-        findsNWidgets(3),
-      );
+      // Sans le droit de voir les rapports : aucun chiffre du stock (lot A5).
+      expect(find.text('Produits en rupture'), findsNothing);
       expect(find.text('3 FOSA attendent votre validation'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Échec de synchro'),

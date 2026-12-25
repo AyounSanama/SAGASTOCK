@@ -36,6 +36,12 @@ abstract final class AppConfig {
   static const skipPin =
       bool.fromEnvironment('SKIP_PIN') && environment != 'production';
 
+  /// VERSION D'ESSAI SEULEMENT : la porte de l'ordinateur ouverte au Wi-Fi.
+  /// 0 = l'application ne cherche pas l'ordinateur. Toujours 0 en production.
+  static const localServerPort = environment == 'production'
+      ? 0
+      : int.fromEnvironment('LOCAL_SERVER_PORT');
+
   /// Délais réseau. Production : 5 s (connexion) / 12 s (réponse).
   /// Versions de test : 10 s / 60 s, car le serveur de démonstration sur le PC
   /// peut mettre près de 50 s à répondre au premier appel quand le PC est chargé.

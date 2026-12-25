@@ -1,11 +1,12 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page des bailleurs d'un projet.
 class FundingPage extends StatefulWidget {
@@ -79,14 +80,16 @@ class _FundingPageState extends State<FundingPage> {
               TextFormField(
                 controller: code,
                 decoration: const InputDecoration(labelText: 'Code'),
-                validator: (value) =>
-                    value?.trim().isEmpty == true ? 'Champ obligatoire' : null,
+                validator: (value) => value?.trim().isEmpty == true
+                    ? tr('Champ obligatoire')
+                    : null,
               ),
               TextFormField(
                 controller: name,
                 decoration: const InputDecoration(labelText: 'Nom'),
-                validator: (value) =>
-                    value?.trim().isEmpty == true ? 'Champ obligatoire' : null,
+                validator: (value) => value?.trim().isEmpty == true
+                    ? tr('Champ obligatoire')
+                    : null,
               ),
             ],
           ),

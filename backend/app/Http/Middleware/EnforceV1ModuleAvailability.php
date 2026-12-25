@@ -34,6 +34,11 @@ class EnforceV1ModuleAvailability
             return $this->refuse($request);
         }
 
+        // Les kits : masqués pour tout le monde (porteur, 26/12/2026). La page et ses adresses sont fermées.
+        if (! config('pharmacare_v1.features.kits') && $this->isKitsPath($request, $path)) {
+            return $this->refuse($request);
+        }
+
         // FOSA : menu « Produits » masqué (P-07). L'API catalogue reste ouverte :
         // le mobile en a besoin pour la dispensation, les entrées et l'inventaire.
         if ($path === 'products' && self::hidesProductsPage($role)) {
@@ -61,6 +66,16 @@ class EnforceV1ModuleAvailability
         if ($this->isInfrastructurePath($path) || $this->isAllowed($request, $role, $path)) return $next($request);
 
         return $this->refuse($request);
+    }
+
+    /** Vrai si l’adresse sert aux kits : leur page, ou un de leurs boutons. */
+    private function isKitsPath(Request $request, string $path): bool
+    {
+        if ($path === 'kits' || preg_match('#^(?:api/v1/)?organizations/[^/]+/catalog/kits(?:/|$)#', $path)) {
+            return true;
+        }
+
+        return $request->query('section') === 'kits' && preg_match('#^organizations/[^/]+/catalog$#', $path) === 1;
     }
 
     /** Répond que ce module n’est pas encore ouvert. */

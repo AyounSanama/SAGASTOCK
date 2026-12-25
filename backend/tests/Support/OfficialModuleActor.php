@@ -38,6 +38,8 @@ trait OfficialModuleActor
             ['organization_id' => $organization->id, 'code' => 'P-'.$organization->code],
             ['mission_id' => $mission->id, 'name' => 'Projet'],
         );
+        // Sans bailleur, rien ne pourrait entrer en stock.
+        $this->giveDonor($project);
         foreach ($facilities as $facility) {
             $facility->projects()->syncWithoutDetaching([$project->id]);
         }

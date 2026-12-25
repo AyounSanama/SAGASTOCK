@@ -108,6 +108,10 @@ services:
     ports:
       # Adresse à ouvrir : http://localhost:8090
       - "127.0.0.1:${PHARMACARE_PORT:-8090}:8080"
+      # ESSAIS SANS CÂBLE : la porte du téléphone, par le Wi-Fi (lot R1).
+      # Fermée au Wi-Fi tant que PHARMACARE_WIFI=0.0.0.0 n'est pas écrit dans
+      # le fichier .env à côté de celui-ci. Jamais sur un vrai serveur.
+      - "${PHARMACARE_WIFI:-127.0.0.1}:8091:8081"
     # Les dossiers que le portier peut voir, toujours en lecture seule.
     volumes:
       # Les fichiers publics : images et couleurs.

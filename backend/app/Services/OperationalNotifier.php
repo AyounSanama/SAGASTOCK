@@ -102,6 +102,18 @@ class OperationalNotifier
         });
     }
 
+    /** Une réception est refusée : on prévient celui qui l'a saisie. Le motif se lit sur la réception. */
+    public function receiptRefused(Receipt $receipt): void
+    {
+        $this->safely(fn () => $this->send($this->people([$receipt->created_by]), [
+            'title' => 'Réception refusée',
+            'message' => "La réception {$receipt->reference} a été refusée. Ouvrez-la pour lire le motif.",
+            'category' => 'receipt',
+            'action_path' => '/receipts',
+            'subject_id' => $receipt->id,
+        ]));
+    }
+
     /**
      * Du stock est ajouté à la main (« Nouveau mouvement »).
      *

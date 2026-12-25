@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 
 import '../data/never_loaded.dart';
 import '../localization/app_texts.dart';

@@ -97,8 +97,13 @@ class ProjectProvisioningService
             $supplyChanged = $project->isDirty(self::SUPPLY_FIELDS);
             $project->save();
 
-            $project->donors()->sync($data['donor_ids'] ?? []);
-            $project->programs()->sync($data['program_ids'] ?? []);
+            // Un formulaire qui ne montre pas le bailleur ne l'enlève pas.
+            if (array_key_exists('donor_ids', $data)) {
+                $project->donors()->sync($data['donor_ids'] ?? []);
+            }
+            if (array_key_exists('program_ids', $data)) {
+                $project->programs()->sync($data['program_ids'] ?? []);
+            }
             if ($supplyChanged) {
                 $this->recordSupplySettings($project, $actorId);
             }

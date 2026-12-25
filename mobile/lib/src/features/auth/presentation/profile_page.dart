@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_button.dart';
 import '../data/auth_service.dart';

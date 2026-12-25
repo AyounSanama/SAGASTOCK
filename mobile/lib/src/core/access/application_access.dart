@@ -156,6 +156,13 @@ abstract final class ApplicationAccess {
       'permission': 'orders.view',
     },
     {
+      'key': 'analyses',
+      'label': 'Analyses',
+      'path': '/analyses',
+      'icon': 'analyses',
+      'permission': 'reports.view',
+    },
+    {
       'key': 'reports',
       'label': 'Rapports',
       'path': '/reports',
@@ -248,7 +255,8 @@ abstract final class ApplicationAccess {
         '/standard-lists',
         // Valider ou refuser les inventaires de ses FOSA (porteur, 24/12/2026).
         '/inventories',
-        // Les rapports de ses FOSA (porteur, 23/12/2026).
+        // Les analyses et les rapports de ses FOSA (porteur, 23 et 25/12/2026).
+        '/analyses',
         '/reports',
         '/notifications',
         '/profile',
@@ -261,7 +269,8 @@ abstract final class ApplicationAccess {
         '/standard-lists',
         // Valider ou refuser les inventaires de ses FOSA (porteur, 22/12/2026).
         '/inventories',
-        // Les rapports de ses FOSA (porteur, 23/12/2026).
+        // Les analyses et les rapports de ses FOSA (porteur, 23 et 25/12/2026).
+        '/analyses',
         '/reports',
         '/notifications',
         '/profile',
@@ -307,6 +316,7 @@ abstract final class ApplicationAccess {
         'projects',
         'standard-lists',
         'inventories',
+        'analyses',
         'reports',
         'profile',
       },
@@ -317,6 +327,7 @@ abstract final class ApplicationAccess {
         'users',
         'standard-lists',
         'inventories',
+        'analyses',
         'reports',
         'profile',
       },
@@ -378,6 +389,7 @@ abstract final class ApplicationAccess {
       '/dispensations': 'dispensing.view',
       '/inventories': 'inventories.view',
       '/orders': 'orders.view',
+      '/analyses': 'reports.view',
       '/reports': 'reports.view',
       '/project-settings': 'project_settings.view',
       '/site-settings': 'site_settings.view',

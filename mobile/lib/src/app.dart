@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/database/local_database_gate.dart';
 import 'core/localization/app_locale.dart';
 import 'core/security/app_lock_gate.dart';
 import 'core/theme/app_appearance.dart';
@@ -76,7 +77,12 @@ class _SagaStockAppState extends State<SagaStockApp>
     theme: AppColors.dark ? AppTheme.dark : AppTheme.light,
     routerConfig: widget.router,
     // S-03 : verrouillage par PIN et reconnexion sans perte de données.
-    builder: (context, child) =>
-        AppLockGate(router: widget.router, child: child ?? const SizedBox()),
+    // Lot C1 : un message clair si la base chiffrée ne peut pas s'ouvrir.
+    builder: (context, child) => LocalDatabaseGate(
+      child: AppLockGate(
+        router: widget.router,
+        child: child ?? const SizedBox(),
+      ),
+    ),
   );
 }

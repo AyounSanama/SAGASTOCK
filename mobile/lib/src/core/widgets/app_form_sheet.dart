@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 import '../theme/app_tokens.dart';
+import '../localization/app_texts.dart';
 
 /// La fenêtre pour créer ou modifier, au centre de l'écran sur tous les appareils.
 Future<T?> showAppFormSheet<T>({
@@ -138,7 +139,7 @@ class PharmaCareCenteredFormSheet extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Fermer',
+                  tooltip: tr('Fermer'),
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close),
                 ),

@@ -1,21 +1,33 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../notifications/presentation/notification_bell.dart';
 import '../../../core/connectivity/connectivity_service.dart';
+import '../../../core/connectivity/server_status.dart';
+import '../../../core/localization/app_texts.dart';
 import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/widgets/banner_menu_button.dart';
 import '../../../core/widgets/dashboard_parts.dart';
+import '../../analyses/data/stock_analysis_service.dart';
+import '../../analyses/presentation/stock_figures.dart';
 import '../data/coordination_service.dart';
 
 /// AM-172 — Tableau de bord mobile de la Coordination (maquette 08) : chiffres
-/// réels pour les FOSA et la synchronisation ; ruptures et péremptions
-/// « Disponible avec les analyses de base » (niveau 9), jamais de chiffre inventé.
+/// réels pour les FOSA, la synchronisation et le stock (lot A5) ; jamais de
+/// chiffre inventé.
 class CoordinationDashboardPage extends StatefulWidget {
-  const CoordinationDashboardPage({this.service, this.connectivity, super.key});
+  const CoordinationDashboardPage({
+    this.service,
+    this.stock,
+    this.connectivity,
+    super.key,
+  });
+
+  /// Pour les tests : remplace la lecture des analyses.
+  final StockAnalysisService? stock;
 
   final CoordinationService? service;
   final ConnectivityService? connectivity;
@@ -30,23 +42,50 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage>
     with RefreshAfterSync {
   late final CoordinationService _service =
       widget.service ?? CoordinationService();
+  late final StockAnalysisService _stock =
+      widget.stock ?? StockAnalysisService();
   late final ConnectivityService _connectivity =
       widget.connectivity ?? ConnectivityService();
   Map<String, dynamic> _data = const {};
   bool _online = true;
+
+  /// L'état du serveur s'il est connu, sinon celui du réseau.
+  ServerState get _server =>
+      ServerStatus.shared.state.value ??
+      (_online ? ServerState.online : ServerState.offline);
+
   bool _loading = true;
 
-  static const _later = 'Disponible avec les analyses de base';
+  /// Les chiffres du stock (rien tant qu'ils ne sont pas arrivés).
+  StockAnalysis? _analysis;
+
+  /// Faux si le droit de voir les rapports est éteint : pas de chiffres.
+  bool _showStock = false;
+
+  /// Lit les chiffres du stock à part : l'accueil ne les attend pas.
+  Future<void> _loadStock() async {
+    try {
+      final allowed = await _stock.allowed();
+      if (mounted) setState(() => _showStock = allowed);
+      if (!allowed) return;
+      final analysis = await _stock.load();
+      if (mounted) setState(() => _analysis = analysis);
+    } catch (_) {
+      // Pas de réponse : les cartes gardent ce qu'elles montraient.
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     refreshWhenStockMoves(_load);
+    refreshWhenOnline(_load);
     _load();
   }
 
   /// Charge ce que l'écran doit montrer.
   Future<void> _load() async {
+    _loadStock();
     setState(() => _loading = true);
     try {
       final online = await _connectivity.hasNetwork;
@@ -114,11 +153,11 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage>
                           if (_data.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
-                              _online
+                              _server == ServerState.online
                                   ? 'Données au ${dashboardStamp(_data['generated_at'])}'
-                                  : 'Hors ligne, données au ${dashboardStamp(_data['generated_at'])}',
+                                  : '${_server.opening}, données au ${dashboardStamp(_data['generated_at'])}',
                               style: TextStyle(
-                                color: _online
+                                color: _server == ServerState.online
                                     ? AppColors.sidebarSuccess
                                     : AppColors.sidebarText,
                                 fontSize: 13,
@@ -160,21 +199,8 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage>
                     : [
                         DashboardKpiGrid(
                           children: [
-                            const DashboardKpi(
-                              label: 'Produits en rupture',
-                              value: '—',
-                              note: _later,
-                            ),
-                            const DashboardKpi(
-                              label: 'Produits en pré-rupture',
-                              value: '—',
-                              note: _later,
-                            ),
-                            const DashboardKpi(
-                              label: 'Lots à risque de péremption',
-                              value: '—',
-                              note: _later,
-                            ),
+                            if (_showStock)
+                              ...stockFigureCards(context, _analysis),
                             DashboardKpi(
                               label: 'FOSA validées',
                               value:
@@ -243,6 +269,22 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage>
                               ),
                           ],
                         ),
+                        if (_showStock && _analysis != null) ...[
+                          const SizedBox(height: 14),
+                          DashboardPanel(
+                            title: tr('Stock par projet'),
+                            children: [
+                              for (final project in _analysis!.projects)
+                                StockFigureRow(
+                                  name: '${project['name']}',
+                                  projectId: '${project['id']}',
+                                  sites: _analysis!.sitesOf(
+                                    projectId: '${project['id']}',
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 14),
                         DashboardPanel(
                           title: 'Synchronisation des FOSA',

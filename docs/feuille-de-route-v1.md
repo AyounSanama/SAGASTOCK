@@ -18,18 +18,19 @@ Adoptée le 02/10/2026. **Remplace le plan précédent** (`ameliorations/07-audi
 | 11 | Tests finaux et recette V1 (e) | À faire |
 | 12 | Préparation du déploiement | À faire |
 
-## Reste à faire, vérifié dans le code le 21/12/2026
+## Reste à faire, vérifié dans le code le 24/12/2026
+
+Le tableau du dessus date d'octobre : les écrans des cinq comptes, le stock, la dispensation, les inventaires, les rapports, les notifications et la synchronisation existent sur le site et le téléphone. Il manque :
 
 | Niveau | Ce qui manque |
 |---|---|
-| 5 | Comparer les écrans Admin Projet aux maquettes, téléphone et tablette. Règle d'accès (Policy) des sites. |
-| 6 | Fait : « Programme Laboratoire », populations et pathologies par niveau, plusieurs niveaux par FOSA. Reste : relier les produits aux niveaux et pathologies (écran). Import Excel ouvert à la Coordination (le code existe, l'accès est fermé). Décocher un article pour une FOSA. Article hors liste. Lien code-barres et produit. |
-| 7 | Origine ONG/Bailleur sur les entrées. Entrées et inventaires pour l'Utilisateur Site. Sorties « Périmés/détériorés » et « Retour pharmacie ONG ». Date de l'ordonnance bloquée au jour même. Âge et sexe du patient obligatoires (décision A-03 à prendre). |
-| 8 | Retirer « Galerie » pour la photo d'ordonnance. Réduire et chiffrer la photo. Scan à l'entrée et à l'inventaire (il existe seulement à la dispensation). |
-| 9 | Toutes les analyses : CMM, ruptures, pré-ruptures, péremptions, surstock, dormants. Page Rapports du site (vide). |
-| 10 | Chiffrement de la base du téléphone. Écran Synchronisation (vide sur le site et le téléphone). Résolution des conflits. Stock connu du téléphone sans Internet. Opérations d'une FOSA suspendue. |
-| 11 | Essais sans Internet sur le vrai téléphone. Vitesse. Nouvel audit de sécurité. Bibliothèques PHP à mettre à jour (C-13). |
-| 12 | Serveur en ligne avec HTTPS. Sauvegarde automatique et restauration testée. Clé Android. iPhone. Manuels. Essai pilote. |
+| 6 | Retirer un article de la liste pour une seule FOSA. Article hors liste. |
+| 7 | Origine ONG/Bailleur obligatoire sur les entrées. À décider : âge et sexe du patient, date de l'ordonnance (une date passée est acceptée), commandes dans le menu FOSA. |
+| 8 | Photo d'ordonnance : sans « Galerie », allégée, rangée dans la base chiffrée, effacée après l'envoi : fait (lot C2), validé le 25/12/2026 ; ordonnance manuscrite et iPhone pas essayés. Scan à l'entrée et à l'inventaire. |
+| 9 | Toutes les analyses : CMM, ruptures, pré-ruptures, péremptions, surstock, dormants. |
+| 10 | Chiffrement de la base du téléphone : fait et essayé sur Android (lot C1), validé le 25/12/2026 ; iPhone pas essayé. Photos chiffrées sur le serveur (S-12). Retour en ligne automatique (lot R1) : fait et essayé par le Wi-Fi, validé le 25/12/2026. Bandeau hors ligne du site : à vérifier. |
+| 11 | Nouvel audit de sécurité. Vitesse avec beaucoup de données. Bibliothèques PHP : à revérifier (C-13). |
+| 12 | Serveur en HTTPS. Sauvegarde automatique et restauration testée. Vraie clé Android. iPhone. Manuels. Essai pilote. |
 
 ## Niveau 0 — Règles permanentes (valables pour tous les niveaux)
 

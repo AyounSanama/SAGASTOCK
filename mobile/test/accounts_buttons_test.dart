@@ -1,6 +1,7 @@
 import 'package:sagastock_mobile/src/features/users/presentation/scoped_users_page.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/features/auth/presentation/change_password_page.dart';
 import 'package:sagastock_mobile/src/features/organizations/data/organization_service.dart';
@@ -15,6 +16,24 @@ class _FakeUsers implements UserService {
 
   @override
   Future<List<Map<String, dynamic>>> assignableRoles() async => roles;
+
+  /// Ce que l'écran a envoyé.
+  Map<String, dynamic>? sent;
+
+  @override
+  Future<HandedAccount> createWithHandedPassword(
+    Map<String, dynamic> data, {
+    Map<String, dynamic>? preview,
+  }) async {
+    sent = data;
+    return const HandedAccount(password: 'Essai#2026', synced: false);
+  }
+
+  @override
+  Future<Map<String, dynamic>> create(Map<String, dynamic> data) async {
+    sent = data;
+    return data;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -38,27 +57,119 @@ class _FakeOrganizations implements OrganizationService {
 }
 
 /// Un écran avec un bouton qui ouvre la fenêtre « Créer un compte ».
-Widget _host(UserService users) => MaterialApp(
-  home: Scaffold(
-    body: Builder(
-      builder: (context) => Center(
-        child: ElevatedButton(
-          onPressed: () => openCoordinationAccountSheet(
-            context,
-            organizationId: 'o1',
-            missionId: 'm1',
-            users: users,
-            organizations: _FakeOrganizations(),
+/// Avec [forProject], comme le bouton « Créer un Admin Projet » d'un projet.
+Widget _host(UserService users, {Map<String, dynamic>? forProject}) =>
+    MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => Center(
+            child: ElevatedButton(
+              onPressed: () => openCoordinationAccountSheet(
+                context,
+                organizationId: 'o1',
+                missionId: 'm1',
+                forProject: forProject,
+                users: users,
+                organizations: _FakeOrganizations(),
+              ),
+              child: const Text('Ouvrir'),
+            ),
           ),
-          child: const Text('Ouvrir'),
         ),
       ),
-    ),
-  ),
-);
+    );
 
 void main() {
   group('Admin Coordination : fenêtre « Créer un compte »', () {
+    // « none » : pas d'internet ; « wifi » : internet.
+    var network = 'none';
+    setUp(() {
+      network = 'none';
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+            (call) async => [network],
+          );
+    });
+
+    testWidgets('avec internet, le mot de passe est obligatoire et envoyé', (
+      tester,
+    ) async {
+      network = 'wifi';
+      tester.view.physicalSize = const Size(400, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final users = _FakeUsers(const [
+        {'id': 1, 'code': 'project_admin', 'name': 'Admin Projet'},
+      ]);
+      await tester.pumpWidget(
+        _host(users, forProject: {'id': 'p9', 'name': 'Neuf', 'code': 'PN'}),
+      );
+      await tester.tap(find.text('Ouvrir'));
+      await tester.pumpAndSettle();
+      Future<void> write(int index, String value) =>
+          tester.enterText(find.byType(TextFormField).at(index), value);
+      // Prénom, nom, e-mail, (téléphone, adresse), identifiant.
+      await write(0, 'Awa');
+      await write(1, 'Essai');
+      await write(2, 'awa.essai@pharmacare.test');
+      await write(5, 'awa.essai');
+      await tester.tap(find.text('Créer le compte'));
+      await tester.pumpAndSettle();
+      expect(users.sent, isNull);
+
+      await write(6, 'Premier-Acces#26');
+      await write(7, 'Autre-Acces#26');
+      await tester.tap(find.text('Créer le compte'));
+      await tester.pumpAndSettle();
+      expect(find.text('Les mots de passe diffèrent'), findsOne);
+      expect(users.sent, isNull);
+
+      await write(7, 'Premier-Acces#26');
+      await tester.tap(find.text('Créer le compte'));
+      await tester.pumpAndSettle();
+      expect(users.sent?['password'], 'Premier-Acces#26');
+      expect(users.sent?['scope_id'], 'p9');
+      expect(find.text('Mot de passe à remettre'), findsNothing);
+    });
+
+    testWidgets('depuis un projet, le rôle et le projet sont déjà choisis', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final users = _FakeUsers(const [
+        {'id': 1, 'code': 'project_admin', 'name': 'Admin Projet'},
+        {'id': 2, 'code': 'coordination_admin', 'name': 'Coordination'},
+      ]);
+      await tester.pumpWidget(
+        _host(
+          users,
+          forProject: {'id': 'p9', 'name': 'Projet Neuf', 'code': 'PN'},
+        ),
+      );
+      await tester.tap(find.text('Ouvrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Créer un Admin Projet'), findsOne);
+      expect(find.text('Projet Neuf (PN)'), findsOne);
+      expect(find.text('Admin Coordination (lecture seule)'), findsNothing);
+
+      Future<void> write(String label, String value) =>
+          tester.enterText(find.widgetWithText(TextFormField, label), value);
+      await write('Prénom *', 'Awa');
+      await write('Nom *', 'Essai');
+      await write('Adresse e-mail *', 'awa.essai@pharmacare.test');
+      await write('Identifiant *', 'awa.essai');
+      await tester.tap(find.text('Créer le compte'));
+      await tester.pumpAndSettle();
+      expect(users.sent?['scope_type'], 'project');
+      expect(users.sent?['scope_id'], 'p9');
+      expect(users.sent?['role_id'], 1);
+      // Sans internet, le mot de passe est montré une seule fois.
+      expect(find.textContaining('Essai#2026'), findsOne);
+    });
+
     testWidgets('sans rôles, un message s’affiche au lieu de rien', (
       tester,
     ) async {

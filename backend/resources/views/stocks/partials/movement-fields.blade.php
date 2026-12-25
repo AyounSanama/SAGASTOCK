@@ -3,7 +3,8 @@
     On choisit d'abord le médicament, puis un de ses lots. Si le lot n'existe
     pas encore (premier stock, nouvelle livraison), « Nouveau lot » permet de
     saisir son numéro et sa date d'expiration : seulement pour une entrée.
-    Variables : $products (avec leurs lots), $prefix (pour des id uniques).
+    L'origine (ONG/Bailleur) se choisit pour un nouveau lot, ou un ancien lot qui n'en a pas.
+    Variables : $products (avec leurs lots), $origins (par site), $prefix (pour des id uniques).
 --}}
 @php($entryTypes = ['opening', 'receipt', 'entry', 'return_in', 'adjustment_in'])
 <div data-movement-picker data-entry-types="{{ implode(',', $entryTypes) }}" style="display:contents">
@@ -22,12 +23,15 @@
             <option value="">Choisissez d'abord le médicament</option>
             @foreach($products as $product)
                 @foreach($product->batches as $batch)
-                    <option value="{{ $batch->id }}" data-product="{{ $product->id }}" @selected(old('batch_id') === $batch->id)>{{ $batch->batch_number }} · expire le {{ $batch->expires_on?->format('d/m/Y') }}</option>
+                    <option value="{{ $batch->id }}" data-product="{{ $product->id }}" data-origin="{{ $batch->origin_id }}" @selected(old('batch_id') === $batch->id)>{{ $batch->fullName() }} · expire le {{ $batch->expires_on?->format('d/m/Y') }}</option>
                 @endforeach
             @endforeach
             <option value="new" data-new-batch @selected(old('batch_id') === 'new')>＋ Nouveau lot</option>
         </select>
         <small class="hint">Lots classés par date d'expiration : le premier de la liste sort d'abord.</small>
+    </div>
+    <div data-movement-origin hidden>
+        @include('stocks.partials.origin-field')
     </div>
     <div data-new-batch-field hidden>
         <label for="{{ $prefix }}-batch-number">Numéro du nouveau lot *</label>
@@ -50,6 +54,7 @@
                 const type = form.querySelector('[name="movement_type"]');
                 const entries = picker.dataset.entryTypes.split(',');
                 const newFields = picker.querySelectorAll('[data-new-batch-field]');
+                const origin = picker.querySelector('[data-movement-origin]');
                 const refresh = () => {
                     const isEntry = !type || entries.includes(type.value);
                     batch.disabled = !product.value;
@@ -67,6 +72,10 @@
                         field.hidden = !creating;
                         field.querySelector('input').required = creating;
                     });
+                    // Un lot connu a déjà son origine : on ne la demande pas deux fois.
+                    const asked = isEntry && !!batch.value && !batch.selectedOptions[0]?.dataset.origin;
+                    origin.hidden = !asked;
+                    origin.querySelector('select').disabled = !asked;
                 };
                 product.addEventListener('change', () => { batch.value = ''; refresh(); });
                 batch.addEventListener('change', refresh);

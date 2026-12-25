@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -9,6 +9,7 @@ import '../data/order_service.dart';
 import '../../../core/access/application_access.dart';
 import '../../auth/data/auth_service.dart';
 import '../../../core/widgets/app_select_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page des commandes.
 class OrdersPage extends StatefulWidget {
@@ -218,7 +219,7 @@ class _OrdersPageState extends State<OrdersPage> {
                       trailing: status == 'draft'
                           ? IconButton(
                               icon: const Icon(Icons.send_outlined),
-                              tooltip: 'Envoyer pour approbation',
+                              tooltip: tr('Envoyer pour approbation'),
                               onPressed: () => _submit(order),
                             )
                           : null,
@@ -387,8 +388,9 @@ class _OrderFormState extends State<OrderForm> {
           TextFormField(
             controller: _reference,
             decoration: const InputDecoration(labelText: 'Référence'),
-            validator: (value) =>
-                (value ?? '').trim().isEmpty ? 'Indiquez une référence.' : null,
+            validator: (value) => (value ?? '').trim().isEmpty
+                ? tr('Indiquez une référence.')
+                : null,
           ),
           const SizedBox(height: 12),
           AppSelectField<String>(
@@ -404,7 +406,7 @@ class _OrderFormState extends State<OrderForm> {
                 .toList(),
             onChanged: (v) => setState(() => _site = v),
             validator: (value) =>
-                value == null ? 'Choisissez le site demandeur.' : null,
+                value == null ? tr('Choisissez le site demandeur.') : null,
           ),
           const SizedBox(height: 12),
           AppSelectField<String>(
@@ -420,7 +422,7 @@ class _OrderFormState extends State<OrderForm> {
                 .toList(),
             onChanged: (v) => setState(() => _product = v),
             validator: (value) =>
-                value == null ? 'Choisissez un produit.' : null,
+                value == null ? tr('Choisissez un produit.') : null,
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -430,7 +432,7 @@ class _OrderFormState extends State<OrderForm> {
             validator: (value) {
               final number = orderQuantity(value ?? '');
               return number == null || number <= 0
-                  ? 'Saisissez une quantité supérieure à zéro.'
+                  ? tr('Saisissez une quantité supérieure à zéro.')
                   : null;
             },
           ),

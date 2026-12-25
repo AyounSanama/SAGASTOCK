@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/access/application_access.dart';
 import '../../../core/data/never_loaded.dart';
@@ -422,7 +422,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
       floatingActionButton: !_canManage
           ? null
           : AppFab(
-              tooltip: 'Ajouter une formation sanitaire',
+              tooltip: tr('Ajouter une formation sanitaire'),
               onPressed: _openFacilityForm,
             ),
       body: Column(
@@ -996,7 +996,7 @@ class _FacilityFormState extends State<_FacilityForm> {
                                   onChanged: (value) =>
                                       _update(() => _careLevel = value),
                                   validator: (value) => value == null
-                                      ? 'Sélection obligatoire'
+                                      ? tr('Sélection obligatoire')
                                       : null,
                                 ),
                                 const SizedBox(height: 14),
@@ -2172,7 +2172,7 @@ class _FacilityCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${facility['code']} • ${_facilityType('${facility['facility_type']}')}',
+                          _codeAndType(facility),
                           style: TextStyle(color: AppTheme.muted, fontSize: 12),
                         ),
                       ],
@@ -2263,7 +2263,7 @@ class _FacilityHeader extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
-            '${facility['code']} • ${_facilityType('${facility['facility_type']}')}'
+            '${_codeAndType(facility)}'
             '${facility['care_level'] == null || '${facility['care_level']}'.isEmpty ? '' : ' • ${facility['care_level']}'}',
             style: const TextStyle(color: Colors.white, fontSize: 12),
           ),
@@ -2330,7 +2330,7 @@ class _ChildSection extends StatelessWidget {
                 if (canManage)
                   AppIconAction(
                     icon: Icons.add_rounded,
-                    tooltip: 'Ajouter',
+                    tooltip: tr('Ajouter'),
                     color: AppActionColor.orange,
                     onPressed: onAdd,
                   ),
@@ -2361,7 +2361,7 @@ class _ChildSection extends StatelessWidget {
                   trailing: !canManage
                       ? null
                       : PopupMenuButton<String>(
-                          tooltip: 'Actions',
+                          tooltip: tr('Actions'),
                           onSelected: (action) => action == 'edit'
                               ? onEdit(value)
                               : onArchive(value),
@@ -2411,7 +2411,7 @@ class _ChildSection extends StatelessWidget {
                           ? null
                           : AppIconAction(
                               icon: Icons.restore_rounded,
-                              tooltip: 'Restaurer',
+                              tooltip: tr('Restaurer'),
                               color: AppActionColor.green,
                               onPressed: () => onRestore(value),
                             ),
@@ -2553,6 +2553,15 @@ int _count(Map<String, dynamic> value, String key) =>
 String _counted(Map<String, dynamic> value, String key, String word) {
   final count = _count(value, key);
   return '$count $word${count > 1 ? 's' : ''}';
+}
+
+/// Le code, puis le type. Créée sans Internet, une FOSA n'a pas encore son
+/// type (le serveur le choisit) : on montre alors seulement son code.
+String _codeAndType(Map<String, dynamic> facility) {
+  final type = '${facility['facility_type'] ?? ''}';
+  return type.isEmpty
+      ? '${facility['code']}'
+      : '${facility['code']} • ${_facilityType(type)}';
 }
 
 /// Le type de la FOSA, en français.

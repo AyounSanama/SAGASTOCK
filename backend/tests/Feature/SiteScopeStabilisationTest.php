@@ -23,6 +23,7 @@ class SiteScopeStabilisationTest extends TestCase
         $organization = Organization::create(['code' => 'CHAIN', 'name' => 'Parcours FOSA']);
         $mission = Mission::create(['organization_id' => $organization->id, 'country_id' => Country::where('iso2', 'CM')->value('id'), 'code' => 'CM', 'name' => 'Coordination']);
         $project = Project::create(['organization_id' => $organization->id, 'mission_id' => $mission->id, 'code' => 'A', 'name' => 'Projet A']);
+        $this->giveDonor($project);
         $foreignProject = Project::create(['organization_id' => $organization->id, 'mission_id' => $mission->id, 'code' => 'B', 'name' => 'Projet B']);
         $foreignFacility = HealthFacility::create(['organization_id' => $organization->id, 'mission_id' => $mission->id, 'code' => 'B', 'name' => 'FOSA B', 'facility_type' => 'clinic']);
         $foreignFacility->projects()->attach($foreignProject);
@@ -86,7 +87,9 @@ class SiteScopeStabilisationTest extends TestCase
         $this->post(route('organizations.receipts.validate', [$organization, $webReceipt]))->assertRedirect()->assertSessionHasNoErrors();
         $this->getJson('/profile/notifications')->assertOk()->assertJsonPath('unread_count', 1)->assertJsonPath('data.0.title', 'Réception validée');
         $this->assertDatabaseHas('stock_balances', ['site_id' => $siteId, 'product_id' => $product->id, 'theoretical_quantity' => 11]);
-        $this->post(route('organizations.receipts.validate', [$organization, $webReceipt]))->assertUnprocessable();
+        // Deux fois : refusé avec une phrase, et le stock ne compte pas les boîtes deux fois.
+        $this->post(route('organizations.receipts.validate', [$organization, $webReceipt]))->assertRedirect()->assertSessionHasErrors(['receipt' => 'Cette réception a déjà été validée.']);
+        $this->assertDatabaseHas('stock_balances', ['site_id' => $siteId, 'product_id' => $product->id, 'theoretical_quantity' => 11]);
         $this->assertSame(2, $siteAdmin->notifications()->count());
         Sanctum::actingAs($foreignUser);
         $this->getJson("$base/receipts")->assertOk()->assertJsonMissing(['id' => $receiptId]);

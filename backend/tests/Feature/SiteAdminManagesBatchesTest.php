@@ -54,6 +54,7 @@ class SiteAdminManagesBatchesTest extends TestCase
         $this->organization = Organization::create(['code' => 'ALIMA', 'name' => 'ALIMA']);
         $mission = Mission::create(['organization_id' => $this->organization->id, 'country_id' => Country::where('iso2', 'CM')->firstOrFail()->id, 'code' => 'MAROUA', 'name' => 'Maroua', 'is_active' => true]);
         $project = Project::create(['organization_id' => $this->organization->id, 'mission_id' => $mission->id, 'code' => 'P-A', 'name' => 'Projet A']);
+        $this->giveDonor($project);
         [$this->site, $this->other] = array_map(function (string $code) use ($mission, $project): Site {
             $facility = HealthFacility::create(['organization_id' => $this->organization->id, 'mission_id' => $mission->id, 'code' => $code, 'name' => "FOSA {$code}", 'facility_type' => 'health_center', 'validation_status' => HealthFacility::STATUS_VALIDATED, 'is_active' => true]);
             $facility->projects()->sync([$project->id]);

@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Http\Controllers\Concerns\DeniesCoordinationMutation;
 use App\Http\Controllers\Concerns\ChecksOrganizationAccess;
+use App\Http\Controllers\Concerns\DeniesCoordinationMutation;
 use App\Http\Controllers\Controller;
 use App\Models\Mission;
 use App\Models\Organization;
@@ -19,18 +19,35 @@ class MissionController extends Controller
 {
     use DeniesCoordinationMutation;
     use ChecksOrganizationAccess;
-    public function __construct(private AuditService $audit, private UserScopeService $scopes) {}
 
-    /** Montre les coordinations. */
+    public function __construct(private AuditService $audit, private UserScopeService $scopes)
+    {
+    }
+
+    /**
+     * Montre les coordinations.
+     *
+     * Adresse : GET /organizations/{organization}/missions.
+     * Qui : Coordination (lecture seule comprise) (droit « missions.view »).
+     * Téléphone : page « Missions ».
+     * Site : page « Missions » et « Ma Coordination ».
+     * Change : rien, on lit seulement.
+     * Protection : la Coordination ne voit que ses missions.
+     */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
         $missionIds = $this->scopes->coordinationMissionIds($request->user());
         $isCoordination = app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::COORDINATION_ADMIN;
-        $missions = $organization->missions()->when($isCoordination, fn ($query) => $query->whereIn('id', $missionIds))->with('country:id,iso2,name')
+        $missions = $organization->missions()
+            ->when($isCoordination, fn ($query) => $query->whereIn('id', $missionIds))
+            ->with('country:id,iso2,name')
             ->when($request->string('search')->toString(), fn ($query, $search) => $query
                 ->whereContains(['name', 'code'], $search))
-            ->when($request->filled('country_id'), fn ($query) => $query->where('country_id', $request->string('country_id')->toString()))
+            ->when(
+                $request->filled('country_id'),
+                fn ($query) => $query->where('country_id', $request->string('country_id')->toString()),
+            )
             ->when($request->get('status') === 'active', fn ($query) => $query->where('is_active', true))
             ->when($request->get('status') === 'inactive', fn ($query) => $query->where('is_active', false))
             ->orderBy('name')->paginate(20);
@@ -38,7 +55,17 @@ class MissionController extends Controller
         return response()->json($missions);
     }
 
-    /** Montre ce qui est rangé aux archives. */
+    /**
+     * Montre les coordinations rangées aux archives.
+     *
+     * Adresse : GET /organizations/{organization}/missions-archived.
+     * Qui : aucun rôle aujourd’hui (droit « missions.view »).
+     * Téléphone : page « Missions », les archives (bouton caché aujourd’hui).
+     * Site : page « Missions ».
+     * Change : rien, on lit seulement.
+     * Protection : personne ne peut le faire aujourd’hui : les coordinations naissent avec l’organisation, créée
+     *   par Sago.
+     */
     public function archived(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -51,7 +78,17 @@ class MissionController extends Controller
         return response()->json($missions);
     }
 
-    /** Crée une coordination, après avoir vérifié les informations. */
+    /**
+     * Crée une coordination, après avoir vérifié les informations.
+     *
+     * Adresse : POST /organizations/{organization}/missions.
+     * Qui : aucun rôle aujourd’hui (droit « missions.manage »).
+     * Téléphone : bouton « Ajouter une mission » (bouton caché aujourd’hui).
+     * Site : page « Missions ».
+     * Change : une nouvelle mission. C’est noté au journal.
+     * Protection : personne ne peut le faire aujourd’hui : les coordinations naissent avec l’organisation, créée
+     *   par Sago.
+     */
     public function store(Request $request, Organization $organization): JsonResponse
     {
         $this->denyCoordinationMutation($request);
@@ -66,7 +103,17 @@ class MissionController extends Controller
         return response()->json(['mission' => $mission->load('country:id,iso2,name')], 201);
     }
 
-    /** Enregistre les changements. */
+    /**
+     * Modifie une coordination.
+     *
+     * Adresse : PUT /organizations/{organization}/missions/{mission}.
+     * Qui : aucun rôle aujourd’hui (droit « missions.manage »).
+     * Téléphone : page « Missions » (bouton caché aujourd’hui).
+     * Site : page « Missions ».
+     * Change : la fiche de la mission. C’est noté au journal, avant et après.
+     * Protection : personne ne peut le faire aujourd’hui : les coordinations naissent avec l’organisation, créée
+     *   par Sago.
+     */
     public function update(Request $request, Organization $organization, Mission $mission): JsonResponse
     {
         $this->denyCoordinationMutation($request);
@@ -82,7 +129,17 @@ class MissionController extends Controller
         return response()->json(['mission' => $mission->load('country:id,iso2,name')]);
     }
 
-    /** Range une coordination aux archives. Rien n’est effacé. */
+    /**
+     * Range une coordination aux archives. Rien n’est effacé.
+     *
+     * Adresse : DELETE /organizations/{organization}/missions/{mission}.
+     * Qui : aucun rôle aujourd’hui (droit « missions.manage »).
+     * Téléphone : page « Missions » (bouton caché aujourd’hui).
+     * Site : page « Missions ».
+     * Change : la mission est rangée aux archives. C’est noté au journal.
+     * Protection : personne ne peut le faire aujourd’hui : les coordinations naissent avec l’organisation, créée
+     *   par Sago.
+     */
     public function destroy(Request $request, Organization $organization, Mission $mission): JsonResponse
     {
         $this->denyCoordinationMutation($request);
@@ -94,7 +151,17 @@ class MissionController extends Controller
         return response()->json(status: 204);
     }
 
-    /** Ressort l’élément des archives. */
+    /**
+     * Ressort une coordination des archives.
+     *
+     * Adresse : POST /organizations/{organization}/missions/archived/{mission}/restore.
+     * Qui : aucun rôle aujourd’hui (droit « missions.manage »).
+     * Téléphone : page « Missions » (bouton caché aujourd’hui).
+     * Site : page « Missions ».
+     * Change : la mission revient. C’est noté au journal.
+     * Protection : personne ne peut le faire aujourd’hui : les coordinations naissent avec l’organisation, créée
+     *   par Sago.
+     */
     public function restore(Request $request, Organization $organization, string $mission): JsonResponse
     {
         $this->denyCoordinationMutation($request);
@@ -115,7 +182,12 @@ class MissionController extends Controller
                 'required', 'uuid',
                 Rule::exists('country_organization', 'country_id')->where('organization_id', $organization->id),
             ],
-            'code' => ['required', 'alpha_dash', 'max:40', Rule::unique('missions')->where('organization_id', $organization->id)->ignore($mission?->id)],
+            'code' => [
+                'required',
+                'alpha_dash',
+                'max:40',
+                Rule::unique('missions')->where('organization_id', $organization->id)->ignore($mission?->id),
+            ],
             'name' => ['required', 'string', 'max:160'],
             'starts_on' => ['nullable', 'date'],
             'ends_on' => ['nullable', 'date', 'after_or_equal:starts_on'],

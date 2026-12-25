@@ -176,6 +176,8 @@ class StructureController extends Controller
     {
         $this->manage($request, $organization);
         $model = $organization->healthFacilities()->onlyTrashed()->findOrFail($facility);
+        // La FOSA d’un autre projet ne se ressort pas : « introuvable ».
+        Gate::authorize('update', $model);
         $model->restore(); $model->update(['is_active' => true]);
         $this->audit->record($request, 'facility.restored', $model);
         return back()->with('status', 'Formation sanitaire restaurée.');

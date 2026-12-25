@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/theme/app_tokens.dart';
 
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_select_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Pourquoi on ouvre le formulaire : créer, ou modifier.
 enum MissionFormMode { create, edit }
@@ -298,8 +299,9 @@ class _MissionFormSheetState extends State<MissionFormSheet> {
                 onChanged: _saving
                     ? null
                     : (value) => setState(() => _countryId = value!),
-                validator: (value) =>
-                    value == null || value.isEmpty ? 'Champ obligatoire' : null,
+                validator: (value) => value == null || value.isEmpty
+                    ? tr('Champ obligatoire')
+                    : null,
               ),
               const SizedBox(height: 14),
               AppSelectField<String>(
@@ -383,7 +385,7 @@ class _MissionFormSheetState extends State<MissionFormSheet> {
                   if (text.isEmpty) return null;
                   return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(text)
                       ? null
-                      : 'Adresse email invalide';
+                      : tr('Adresse email invalide');
                 },
               ),
               const SizedBox(height: 14),
@@ -465,8 +467,9 @@ class _MissionFormSheetState extends State<MissionFormSheet> {
       validator:
           validator ??
           (isRequired
-              ? (value) =>
-                    value?.trim().isEmpty == true ? 'Champ obligatoire' : null
+              ? (value) => value?.trim().isEmpty == true
+                    ? tr('Champ obligatoire')
+                    : null
               : null),
     );
   }
@@ -505,7 +508,7 @@ class _DateField extends StatelessWidget {
           suffixIcon: value == null
               ? null
               : IconButton(
-                  tooltip: 'Effacer',
+                  tooltip: tr('Effacer'),
                   onPressed: enabled ? onClear : null,
                   icon: const Icon(Icons.close_rounded),
                 ),

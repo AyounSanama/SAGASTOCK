@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_tokens.dart';
+import '../localization/app_texts.dart';
 
 /// Le bouton « Menu principal », en blanc sur la bande bleue du haut.
 ///
@@ -17,7 +18,7 @@ class BannerMenuButton extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 12),
       child: IconButton(
-        tooltip: 'Menu principal',
+        tooltip: tr('Menu principal'),
         onPressed: Scaffold.of(context).openDrawer,
         // Même taille et même forme que sur l'accueil de la FOSA.
         style: IconButton.styleFrom(

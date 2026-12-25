@@ -1,12 +1,15 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/connectivity/connectivity_service.dart';
+import '../../../core/connectivity/server_status.dart';
+import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/account_actions_menu.dart';
 import '../../users/presentation/coordination_account_sheet.dart';
 import '../data/coordination_service.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// AM-172 — « Ma Coordination » mobile (maquettes Coordination 05 et 06) :
 /// Projets, À valider, FOSA, Comptes. Mêmes règles serveur que le Web.
@@ -32,7 +35,7 @@ class CoordinationPage extends StatefulWidget {
 
 /// Ce que « CoordinationPage » retient pendant qu'on s'en sert.
 class _CoordinationPageState extends State<CoordinationPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, RefreshAfterSync {
   late final CoordinationService _service =
       widget.service ?? CoordinationService();
   late final ConnectivityService _connectivity =
@@ -45,6 +48,12 @@ class _CoordinationPageState extends State<CoordinationPage>
   Map<String, dynamic> _data = const {};
   bool _loading = true;
   bool _online = true;
+
+  /// L'état du serveur s'il est connu, sinon celui du réseau.
+  ServerState get _server =>
+      ServerStatus.shared.state.value ??
+      (_online ? ServerState.online : ServerState.offline);
+
   bool _busy = false;
   String? _error;
 
@@ -53,6 +62,7 @@ class _CoordinationPageState extends State<CoordinationPage>
     super.initState();
     // Glisser d'un onglet à l'autre redessine l'écran (bouton « + »).
     _tabs.addListener(_onTabChanged);
+    refreshWhenOnline(_load);
     _load();
   }
 
@@ -216,7 +226,7 @@ class _CoordinationPageState extends State<CoordinationPage>
       backgroundColor: AppColors.background,
       floatingActionButton: _canAct && _tabs.index == 0
           ? FloatingActionButton(
-              tooltip: 'Créer un projet / programme',
+              tooltip: tr('Créer un projet / programme'),
               backgroundColor: AppColors.primaryStrong,
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(
@@ -279,13 +289,13 @@ class _CoordinationPageState extends State<CoordinationPage>
               ),
             ),
           ),
-          if (!_online && _data.isNotEmpty)
+          if (_server != ServerState.online && _data.isNotEmpty)
             Container(
               width: double.infinity,
               color: AppColors.infoSurface,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Text(
-                'Hors ligne : données de la dernière synchronisation.',
+                '${_server.opening} : données de la dernière synchronisation.',
                 style: TextStyle(color: AppColors.infoText),
               ),
             ),
@@ -335,8 +345,8 @@ class _CoordinationPageState extends State<CoordinationPage>
                 ),
                 TextSpan(
                   text: pending > 1
-                      ? ' attendent votre validation.'
-                      : ' attend votre validation.',
+                      ? ' ${tr('attendent votre validation.')}'
+                      : ' ${tr('attend votre validation.')}',
                 ),
               ],
             ),

@@ -106,7 +106,7 @@ class ProjectIdentityDetailsTest extends TestCase
                 'admin' => ['first_name' => '', 'last_name' => '', 'email' => '', 'password' => '', 'password_confirmation' => ''],
             ]))
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('status', 'Projet créé avec succès.');
+            ->assertSessionHas('status', 'Projet créé avec succès. Il n’a pas encore d’Admin Projet : son compte se crée sur la page des projets.');
 
         $this->assertDatabaseHas('projects', ['code' => 'NUT-2026', 'status' => 'draft', 'is_active' => false]);
     }

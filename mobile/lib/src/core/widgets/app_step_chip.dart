@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../localization/app_texts.dart';
+import '../localization/material.dart';
 
 import '../theme/app_tokens.dart';
 
@@ -35,7 +36,7 @@ class AppStepChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: active,
-      label: '${index + 1}. $label${done ? ', faite' : ''}',
+      label: '${index + 1}. ${tr(label)}${done ? tr(', faite') : ''}',
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,

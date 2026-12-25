@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../connectivity/connectivity_service.dart';
+import '../connectivity/server_status.dart';
 import '../database/app_database.dart';
 import '../network/api_client.dart';
 import 'offline_request_data.dart';
@@ -135,7 +136,12 @@ class SyncService {
 
   /// Envoie les actions une par une et fait le bilan.
   Future<SyncReport> _synchronize(bool force) async {
-    if (!await _connectivity.hasNetwork) return const SyncReport.empty();
+    // Le serveur ne répond pas : inutile d'essayer. Le bouton essaie quand même.
+    final reachable = ServerStatus.shared.isOnline;
+    if (reachable == false && !force) return const SyncReport.empty();
+    if (reachable == null && !await _connectivity.hasNetwork) {
+      return const SyncReport.empty();
+    }
     var postponed = 0;
     var processed = 0;
     var succeeded = 0;
@@ -214,7 +220,7 @@ class SyncService {
     );
     final response = await _client.dio.request<Map<String, dynamic>>(
       endpoint,
-      data: await prepareOfflineRequestData(payload),
+      data: await prepareOfflineRequestData(payload, database: database),
       options: Options(
         method: operation.method.toUpperCase(),
         headers: operationHeaders(operation, token),
@@ -310,7 +316,12 @@ class SyncService {
       await database.updateEntitySyncStateForOperation(operation, 'failed');
       return 'failed';
     }
-    await _scheduleRetry(operation, message, force);
+    // Serveur introuvable : la personne n'a rien fait de faux. Cet essai ne
+    // compte pas, et le travail ne passe jamais dans « À corriger ».
+    final unreachable =
+        error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout;
+    await _scheduleRetry(operation, message, force || unreachable);
     return 'retry';
   }
 

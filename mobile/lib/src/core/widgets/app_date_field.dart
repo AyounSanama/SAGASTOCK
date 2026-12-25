@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
+import '../localization/app_texts.dart';
 
 /// Écrit une date à la française : « 05/03/1990 ».
 /// Accepte une date, ou un texte « 1990-03-05 » venu du serveur.
@@ -56,7 +57,7 @@ class AppDateField extends StatelessWidget {
   Widget build(BuildContext context) => FormField<String>(
     initialValue: value,
     validator: (v) =>
-        required && (v == null || v.isEmpty) ? 'Date obligatoire.' : null,
+        required && (v == null || v.isEmpty) ? tr('Date obligatoire.') : null,
     builder: (field) {
       final chosen = DateTime.tryParse(field.value ?? '');
       return InkWell(

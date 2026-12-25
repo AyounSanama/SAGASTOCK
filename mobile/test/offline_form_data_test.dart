@@ -48,11 +48,23 @@ class _Server extends Interceptor {
     const row = [
       {'id': 'x1', 'name': 'Un choix'},
     ];
+    const choice = {
+      'origins': [
+        {'id': 'or1', 'label': 'ONG / NGOSSO'},
+      ],
+      'default': 'or1',
+      'problem': null,
+    };
     handler.resolve(
       Response<Map<String, dynamic>>(
         requestOptions: options,
         statusCode: 200,
         data: {
+          // Les origines : une seule liste pour les lots, une par site ailleurs.
+          if (options.path.endsWith('/batch-origins'))
+            ...choice
+          else
+            'origins': {'s1': choice},
           'data': row,
           'sites': row,
           'products': row,
@@ -128,16 +140,23 @@ void main() {
 
     final stock = StockService(client: client, database: database);
     final movement = await stock.movementOptions('o1');
-    expect(movement['sites'], hasLength(1));
-    expect(movement['batches'], hasLength(1));
-    expect(movement['products'], hasLength(1));
+    expect(movement.lists['sites'], hasLength(1));
+    expect(movement.lists['batches'], hasLength(1));
+    expect(movement.lists['products'], hasLength(1));
     expect(await stock.keepBalances('o1'), hasLength(1));
     expect((await stock.batchOptions('o1'))['products'], hasLength(1));
+    // Les origines (ONG/Bailleur) sont gardées pour les trois formulaires.
+    expect(movement.origins['s1']!.defaultId, 'or1');
+    expect((await stock.batchOrigins('o1')).label('or1'), 'ONG / NGOSSO');
     final clinical = ClinicalSupplyService(client: client, database: database);
     expect((await clinical.options('o1'))['products'], hasLength(1));
     expect(await clinical.patients('o1'), hasLength(1));
     final receipts = ReceiptService(client: client, database: database);
-    expect((await receipts.options('o1'))['sites'], hasLength(1));
+    expect((await receipts.options('o1')).sites, hasLength(1));
+    expect(
+      (await receipts.options('o1')).origins['s1']!.label('or1'),
+      'ONG / NGOSSO',
+    );
     final inventories = InventoryService(client: client, database: database);
     expect(await inventories.sites('o1'), hasLength(1));
     final orders = OrderService(client: client, database: database);

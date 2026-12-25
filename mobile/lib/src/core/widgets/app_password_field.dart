@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_text_field.dart';
+import '../localization/app_texts.dart';
 
 /// La case où l'on écrit un mot de passe : on voit des points, pas les lettres.
 class AppPasswordField extends StatefulWidget {
@@ -64,8 +65,8 @@ class _AppPasswordFieldState extends State<AppPasswordField> {
         : IconButton(
             // Le petit texte qui explique le bouton.
             tooltip: _obscured
-                ? 'Afficher le mot de passe'
-                : 'Masquer le mot de passe',
+                ? tr('Afficher le mot de passe')
+                : tr('Masquer le mot de passe'),
             // Le dessin : un œil ouvert ou un œil barré.
             icon: Icon(
               _obscured

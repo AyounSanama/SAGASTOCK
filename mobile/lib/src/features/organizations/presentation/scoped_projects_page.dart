@@ -1,13 +1,17 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/app_password_field.dart';
 import '../../../core/access/application_access.dart';
 import '../../../core/connectivity/connectivity_service.dart';
+import '../../../core/localization/app_texts.dart';
 import '../../../core/network/form_error.dart';
 import '../../../core/security/account_fields.dart';
 import '../../../core/security/password_policy.dart';
+import '../../../core/sync/refresh_after_sync.dart';
+import '../../users/data/user_service.dart';
+import '../../users/presentation/coordination_account_sheet.dart';
 import '../../users/presentation/handed_password_dialog.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
@@ -15,6 +19,7 @@ import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/organization_service.dart';
+import 'project_funding.dart';
 import 'project_medical_configuration.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
@@ -34,8 +39,13 @@ class ScopedProjectsPage extends StatefulWidget {
 }
 
 /// Ce que « ScopedProjectsPage » retient pendant qu'on s'en sert.
-class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
+class _ScopedProjectsPageState extends State<ScopedProjectsPage>
+    with RefreshAfterSync {
   final _service = OrganizationService();
+  final _users = UserService();
+
+  /// Les Admin Projet créés sans internet : ils attendent l'envoi.
+  Map<String, String> _waitingAdmins = {};
   final _search = TextEditingController();
   String? _organizationId;
   List<Map<String, dynamic>> _missions = [], _projects = [];
@@ -44,6 +54,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
   bool _coordinationMode = false;
   bool _projectMode = false;
   bool _canManage = false;
+
+  /// Vrai si la personne peut créer le compte d'un Admin Projet.
+  bool _canCreateAdmin = false;
   bool _createOpened = false;
   String _status = '', _missionId = '';
   String? _error;
@@ -51,6 +64,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
   @override
   void initState() {
     super.initState();
+    refreshAfterSync(_users.pendingCount(), _load);
     _load();
   }
 
@@ -73,6 +87,8 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
           '${user['role'] ?? ''}'.toLowerCase() == 'coordination_admin';
       _projectMode = '${user['role'] ?? ''}'.toLowerCase() == 'project_admin';
       _canManage = ApplicationAccess.allows(user, 'projects.manage');
+      _canCreateAdmin =
+          _coordinationMode && ApplicationAccess.allows(user, 'users.manage');
       final cachedCoordination = user['coordination'] is Map
           ? Map<String, dynamic>.from(user['coordination'] as Map)
           : null;
@@ -93,6 +109,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
         ),
         _service.projectSetup(_organizationId!),
       ]);
+      final waitingAdmins = _canCreateAdmin
+          ? await _users.waitingProjectAdmins()
+          : <String, String>{};
       if (mounted) {
         setState(() {
           final loadedMissions = values[0] as List<Map<String, dynamic>>;
@@ -101,6 +120,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
               : loadedMissions;
           _projects = values[1] as List<Map<String, dynamic>>;
           _setup = values[2] as Map<String, dynamic>;
+          _waitingAdmins = waitingAdmins;
         });
       }
     } on DioException catch (error) {
@@ -174,18 +194,37 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     final adminPhone = TextEditingController();
     final adminUsername = TextEditingController();
     final adminPassword = TextEditingController();
-    final donors = ((_setup['donors'] as List?) ?? const [])
-        .map((item) => Map<String, dynamic>.from(item as Map))
-        .toList();
-    final programs = ((_setup['programs'] as List?) ?? const [])
-        .map((item) => Map<String, dynamic>.from(item as Map))
-        .toList();
+    final donors = _withOwn(_setup['donors'], project?['donors']);
+    final programs = _withOwn(_setup['programs'], project?['programs']);
     final selectedDonors = ((project?['donors'] as List?) ?? const [])
         .map((item) => '${(item as Map)['id']}')
         .toSet();
     final selectedPrograms = ((project?['programs'] as List?) ?? const [])
         .map((item) => '${(item as Map)['id']}')
         .toSet();
+    // Lot E2 : le code et les cases marchent ensemble.
+    final donorLink = FundingLink(
+      choices: donors,
+      selected: selectedDonors,
+      code: donorCode,
+      single: true,
+    );
+    final programLink = FundingLink(
+      choices: programs,
+      selected: selectedPrograms,
+      code: mohCode,
+      single: false,
+    );
+    // L'organisation, le Ministère et les programmes enregistrés.
+    final startPartner = partner.text;
+    final partners = {
+      for (final value in [
+        '${(_setup['organization'] as Map?)?['name'] ?? ''}',
+        'Ministère de la Santé',
+        for (final program in programs) '${program['name']}',
+      ])
+        if (value.isNotEmpty) value: value,
+    };
     String missionId =
         '${project?['mission_id'] ?? (project?['mission'] as Map?)?['id'] ?? _missions.first['id']}';
     DateTime? startsOn = DateTime.tryParse('${project?['starts_on'] ?? ''}');
@@ -296,36 +335,32 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                     validator: _required,
                   ),
                   const SizedBox(height: 14),
-                  TextFormField(
-                    controller: partner,
-                    decoration: const InputDecoration(
-                      labelText: 'Organisation / programme de mise en œuvre',
+                  AppSelectField<String>(
+                    initialValue: partner.text,
+                    decoration: InputDecoration(
+                      labelText: tr(
+                        'Organisation / programme de mise en œuvre',
+                      ),
                     ),
+                    items: choicesWithOldValue(partners, startPartner),
+                    onChanged: saving
+                        ? null
+                        : (value) =>
+                              setSheetState(() => partner.text = value ?? ''),
                   ),
                   const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: donorCode,
-                          decoration: const InputDecoration(
-                            labelText: 'Code bailleur',
-                            hintText: 'ex. GFFO5, FH4',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextFormField(
-                          controller: mohCode,
-                          decoration: const InputDecoration(
-                            labelText:
-                                'Code programme du Ministère de la Santé',
-                            hintText: 'ex. PNLT',
-                          ),
-                        ),
-                      ),
-                    ],
+                  FundingCodeField(
+                    label: 'Code bailleur',
+                    link: donorLink,
+                    enabled: !saving,
+                    onChanged: () => setSheetState(() {}),
+                  ),
+                  const SizedBox(height: 14),
+                  FundingCodeField(
+                    label: 'Code programme du Ministère de la Santé',
+                    link: programLink,
+                    enabled: !saving,
+                    onChanged: () => setSheetState(() {}),
                   ),
                   const SizedBox(height: 14),
                   TextFormField(
@@ -410,7 +445,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       ),
                       items: _monthOptions,
                       validator: (value) => status == 'active' && value == null
-                          ? 'Obligatoire pour un projet actif'
+                          ? tr('Obligatoire pour un projet actif')
                           : null,
                       onChanged: saving
                           ? null
@@ -424,7 +459,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       ),
                       items: _monthOptions,
                       validator: (value) => status == 'active' && value == null
-                          ? 'Obligatoire pour un projet actif'
+                          ? tr('Obligatoire pour un projet actif')
                           : null,
                       onChanged: saving
                           ? null
@@ -438,7 +473,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       ),
                       items: _safetyStockItems,
                       validator: (value) => status == 'active' && value == null
-                          ? 'Obligatoire pour un projet actif'
+                          ? tr('Obligatoire pour un projet actif')
                           : null,
                       onChanged: saving
                           ? null
@@ -465,7 +500,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       ),
                       items: _monthOptions,
                       validator: (value) => status == 'active' && value == null
-                          ? 'Obligatoire pour un projet actif'
+                          ? tr('Obligatoire pour un projet actif')
                           : null,
                       onChanged: saving
                           ? null
@@ -479,7 +514,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       ),
                       items: _monthOptions,
                       validator: (value) => status == 'active' && value == null
-                          ? 'Obligatoire pour un projet actif'
+                          ? tr('Obligatoire pour un projet actif')
                           : null,
                       onChanged: saving
                           ? null
@@ -493,72 +528,51 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       ),
                       items: _safetyStockItems,
                       validator: (value) => status == 'active' && value == null
-                          ? 'Obligatoire pour un projet actif'
+                          ? tr('Obligatoire pour un projet actif')
                           : null,
                       onChanged: saving
                           ? null
                           : (value) => safetyStockMonths = value,
                     ),
-                    const Divider(height: 28),
+                  ],
+                  const Divider(height: 28),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Bailleurs et programme',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  if (donors.isEmpty)
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Aucun bailleur actif disponible.'),
+                    )
+                  else
+                    // Un projet par code bailleur : un seul à la fois.
+                    FundingChoices(
+                      link: donorLink,
+                      enabled: !saving,
+                      onChanged: () => setSheetState(() {}),
+                    ),
+                  if (programs.isNotEmpty) ...[
                     const Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Bailleurs et programme',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        'Programmes',
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    if (donors.isEmpty)
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text('Aucun bailleur actif disponible.'),
-                      )
-                    else
-                      // Un projet par code bailleur : un seul bailleur sélectionnable.
-                      ...donors.map(
-                        (donor) => CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('${donor['name']}'),
-                          subtitle: Text('${donor['code']}'),
-                          value: selectedDonors.contains('${donor['id']}'),
-                          onChanged: saving
-                              ? null
-                              : (checked) => setSheetState(() {
-                                  selectedDonors.clear();
-                                  if (checked == true) {
-                                    selectedDonors.add('${donor['id']}');
-                                  }
-                                }),
-                        ),
-                      ),
-                    if (programs.isNotEmpty) ...[
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Programmes',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      ...programs.map(
-                        (program) => CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('${program['name']}'),
-                          subtitle: Text('${program['code']}'),
-                          value: selectedPrograms.contains('${program['id']}'),
-                          onChanged: saving
-                              ? null
-                              : (checked) => setSheetState(() {
-                                  checked == true
-                                      ? selectedPrograms.add('${program['id']}')
-                                      : selectedPrograms.remove(
-                                          '${program['id']}',
-                                        );
-                                }),
-                        ),
-                      ),
-                    ],
+                    FundingChoices(
+                      link: programLink,
+                      enabled: !saving,
+                      onChanged: () => setSheetState(() {}),
+                    ),
+                  ],
+                  if (!editing) ...[
                     const Divider(height: 28),
                     const Align(
                       alignment: Alignment.centerLeft,
@@ -867,9 +881,22 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     );
   }
 
+  /// Les choix enregistrés, plus ceux que le projet a déjà (même en pause) :
+  /// sinon ils seraient perdus de vue.
+  static List<Map<String, dynamic>> _withOwn(Object? choices, Object? own) {
+    final all = <String, Map<String, dynamic>>{};
+    for (final item in [...?(choices as List?), ...?(own as List?)]) {
+      all.putIfAbsent(
+        '${(item as Map)['id']}',
+        () => Map<String, dynamic>.from(item),
+      );
+    }
+    return all.values.toList();
+  }
+
   /// Rappelle qu'une case est obligatoire.
   String? _required(String? value) =>
-      value?.trim().isEmpty == true ? 'Champ obligatoire' : null;
+      value?.trim().isEmpty == true ? tr('Champ obligatoire') : null;
 
   static const _projectStatuses = <String, String>{
     'draft': 'Brouillon',
@@ -1046,6 +1073,55 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
     return names.isEmpty ? '—' : names;
   }
 
+  /// Le bouton « Créer un Admin Projet » se montre-t-il ? Pas pour les archives.
+  /// Un projet créé sans internet l'a aussi : il partira avant le compte.
+  bool get _mayCreateAdmin => _canCreateAdmin && !_archived;
+
+  /// Qui est l'Admin Projet ? S'il n'y en a pas, le bouton pour le créer.
+  List<Widget> _adminLines(Map<String, dynamic> project) {
+    if (!_coordinationMode) return const [];
+    final names = _names(project['administrators']);
+    final none = names == '—';
+    // Créé sans internet : on le dit, pour ne pas le créer deux fois.
+    final waiting = none ? _waitingAdmins['${project['id']}'] : null;
+    if (waiting != null) {
+      return [
+        Text('${tr('Admin Projet')} : $waiting'),
+        Text(
+          tr('En attente de synchronisation'),
+          style: TextStyle(color: AppTheme.orange, fontSize: 12),
+        ),
+      ];
+    }
+    return [
+      Text('${tr('Admin Projet')} : ${none ? tr('Non attribué') : names}'),
+      if (none && _mayCreateAdmin)
+        TextButton.icon(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: () => _createAdmin(project),
+          icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+          label: Text(tr('Créer un Admin Projet')),
+        ),
+    ];
+  }
+
+  /// Ouvre la création du compte, avec ce projet déjà choisi.
+  Future<void> _createAdmin(Map<String, dynamic> project) async {
+    final created = await openCoordinationAccountSheet(
+      context,
+      organizationId: _organizationId!,
+      missionId: '${project['mission_id'] ?? _missionId}',
+      forProject: project,
+    );
+    if (!created || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Compte Admin Projet créé pour « ${project['name']} ».'),
+      ),
+    );
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final content = RefreshIndicator(
@@ -1209,6 +1285,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('${project['code']}'),
+                        ..._adminLines(project),
                         if (project['_sync_status'] == 'pending')
                           Text(
                             'En attente de synchronisation',
@@ -1220,10 +1297,11 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                       ],
                     ),
                     trailing: PopupMenuButton<String>(
-                      tooltip: 'Actions',
+                      tooltip: tr('Actions'),
                       onSelected: (action) {
                         if (action == 'view') _showProject(project);
                         if (action == 'edit') _openForm(project);
+                        if (action == 'admin') _createAdmin(project);
                         if (action == 'medical') {
                           _openMedicalConfiguration(project);
                         }
@@ -1235,6 +1313,11 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                           const PopupMenuItem(
                             value: 'edit',
                             child: Text('Modifier'),
+                          ),
+                        if (_mayCreateAdmin)
+                          PopupMenuItem(
+                            value: 'admin',
+                            child: Text(tr('Créer un Admin Projet')),
                           ),
                         if (!_archived && _canManage)
                           const PopupMenuItem(
@@ -1265,7 +1348,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
           ? null
           : AppFab(
               onPressed: _loading ? null : _openForm,
-              tooltip: 'Ajouter un projet',
+              tooltip: tr('Ajouter un projet'),
             ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -1403,6 +1486,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text('${project['code']}'),
+                          ..._adminLines(project),
                           if (project['_sync_status'] == 'pending')
                             Text(
                               'En attente de synchronisation',
@@ -1418,7 +1502,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                         children: [
                           AppIconAction(
                             icon: Icons.visibility_outlined,
-                            tooltip: 'Voir le projet',
+                            tooltip: tr('Voir le projet'),
                             color: AppActionColor.green,
                             onPressed: () => _showProject(project),
                           ),
@@ -1426,7 +1510,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                           if (!_archived && _canManage)
                             AppIconAction(
                               icon: Icons.edit_outlined,
-                              tooltip: 'Modifier le projet',
+                              tooltip: tr('Modifier le projet'),
                               color: AppActionColor.orange,
                               onPressed: () => _openForm(project),
                             ),
@@ -1434,7 +1518,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                             const SizedBox(width: 4),
                             AppIconAction(
                               icon: Icons.medical_services_outlined,
-                              tooltip: 'Configuration médicale',
+                              tooltip: tr('Configuration médicale'),
                               color: AppActionColor.green,
                               onPressed: () =>
                                   _openMedicalConfiguration(project),
@@ -1447,8 +1531,8 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage> {
                                   ? Icons.restore_rounded
                                   : Icons.archive_outlined,
                               tooltip: _archived
-                                  ? 'Restaurer le projet'
-                                  : 'Archiver le projet',
+                                  ? tr('Restaurer le projet')
+                                  : tr('Archiver le projet'),
                               color: _archived
                                   ? AppActionColor.green
                                   : AppActionColor.red,
@@ -1505,7 +1589,7 @@ class _DateField extends StatelessWidget {
         suffixIcon: value == null
             ? const Icon(Icons.calendar_today_outlined)
             : IconButton(
-                tooltip: 'Effacer',
+                tooltip: tr('Effacer'),
                 onPressed: () => onChanged(null),
                 icon: const Icon(Icons.close_rounded),
               ),

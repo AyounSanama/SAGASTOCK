@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/sync/refresh_after_sync.dart';
@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/refusal_message.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/access/application_access.dart';
 import '../../auth/data/auth_service.dart';
@@ -18,6 +19,8 @@ import 'quarantines.dart';
 import 'stock_movement_form.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
+import '../data/stock_origin.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page du stock.
 class StocksPage extends StatefulWidget {
@@ -174,9 +177,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                           } catch (error) {
                             if (sheetContext.mounted) {
                               setSheetState(() => saving = false);
-                              ScaffoldMessenger.of(sheetContext).showSnackBar(
-                                SnackBar(content: Text(refusal(error))),
-                              );
+                              showRefusal(sheetContext, refusal(error));
                             }
                           }
                         },
@@ -296,7 +297,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
       final data = await _service.movementOptions(organizationId);
       if (!mounted) return;
       // Jamais eu Internet depuis la connexion : un formulaire vide ne sert à rien.
-      if (data['sites']!.isEmpty) {
+      if (data.lists['sites']!.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -312,9 +313,10 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
         description:
             'Le registre est immuable. Toute erreur est corrigée par compensation.',
         builder: (context) => StockMovementForm(
-          sites: data['sites']!,
-          batches: data['batches']!,
-          products: data['products'] ?? const [],
+          sites: data.lists['sites']!,
+          batches: data.lists['batches']!,
+          products: data.lists['products'] ?? const [],
+          origins: data.origins,
           onSubmit:
               ({
                 required siteId,
@@ -325,6 +327,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                 productId,
                 newBatchNumber,
                 newBatchExpiresOn,
+                originId,
               }) async {
                 // Une quarantaine passe par sa liste : elle s'y voit tout de
                 // suite, même sans Internet.
@@ -350,6 +353,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                   productId: productId,
                   newBatchNumber: newBatchNumber,
                   newBatchExpiresOn: newBatchExpiresOn,
+                  originId: originId,
                 );
               },
         ),
@@ -430,14 +434,14 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
           IconButton(
             // Sans le droit, la page des lots ne fait que montrer.
             tooltip: ApplicationAccess.allows(_user, 'batches.manage')
-                ? 'Gérer les lots'
-                : 'Voir les lots',
+                ? tr('Gérer les lots')
+                : tr('Voir les lots'),
             onPressed: () => context.go('/stocks/lots'),
             icon: const Icon(Icons.inventory_2_outlined),
           ),
           if (_canAdjust)
             IconButton(
-              tooltip: 'Mettre en quarantaine',
+              tooltip: tr('Mettre en quarantaine'),
               onPressed: _organizationId == null || _loading
                   ? null
                   : _openQuarantineForm,
@@ -447,7 +451,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
           // du Site, que le serveur refuserait ; vu le 22/12/2026).
           if (ApplicationAccess.allows(_user, 'stocks.manage'))
             IconButton(
-              tooltip: 'Nouveau mouvement',
+              tooltip: tr('Nouveau mouvement'),
               onPressed: _organizationId == null ? null : _openMovementForm,
               icon: const Icon(Icons.add_circle_outline),
             ),
@@ -566,7 +570,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                         '${indexed.$2['product']?['name'] ?? 'Produit'}',
                       ),
                       subtitle: Text(
-                        'Lot ${indexed.$2['batch']?['batch_number']} • expiration ${frenchDateText(indexed.$2['batch']?['expires_on'])}\n${indexed.$2['site']?['name']}',
+                        'Lot ${batchName(indexed.$2['batch'])} • expiration ${frenchDateText(indexed.$2['batch']?['expires_on'])}\n${indexed.$2['site']?['name']}',
                       ),
                       isThreeLine: true,
                       trailing: Text(
@@ -606,7 +610,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                         '${balance['product']?['name'] ?? 'Produit'}',
                       ),
                       subtitle: Text(
-                        '${balance['site']?['name'] ?? 'Site'} · Lot ${balance['batch']?['batch_number'] ?? '—'}\n'
+                        '${balance['site']?['name'] ?? 'Site'} · Lot ${batchName(balance['batch'])}\n'
                         'Expiration : ${frenchDateText(balance['batch']?['expires_on'])}',
                       ),
                       isThreeLine: true,
@@ -705,7 +709,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                               'stock_hold',
                             ].contains(movement['reference_type']))
                           IconButton(
-                            tooltip: 'Compenser',
+                            tooltip: tr('Compenser'),
                             onPressed: () => _compensate(movement),
                             icon: const Icon(Icons.history_outlined),
                           ),

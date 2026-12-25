@@ -9,7 +9,16 @@
     window.pcApplyTheme(window.PC_THEME);
     // La langue de la page et les textes traduits.
     window.PC_I18N = {
-        locale: @json(app()->getLocale()),
-        texts: @json(app()->getLocale() === 'en' ? __('ui.texts') : [])
+        locale: @json(app()->getLocale())
     };
 </script>
+{{-- L'anglais arrive dans un fichier à part, que le navigateur garde. --}}
+@if(app()->getLocale() === 'en')
+{{-- La page attend sa traduction, pour ne pas montrer le français un instant. Trois secondes au plus. --}}
+<style>html.pc-translating body { visibility: hidden }</style>
+<script nonce="{{ Vite::cspNonce() }}">
+    document.documentElement.classList.add('pc-translating');
+    setTimeout(() => document.documentElement.classList.remove('pc-translating'), 3000);
+</script>
+<script nonce="{{ Vite::cspNonce() }}" src="{{ route('language.en', ['v' => \App\Support\EnglishTexts::version()], false) }}"></script>
+@endif

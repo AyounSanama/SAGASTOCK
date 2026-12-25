@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 
 import '../theme/app_tokens.dart';
 
@@ -8,22 +8,25 @@ class DashboardKpi extends StatelessWidget {
     required this.label,
     required this.value,
     required this.note,
+    this.onTap,
+    this.alert = false,
     super.key,
   });
   final String label;
   final String value;
   final String note;
 
+  /// Un toucher ouvre la liste qui correspond (facultatif).
+  final VoidCallback? onTap;
+
+  /// Vrai : le chiffre est en rouge, il faut agir.
+  final bool alert;
+
   @override
   Widget build(BuildContext context) {
     final unavailable = value == '—';
-    return Container(
+    final card = Padding(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: AppColors.border),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -41,7 +44,11 @@ class DashboardKpi extends StatelessWidget {
             style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
-              color: unavailable ? AppColors.textMuted : AppColors.text,
+              color: unavailable
+                  ? AppColors.textMuted
+                  : alert
+                  ? AppColors.dangerText
+                  : AppColors.text,
             ),
           ),
           Text(
@@ -52,6 +59,15 @@ class DashboardKpi extends StatelessWidget {
           ),
         ],
       ),
+    );
+    return Material(
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: BorderSide(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null ? card : InkWell(onTap: onTap, child: card),
     );
   }
 }

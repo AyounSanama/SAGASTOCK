@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 
 import '../localization/app_texts.dart';
 import '../theme/app_tokens.dart';

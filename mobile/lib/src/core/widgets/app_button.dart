@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 
 import '../localization/app_texts.dart';
 import '../theme/app_theme.dart';
@@ -331,7 +331,7 @@ class AppButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: callback != null,
-      label: loading ? '$label, chargement' : label,
+      label: tr(loading ? '$label, chargement' : label),
       child: button,
     );
   }

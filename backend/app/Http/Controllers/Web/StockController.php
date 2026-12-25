@@ -106,7 +106,7 @@ class StockController extends Controller
             ->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
             ->latest()->limit(30)->get();
 
-        return view('stocks.index', compact('organization', 'sites', 'balances', 'movements', 'stats', 'fefoPriorities', 'movementProducts', 'transfers', 'holds') + ['movementLabels' => self::MOVEMENT_LABELS]);
+        return view('stocks.index', compact('organization', 'sites', 'balances', 'movements', 'stats', 'fefoPriorities', 'movementProducts', 'transfers', 'holds') + ['origins' => app(\App\Services\StockOriginService::class)->choices($siteIds), 'movementLabels' => self::MOVEMENT_LABELS]);
     }
 
     /** Ouvre la page pour créer un mouvement de stock. */
@@ -119,6 +119,8 @@ class StockController extends Controller
             'organization' => $organization,
             'sites' => Site::with('healthFacility')->whereIn('id', $siteIds)->orderBy('name')->get(),
             'products' => app(\App\Services\SiteProductScope::class)->forMovements($organization, $siteIds)->with(['batches' => fn ($q) => $q->whereIn('status', ['available', 'quarantine'])->orderBy('expires_on')])->where('is_active', true)->orderBy('name')->get(),
+            // Les origines (ONG/Bailleur) possibles de chaque site.
+            'origins' => app(\App\Services\StockOriginService::class)->choices($siteIds),
             'movementLabels' => self::MOVEMENT_LABELS,
         ]);
     }

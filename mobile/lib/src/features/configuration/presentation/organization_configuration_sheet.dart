@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_form_sheet.dart';
@@ -6,6 +6,7 @@ import '../../../core/widgets/app_text_field.dart';
 import '../data/platform_configuration_service.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/data/time_zones.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Ouvre la fenêtre des réglages.
 Future<bool?> showOrganizationConfigurationSheet({
@@ -307,7 +308,7 @@ class _ConfigurationFormState extends State<_ConfigurationForm> {
       validator: (raw) {
         final value = int.tryParse(raw ?? '');
         return value == null || value < min || value > max
-            ? 'Valeur comprise entre $min et $max requise.'
+            ? tr('Valeur comprise entre $min et $max requise.')
             : null;
       },
       onChanged: (raw) {

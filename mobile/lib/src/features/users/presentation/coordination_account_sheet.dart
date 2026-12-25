@@ -1,11 +1,15 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/connectivity/connectivity_service.dart';
+import '../../../core/connectivity/server_status.dart';
+import '../../../core/localization/app_texts.dart';
 import '../../../core/security/account_fields.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
+import '../../../core/widgets/app_password_field.dart';
+import '../../../core/security/password_policy.dart';
 import '../../../core/network/form_error.dart';
 import '../../organizations/data/organization_service.dart';
 import '../data/user_service.dart';
@@ -15,12 +19,16 @@ import '../../../core/widgets/app_select_field.dart';
 /// Configuration Mission, rubrique Comptes : depuis « Ma Coordination »,
 /// l'Admin Coordination crée un Admin Projet (projet choisi dans la liste des
 /// projets de la coordination) ou un Admin Coordination en lecture seule.
-/// Même formulaire et mêmes règles que le Web. Sans internet, règle H-2 :
+/// Même formulaire et mêmes règles que le Web : avec internet, on choisit le
+/// mot de passe (sinon personne ne le connaîtrait). Sans internet, règle H-2 :
 /// le mot de passe est fabriqué ici et montré une seule fois.
+/// Avec [forProject] (bouton « Créer un Admin Projet » d'un projet), le rôle et
+/// le projet sont déjà choisis.
 Future<bool> openCoordinationAccountSheet(
   BuildContext context, {
   required String organizationId,
   required String missionId,
+  Map<String, dynamic>? forProject,
   UserService? users,
   OrganizationService? organizations,
 }) async {
@@ -31,13 +39,17 @@ Future<bool> openCoordinationAccountSheet(
   try {
     roles = (await userService.assignableRoles())
         .where(
-          (role) => coordinationAccountRoleLabel('${role['code']}') != null,
+          (role) => forProject == null
+              ? coordinationAccountRoleLabel('${role['code']}') != null
+              : role['code'] == 'project_admin',
         )
         .toList();
-    projects = await organizationService.projects(
-      organizationId: organizationId,
-      missionId: missionId,
-    );
+    projects = forProject != null
+        ? [forProject]
+        : await organizationService.projects(
+            organizationId: organizationId,
+            missionId: missionId,
+          );
   } on DioException {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -62,6 +74,12 @@ Future<bool> openCoordinationAccountSheet(
     return false;
   }
 
+  // Avec internet, on demande le mot de passe ; sans, il sera fabriqué ici.
+  final online =
+      ServerStatus.shared.isOnline != false &&
+      await ConnectivityService().hasNetwork;
+  if (!context.mounted) return false;
+
   final formKey = GlobalKey<FormState>();
   final firstName = TextEditingController();
   final lastName = TextEditingController();
@@ -69,11 +87,14 @@ Future<bool> openCoordinationAccountSheet(
   final phone = TextEditingController();
   final address = TextEditingController();
   final username = TextEditingController();
+  final password = TextEditingController();
+  final confirmation = TextEditingController();
   var roleId = roles.firstWhere(
     (role) => role['code'] == 'project_admin',
     orElse: () => roles.first,
   )['id'];
-  String? projectId;
+  final givenProject = forProject == null ? null : '${forProject['id']}';
+  String? projectId = givenProject;
   String? error;
   var saving = false;
   // Rempli seulement sans internet : le mot de passe à remettre en main propre.
@@ -89,8 +110,10 @@ Future<bool> openCoordinationAccountSheet(
         phone,
         address,
         username,
+        password,
+        confirmation,
       ].any((controller) => controller.text.trim().isNotEmpty) ||
-      projectId != null;
+      projectId != givenProject;
 
   /// Le rôle à donner.
   String roleCode() =>
@@ -98,7 +121,7 @@ Future<bool> openCoordinationAccountSheet(
 
   final created = await showAppFormSheet<bool>(
     context: context,
-    title: 'Créer un compte',
+    title: forProject == null ? 'Créer un compte' : tr('Créer un Admin Projet'),
     description:
         'L’utilisateur devra changer son mot de passe à la première connexion.',
     builder: (sheetContext) => StatefulBuilder(
@@ -137,9 +160,16 @@ Future<bool> openCoordinationAccountSheet(
               );
             }
 
-            if (await ConnectivityService().hasNetwork) {
+            // Pas de mot de passe choisi : on le fabrique, jamais de compte
+            // avec un mot de passe que personne ne connaît.
+            if (password.text.isNotEmpty &&
+                await ConnectivityService().hasNetwork) {
               try {
-                await userService.create(data);
+                await userService.create({
+                  ...data,
+                  'password': password.text,
+                  'password_confirmation': confirmation.text,
+                });
               } on DioException catch (exception) {
                 // Le téléphone se croit en ligne mais le serveur ne répond
                 // pas : on fait comme sans internet (règle H-2).
@@ -233,6 +263,27 @@ Future<bool> openCoordinationAccountSheet(
                           'Identifiant *',
                           validator: AccountFields.username,
                         ),
+                        if (online) ...[
+                          AppPasswordField(
+                            controller: password,
+                            label: 'Mot de passe *',
+                            validator: PasswordPolicy.validate,
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          AppPasswordField(
+                            controller: confirmation,
+                            label: 'Confirmation *',
+                            validator: (value) => value == password.text
+                                ? null
+                                : tr('Les mots de passe diffèrent'),
+                          ),
+                        ] else
+                          Text(
+                            'Sans internet, le mot de passe est fabriqué ici et montré une seule fois.',
+                            style: AppTypography.caption.copyWith(
+                              color: AppColors.textMuted,
+                            ),
+                          ),
                         const SizedBox(height: AppSpacing.sm),
                         Text(
                           'Rôle et niveau d’accès',
@@ -259,7 +310,7 @@ Future<bool> openCoordinationAccountSheet(
                               ? null
                               : (value) => setSheetState(() {
                                   roleId = value;
-                                  projectId = null;
+                                  projectId = givenProject;
                                 }),
                         ),
                         if (!projectAdmin)
@@ -289,7 +340,7 @@ Future<bool> openCoordinationAccountSheet(
                                 ),
                             ],
                             validator: (value) => value == null
-                                ? 'Choisissez un projet de la coordination'
+                                ? tr('Choisissez un projet de la coordination')
                                 : null,
                             onChanged: saving
                                 ? null
@@ -347,6 +398,8 @@ Future<bool> openCoordinationAccountSheet(
     phone,
     address,
     username,
+    password,
+    confirmation,
   ]) {
     controller.dispose();
   }
@@ -364,8 +417,8 @@ Future<bool> openCoordinationAccountSheet(
 
 /// Libellé des rôles proposés à la Coordination (null : rôle non proposé).
 String? coordinationAccountRoleLabel(String code) => switch (code) {
-  'project_admin' => 'Admin Projet',
-  'coordination_admin' => 'Admin Coordination (lecture seule)',
+  'project_admin' => tr('Admin Projet'),
+  'coordination_admin' => tr('Admin Coordination (lecture seule)'),
   _ => null,
 };
 

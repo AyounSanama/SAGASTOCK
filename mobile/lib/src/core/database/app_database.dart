@@ -144,8 +144,29 @@ class SynchronizationStates extends Table {
   Set<Column<Object>> get primaryKey => {scopeKey};
 }
 
+/// Les photos d'ordonnances qui attendent d'être envoyées (lot C2).
+class PrivateAttachments extends Table {
+  /// Le numéro de la photo.
+  TextColumn get attachmentId => text()();
+
+  /// La photo elle-même.
+  BlobColumn get content => blob()();
+
+  /// Prise quand.
+  DateTimeColumn get createdAt => dateTime()();
+
+  /// Ce qui rend chaque ligne unique.
+  @override
+  Set<Column<Object>> get primaryKey => {attachmentId};
+}
+
 @DriftDatabase(
-  tables: [LocalEntities, OfflineOperations, SynchronizationStates],
+  tables: [
+    LocalEntities,
+    OfflineOperations,
+    SynchronizationStates,
+    PrivateAttachments,
+  ],
 )
 /// La petite base de données du téléphone.
 class AppDatabase extends _$AppDatabase {
@@ -155,9 +176,73 @@ class AppDatabase extends _$AppDatabase {
 
   static final AppDatabase shared = AppDatabase();
 
+  /// Ouvre la base dès le démarrage : une ancienne base est ainsi chiffrée
+  /// tout de suite, même si personne n'est connecté.
+  Future<void> warmUp() => customSelect('SELECT 1').get();
+
   /// Le numéro de version de la base.
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
+
+  /// Version 2 : le tiroir des photos s'ajoute, sans toucher au reste.
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (migrator, from, to) async {
+      if (from < 2) await migrator.createTable(privateAttachments);
+    },
+  );
+
+  /// Range une photo.
+  Future<void> putAttachment(String id, Uint8List content) =>
+      into(privateAttachments).insert(
+        PrivateAttachmentsCompanion.insert(
+          attachmentId: id,
+          content: content,
+          createdAt: DateTime.now().toUtc(),
+        ),
+      );
+
+  /// Relit une photo, ou rien.
+  Future<Uint8List?> attachmentBytes(String id) async => (await (select(
+    privateAttachments,
+  )..where((row) => row.attachmentId.equals(id))).getSingleOrNull())?.content;
+
+  /// Efface une photo.
+  Future<void> deleteAttachment(String id) => (delete(
+    privateAttachments,
+  )..where((row) => row.attachmentId.equals(id))).go();
+
+  /// Les actions dont la photo est encore un fichier (anciennes versions).
+  Future<List<OfflineOperation>> operationsWithPhotoFile() async => [
+    for (final operation in await select(offlineOperations).get())
+      if ('${operation.payload['_attachment_path'] ?? ''}'.isNotEmpty)
+        operation,
+  ];
+
+  /// Change le contenu d'une action, sans toucher à son état.
+  Future<void> replaceOperationPayload(
+    String operationId,
+    Map<String, dynamic> payload,
+  ) =>
+      (update(
+        offlineOperations,
+      )..where((row) => row.operationId.equals(operationId))).write(
+        OfflineOperationsCompanion(payloadJson: Value(jsonEncode(payload))),
+      );
+
+  /// Efface les photos prises avant [limit] qu'aucune action n'utilise.
+  Future<void> deleteForgottenAttachments(DateTime limit) async {
+    final used = {
+      for (final operation in await select(offlineOperations).get())
+        '${operation.payload['_attachment_id'] ?? ''}',
+    };
+    await (delete(privateAttachments)..where(
+          (row) =>
+              row.createdAt.isSmallerThanValue(limit) &
+              row.attachmentId.isNotIn(used),
+        ))
+        .go();
+  }
 
   /// Range une fiche.
   Future<void> putEntity({
@@ -453,9 +538,16 @@ class AppDatabase extends _$AppDatabase {
       );
 
   /// Termine une action.
-  Future<void> completeOperation(String operationId) => (delete(
-    offlineOperations,
-  )..where((row) => row.operationId.equals(operationId))).go();
+  /// Sa photo part avec elle : le serveur l'a reçue, ou l'action est
+  /// abandonnée.
+  Future<void> completeOperation(String operationId) => transaction(() async {
+    final operation = await operationById(operationId);
+    final photo = '${operation?.payload['_attachment_id'] ?? ''}';
+    if (photo.isNotEmpty) await deleteAttachment(photo);
+    await (delete(
+      offlineOperations,
+    )..where((row) => row.operationId.equals(operationId))).go();
+  });
 
   /// Note qu'une action n'est pas passée.
   Future<void> failOperation({
@@ -597,6 +689,14 @@ class AppDatabase extends _$AppDatabase {
   /// Efface les données d'une personne de ce téléphone.
   Future<void> clearIdentityData(String ownerUserId) async {
     await transaction(() async {
+      // D'abord les photos de ses actions.
+      final operations = await (select(
+        offlineOperations,
+      )..where((row) => row.ownerUserId.equals(ownerUserId))).get();
+      for (final operation in operations) {
+        final photo = '${operation.payload['_attachment_id'] ?? ''}';
+        if (photo.isNotEmpty) await deleteAttachment(photo);
+      }
       await (delete(
         localEntities,
       )..where((row) => row.ownerUserId.equals(ownerUserId))).go();
@@ -613,6 +713,13 @@ class AppDatabase extends _$AppDatabase {
 /// Une aide pour relire une fiche gardée.
 extension LocalEntityPayload on LocalEntity {
   /// Le contenu de la fiche.
+  Map<String, dynamic> get payload =>
+      (jsonDecode(payloadJson) as Map).cast<String, dynamic>();
+}
+
+/// Une aide pour relire une action en attente.
+extension OfflineOperationPayload on OfflineOperation {
+  /// Le contenu de l'action.
   Map<String, dynamic> get payload =>
       (jsonDecode(payloadJson) as Map).cast<String, dynamic>();
 }

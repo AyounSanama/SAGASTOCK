@@ -49,10 +49,12 @@ class DashboardService
             'users_archived' => $user->hasPermission('users.view') ? $this->scopes->users($user, User::onlyTrashed())->count() : 0,
             'stock_lines' => StockBalance::whereIn('site_id', $siteIds)->count(),
             'stock_quantity' => (float) StockBalance::whereIn('site_id', $siteIds)->sum('theoretical_quantity'),
-            'stockouts' => StockBalance::whereIn('site_id', $siteIds)->where('theoretical_quantity', '<=', 0)->count(),
+            // Même règle que la page « Analyses ». Seule la FOSA voit ce chiffre sur son accueil.
+            'stockouts' => in_array($roleCode, [GovernanceService::SITE_ADMIN, GovernanceService::SITE_USER], true)
+                ? app(StockAnalysisService::class)->stockouts(collect($siteIds))->count() : 0,
             'expiring_batches' => Batch::whereIn('id', StockBalance::whereIn('site_id', $siteIds)
                 ->where('theoretical_quantity', '>', 0)->select('batch_id'))
-                ->whereBetween('expires_on', [\App\Support\LocalTime::today(), \App\Support\LocalTime::today()->addDays(90)])->count(),
+                ->whereBetween('expires_on', [\App\Support\LocalTime::today(), \App\Support\LocalTime::today()->addDays(StockAnalysisService::EXPIRY_DAYS)])->count(),
         ];
 
         $definitions = [
@@ -64,7 +66,7 @@ class DashboardService
             ['key' => 'users_active', 'label' => 'Utilisateurs actifs', 'caption' => 'Comptes actifs visibles', 'icon' => 'users', 'route' => '/users', 'color' => 'red', 'permission' => 'users.view'],
             ['key' => 'products', 'label' => 'Produits autorisés', 'caption' => 'Produits actifs', 'icon' => 'products', 'route' => '/products', 'color' => 'orange', 'permission' => 'products.view'],
             ['key' => 'stock_quantity', 'label' => 'Stock disponible', 'caption' => 'Unités disponibles', 'icon' => 'stocks', 'route' => '/stocks', 'color' => 'blue', 'permission' => 'stocks.view'],
-            ['key' => 'stockouts', 'label' => 'Ruptures', 'caption' => 'Lignes sans stock', 'icon' => 'reports', 'route' => '/stocks', 'color' => 'red', 'permission' => 'stocks.view'],
+            ['key' => 'stockouts', 'label' => 'Ruptures', 'caption' => 'Produits remis, plus de stock', 'icon' => 'reports', 'route' => '/stocks', 'color' => 'red', 'permission' => 'stocks.view'],
             ['key' => 'expiring_batches', 'label' => 'Péremptions proches', 'caption' => 'Dans les 90 prochains jours', 'icon' => 'activity_logs', 'route' => '/stocks', 'color' => 'orange', 'permission' => 'stocks.view'],
         ];
 

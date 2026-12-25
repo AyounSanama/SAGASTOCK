@@ -73,6 +73,6 @@ class LanguagePreferenceTest extends TestCase
         $this->assertSame('en', $user->fresh()->preferred_locale);
         $this->get(route('profile.show'))
             ->assertOk()
-            ->assertSee('<html lang="en">', false);
+            ->assertSee('<html lang="en" translate="no"', false);
     }
 }

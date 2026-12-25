@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
@@ -7,6 +7,7 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
 import '../../../core/network/form_error.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Configuration médicale du projet :
 /// niveau de soins → populations de ce niveau → pathologies de chaque population.
@@ -525,13 +526,13 @@ Future<bool?> _promptReference(
                 controller: code,
                 decoration: const InputDecoration(labelText: 'Code *'),
                 validator: (v) =>
-                    (v ?? '').trim().isEmpty ? 'Champ obligatoire' : null,
+                    (v ?? '').trim().isEmpty ? tr('Champ obligatoire') : null,
               ),
               TextFormField(
                 controller: name,
                 decoration: const InputDecoration(labelText: 'Nom *'),
                 validator: (v) =>
-                    (v ?? '').trim().isEmpty ? 'Champ obligatoire' : null,
+                    (v ?? '').trim().isEmpty ? tr('Champ obligatoire') : null,
               ),
             ],
           ),

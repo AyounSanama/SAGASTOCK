@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_theme.dart';

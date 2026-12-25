@@ -24,3 +24,14 @@ Artisan::command('pharmacare:retirer-double-authentification {login : identifian
 
     return 0;
 })->purpose('Retirer la double authentification d’un compte');
+
+// Donne leur origine (ONG/Bailleur) aux anciens lots, quand il n'y a qu'une réponse possible.
+Artisan::command('pharmacare:origine-des-lots', function (\App\Services\StockOriginService $origins) {
+    $result = $origins->fillOldBatches();
+    $this->info("Lots complétés : {$result['filled']}.");
+    foreach ($result['left'] as $batch) {
+        $this->line("À compléter dans « Gérer les lots » : {$batch->organization?->name}, {$batch->product?->name}, lot {$batch->batch_number}.");
+    }
+
+    return 0;
+})->purpose('Compléter l’origine (ONG/Bailleur) des anciens lots');

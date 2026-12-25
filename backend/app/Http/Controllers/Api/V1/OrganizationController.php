@@ -2,19 +2,19 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Services\AccountCountryService;
-use App\Support\AccountFields;
-use App\Http\Controllers\Concerns\RequiresPlatformAdmin;
 use App\Http\Controllers\Concerns\ChecksOrganizationAccess;
+use App\Http\Controllers\Concerns\RequiresPlatformAdmin;
 use App\Http\Controllers\Controller;
 use App\Models\Country;
 use App\Models\Organization;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AccountCountryService;
 use App\Services\AuditService;
 use App\Services\CoordinationProvisioningService;
 use App\Services\GovernanceService;
 use App\Services\UserScopeService;
+use App\Support\AccountFields;
 use App\Support\PasswordPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,13 +29,24 @@ class OrganizationController extends Controller
 {
     use RequiresPlatformAdmin;
     use ChecksOrganizationAccess;
+
     public function __construct(
         private AuditService $audit,
         private UserScopeService $scopes,
         private CoordinationProvisioningService $coordinations,
-    ) {}
+    ) {
+    }
 
-    /** Montre les organisations. */
+    /**
+     * Montre les organisations.
+     *
+     * Adresse : GET /organizations.
+     * Qui : Admin Sago (droit « organizations.view »).
+     * Téléphone : page « Organisations ».
+     * Site : page « Organisations ».
+     * Change : rien, on lit seulement.
+     * Protection : réservé à l’Admin Sago.
+     */
     public function index(Request $request): JsonResponse
     {
         $organizations = $this->scopes->organizations($request->user())
@@ -48,7 +59,16 @@ class OrganizationController extends Controller
         return response()->json($organizations);
     }
 
-    /** Montre les organisations. */
+    /**
+     * Montre une organisation.
+     *
+     * Adresse : GET /organizations/{organization}.
+     * Qui : Admin Sago (droit « organizations.view »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Organisations », la fiche.
+     * Change : rien, on lit seulement.
+     * Protection : réservé à l’Admin Sago. Une organisation inconnue répond « introuvable ».
+     */
     public function show(Request $request, Organization $organization): JsonResponse
     {
         $this->accessible($request, $organization);
@@ -56,13 +76,35 @@ class OrganizationController extends Controller
         return response()->json(['organization' => $organization->load('countries:id,iso2,name')]);
     }
 
-    /** Montre ce qui est rangé aux archives. */
+    /**
+     * Montre les organisations rangées aux archives.
+     *
+     * Adresse : GET /organizations/archived.
+     * Qui : Admin Sago (droit « organizations.view »).
+     * Téléphone : page « Organisations », les archives.
+     * Site : page « Organisations », les archives.
+     * Change : rien, on lit seulement.
+     * Protection : réservé à l’Admin Sago.
+     */
     public function archived(Request $request): JsonResponse
     {
-        return response()->json($this->scopes->archivedOrganizations($request->user())->latest('deleted_at')->paginate(20));
+        return response()->json(
+            $this->scopes->archivedOrganizations($request->user())
+                ->latest('deleted_at')
+                ->paginate(20),
+        );
     }
 
-    /** Ressort l’élément des archives. */
+    /**
+     * Ressort une organisation des archives.
+     *
+     * Adresse : POST /organizations/archived/{organization}/restore.
+     * Qui : Admin Sago (droit « organizations.manage »).
+     * Téléphone : page « Organisations », bouton « Restaurer ».
+     * Site : page « Organisations », bouton « Restaurer ».
+     * Change : l’organisation revient et redevient active. C’est noté au journal.
+     * Protection : réservé à l’Admin Sago.
+     */
     public function restore(Request $request, string $organization): JsonResponse
     {
         $this->platformAdmin($request);
@@ -74,7 +116,18 @@ class OrganizationController extends Controller
         return response()->json(['organization' => $model]);
     }
 
-    /** Crée une organisation, après avoir vérifié les informations. */
+    /**
+     * Crée une organisation, après avoir vérifié les informations.
+     *
+     * Adresse : POST /organizations.
+     * Qui : Admin Sago (droit « organizations.manage »).
+     * Téléphone : page « Nouvelle organisation ».
+     * Site : page « Organisations », nouvelle organisation.
+     * Change : l’organisation, ses pays, ses coordinations et son premier Admin Coordination. C’est noté au
+     *   journal.
+     * Protection : tout est créé, ou rien (transaction). Le logo est effacé si la création échoue. Mot de passe à
+     *   changer à la première connexion. Réservé à l’admin sago.
+     */
     public function store(Request $request): JsonResponse
     {
         $this->platformAdmin($request);
@@ -87,6 +140,7 @@ class OrganizationController extends Controller
             [$organization, $user, $temporaryPassword] = DB::transaction(function () use ($request, $organizationData, $countryIds, $adminData): array {
                 $organization = Organization::create($organizationData);
                 $organization->countries()->sync($countryIds);
+                // Une coordination naît pour chaque pays.
                 $missions = $this->coordinations->provision($organization, $countryIds);
                 $primaryCountryId = $organization->geographic_access_type === 'single_country'
                     ? $countryIds[0]
@@ -97,14 +151,29 @@ class OrganizationController extends Controller
                 $user = User::create([
                     'organization_id' => $organization->id,
                     'name' => trim($adminData['admin_first_name'].' '.$adminData['admin_last_name']),
-                    'first_name' => $adminData['admin_first_name'], 'last_name' => $adminData['admin_last_name'],
-                    'email' => $adminData['admin_email'], 'phone' => $adminData['admin_phone'] ?? null,
-                    'username' => strtolower($adminData['admin_username']), 'password' => $temporaryPassword,
-                    'is_active' => ($adminData['admin_status'] ?? 'active') === 'active', 'must_change_password' => true,
+                    'first_name' => $adminData['admin_first_name'],
+                    'last_name' => $adminData['admin_last_name'],
+                    'email' => $adminData['admin_email'],
+                    'phone' => $adminData['admin_phone'] ?? null,
+                    'username' => strtolower($adminData['admin_username']),
+                    'password' => $temporaryPassword,
+                    'is_active' => ($adminData['admin_status'] ?? 'active') === 'active',
+                    'must_change_password' => true,
                 ]);
-                $role = Role::where('code', GovernanceService::COORDINATION_ADMIN)->where('is_active', true)->firstOrFail();
-                $user->roles()->attach($role, ['scope_type' => 'mission', 'scope_id' => $missions->get($primaryCountryId)->id]);
-                $this->audit->record($request, 'organization.created', $organization, [], $organization->only(['code', 'name', 'is_active']));
+                $role = Role::where('code', GovernanceService::COORDINATION_ADMIN)
+                    ->where('is_active', true)
+                    ->firstOrFail();
+                $user->roles()->attach($role, [
+                    'scope_type' => 'mission',
+                    'scope_id' => $missions->get($primaryCountryId)->id,
+                ]);
+                $this->audit->record(
+                    $request,
+                    'organization.created',
+                    $organization,
+                    [],
+                    $organization->only(['code', 'name', 'is_active']),
+                );
 
                 return [$organization, $user, $temporaryPassword];
             });
@@ -115,33 +184,51 @@ class OrganizationController extends Controller
             throw $exception;
         }
 
-        return response()->json([
-            'organization' => $organization->load('countries'),
-            'coordination_admin' => $user,
-            'message' => 'Compte créé avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
-        ], 201);
+        return response()->json(
+            [
+                'organization' => $organization->load('countries'),
+                'coordination_admin' => $user,
+                'message' => 'Compte créé avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
+            ],
+            201,
+        );
     }
 
     /** Vérifie les informations pour créer l’organisation et son administrateur. */
     private function creationData(Request $request): array
     {
         // Le pays choisi pour l'administrateur sert à compléter son numéro de téléphone.
-        AccountFields::prepare($request, app(AccountCountryService::class)->forCountryId($request->input('admin_country_id') ?: $request->input('country_ids.0')), 'admin_');
+        AccountFields::prepare(
+            $request,
+            app(AccountCountryService::class)->forCountryId($request->input('admin_country_id') ?: $request->input('country_ids.0')),
+            'admin_',
+        );
         $data = $request->validate([
             'code' => ['required', 'alpha_dash', 'max:40', 'unique:organizations,code'],
             'name' => ['required', 'string', 'max:160'],
-            'organization_type' => ['nullable', Rule::in(['ngo', 'ministry', 'national_program', 'united_nations', 'international_agency', 'other'])],
-            'email' => ['nullable', 'email', 'max:190'], 'phone' => ['nullable', 'string', 'max:40'],
+            'organization_type' => [
+                'nullable',
+                Rule::in(['ngo', 'ministry', 'national_program', 'united_nations', 'international_agency', 'other']),
+            ],
+            'email' => ['nullable', 'email', 'max:190'],
+            'phone' => ['nullable', 'string', 'max:40'],
             'logo' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'status' => ['nullable', Rule::in(['active', 'inactive'])],
             'geographic_access_type' => ['required', Rule::in(['single_country', 'multi_country'])],
-            'country_ids' => ['required', 'array', 'min:1'], 'country_ids.*' => ['uuid', 'distinct', 'exists:countries,id'],
-            'admin_first_name' => AccountFields::name(), 'admin_last_name' => AccountFields::name(),
+            'country_ids' => ['required', 'array', 'min:1'],
+            'country_ids.*' => ['uuid', 'distinct', 'exists:countries,id'],
+            'admin_first_name' => AccountFields::name(),
+            'admin_last_name' => AccountFields::name(),
             'admin_email' => AccountFields::email(),
             'admin_phone' => AccountFields::phone(),
             'admin_username' => AccountFields::username(),
             'activation_mode' => ['nullable', Rule::in(['temporary_password', 'invitation'])],
-            'admin_password' => [Rule::requiredIf($request->input('activation_mode') === 'temporary_password'), 'nullable', 'string', PasswordPolicy::rule()],
+            'admin_password' => [
+                Rule::requiredIf($request->input('activation_mode') === 'temporary_password'),
+                'nullable',
+                'string',
+                PasswordPolicy::rule(),
+            ],
             'admin_status' => ['nullable', Rule::in(['active', 'inactive'])],
             'admin_country_id' => [
                 Rule::requiredIf($request->input('geographic_access_type') === 'multi_country'),
@@ -159,25 +246,60 @@ class OrganizationController extends Controller
         $organizationData = collect($data)->only(['code', 'name', 'email', 'phone', 'geographic_access_type'])->all();
         $organizationData['organization_type'] = $data['organization_type'] ?? 'other';
         $organizationData['default_language'] = $data['default_language'] ?? 'fr';
-        $organizationData['country_code'] = $data['geographic_access_type'] === 'single_country' ? $country->iso2 : null;
+        $organizationData['country_code'] = $data['geographic_access_type'] === 'single_country'
+            ? $country->iso2
+            : null;
         $organizationData['is_active'] = ($data['status'] ?? 'active') === 'active';
 
         return [$organizationData, $data['country_ids'], $data];
     }
 
-    /** Enregistre les changements. */
+    /**
+     * Modifie une organisation.
+     *
+     * Adresse : PUT /organizations/{organization}.
+     * Qui : Admin Sago (droit « organizations.manage »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Organisations », bouton « Modifier ».
+     * Change : la fiche de l’organisation. C’est noté au journal, avant et après.
+     * Protection : réservé à l’Admin Sago.
+     */
     public function update(Request $request, Organization $organization): JsonResponse
     {
         $this->platformAdmin($request);
         $this->accessible($request, $organization);
-        $old = $organization->only(['code', 'name', 'legal_name', 'email', 'phone', 'country_code', 'address', 'is_active']);
+        $old = $organization->only([
+            'code',
+            'name',
+            'legal_name',
+            'email',
+            'phone',
+            'country_code',
+            'address',
+            'is_active',
+        ]);
         $organization->update($this->validated($request, $organization));
-        $this->audit->record($request, 'organization.updated', $organization, $old, $organization->only(array_keys($old)));
+        $this->audit->record(
+            $request,
+            'organization.updated',
+            $organization,
+            $old,
+            $organization->only(array_keys($old)),
+        );
 
         return response()->json(['organization' => $organization]);
     }
 
-    /** Range une organisation aux archives. Rien n’est effacé. */
+    /**
+     * Range une organisation aux archives. Rien n’est effacé.
+     *
+     * Adresse : DELETE /organizations/{organization}.
+     * Qui : Admin Sago (droit « organizations.manage »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Organisations », bouton « Archiver ».
+     * Change : l’organisation est rangée aux archives. C’est noté au journal.
+     * Protection : réservé à l’Admin Sago. Rien n’est effacé.
+     */
     public function destroy(Request $request, Organization $organization): JsonResponse
     {
         $this->platformAdmin($request);

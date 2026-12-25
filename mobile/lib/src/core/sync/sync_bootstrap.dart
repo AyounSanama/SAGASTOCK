@@ -5,9 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../database/app_database.dart';
+import '../files/photo_vault.dart';
 import '../access/application_access.dart';
 import '../access/session_scope.dart';
+import '../connectivity/server_status.dart';
 import '../data/local_first_repository.dart';
+import '../../features/analyses/data/stock_analysis_service.dart';
 import '../../features/reports/data/periodic_report_service.dart';
 import 'offline_form_data.dart';
 import 'stock_watch.dart';
@@ -20,12 +23,25 @@ abstract final class SyncBootstrap {
   static SyncService? _service;
   static Timer? _periodicSync;
 
+  /// Lot C2 : plus aucune photo d'ordonnance en clair sur le téléphone, même
+  /// si personne n'est connecté.
+  static Future<void> _tidyPhotos(FlutterSecureStorage storage) async {
+    try {
+      // Des envois d'une très ancienne version attendent encore : leurs photos
+      // aussi. On ne touche à rien avant qu'ils soient repris.
+      if (await storage.read(key: 'offline_clinical_outbox_v2') != null) return;
+      await PhotoVault(database: AppDatabase.shared).tidy();
+    } catch (_) {
+      // Rien n'est perdu : on réessaie au prochain démarrage.
+    }
+  }
+
   /// Commence si une personne est déjà connectée.
   static Future<void> startForCachedSession() async {
     if (kIsWeb) return;
     const storage = FlutterSecureStorage();
     final cached = await storage.read(key: 'cached_user');
-    if (cached == null) return;
+    if (cached == null) return _tidyPhotos(storage);
     final user = (jsonDecode(cached) as Map).cast<String, dynamic>();
     final ownerUserId = '${user['id'] ?? ''}';
     if (ownerUserId.isEmpty) return;
@@ -35,6 +51,7 @@ abstract final class SyncBootstrap {
       database: _database!,
       storage: storage,
     ).migrate();
+    await _tidyPhotos(storage);
     await _service?.stop();
     _service = SyncService(
       database: _database!,
@@ -50,6 +67,12 @@ abstract final class SyncBootstrap {
       },
     );
     await _service!.start();
+    ServerStatus.shared.state.removeListener(_onServerState);
+    ServerStatus.shared.state.addListener(_onServerState);
+    // Du travail attend déjà et le serveur est là : on l'envoie sans délai.
+    if (await _database!.pendingOperationCount(ownerUserId) > 0) {
+      _onServerState();
+    }
     await primeProjectContext(
       user,
       LocalFirstRepository(database: _database!, storage: storage),
@@ -58,6 +81,13 @@ abstract final class SyncBootstrap {
     _periodicSync = Timer.periodic(const Duration(minutes: 2), (_) {
       unawaited(_service?.syncNow());
     });
+  }
+
+  /// Le serveur vient de revenir : tout ce qui attend part tout de suite,
+  /// sans attendre l'heure prévue du prochain essai.
+  static void _onServerState() {
+    if (ServerStatus.shared.isOnline != true) return;
+    unawaited(syncNow(force: true));
   }
 
   /// Enregistre à l'avance ce qui sert sans Internet : projet et Liste Standard.
@@ -107,16 +137,19 @@ abstract final class SyncBootstrap {
     await prefetchReports(storage);
   }
 
-  /// Après une synchronisation réussie : garde les rapports du jour, de la semaine,
+  /// Après une synchronisation réussie : garde les analyses et les rapports du jour, de la semaine,
   /// du mois et de l'année en cours, pour les ouvrir sans Internet.
   static Future<void> prefetchReports(FlutterSecureStorage storage) async {
     final cached = await storage.read(key: 'cached_user');
     if (cached == null || _database == null) return;
     final user = (jsonDecode(cached) as Map).cast<String, dynamic>();
-    await PeriodicReportService.prefetchCurrent(
-      user,
-      LocalFirstRepository(database: _database!, storage: storage),
+    final repository = LocalFirstRepository(
+      database: _database!,
+      storage: storage,
     );
+    // Les analyses d'abord : une seule petite demande par période.
+    await StockAnalysisService.prefetch(user, repository);
+    await PeriodicReportService.prefetchCurrent(user, repository);
   }
 
   /// La personne dont la file d'attente tourne (vide si personne).
@@ -129,6 +162,7 @@ abstract final class SyncBootstrap {
 
   /// Arrête.
   static Future<void> stop() async {
+    ServerStatus.shared.state.removeListener(_onServerState);
     await _service?.stop();
     _periodicSync?.cancel();
     _periodicSync = null;

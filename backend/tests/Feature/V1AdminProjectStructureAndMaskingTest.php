@@ -57,8 +57,8 @@ class V1AdminProjectStructureAndMaskingTest extends TestCase
         $admin = $this->actor('project_admin', 'project', $this->project->id);
         $menu = collect(app(ApplicationNavigationService::class)->items($admin))->where('menu', true);
         // « Inventaires » ajouté le 22/12/2026 : l'Admin Projet valide les inventaires.
-        // « Rapports » ajouté le 23/12/2026 (porteur).
-        $this->assertSame(['Tableau de bord', 'Projet & FOSA', 'Liste standard', 'Inventaires', 'Rapports', 'Mon profil'], $menu->pluck('label')->values()->all());
+        // « Rapports » ajouté le 23/12/2026 (porteur). « Analyses » ajouté le 25/12/2026 (lot A1).
+        $this->assertSame(['Tableau de bord', 'Projet & FOSA', 'Liste standard', 'Inventaires', 'Analyses', 'Rapports', 'Mon profil'], $menu->pluck('label')->values()->all());
 
         $this->actingAs($admin)->get('/health-facilities')->assertOk()
             ->assertSee('project-admin-tabs', false)

@@ -20,7 +20,8 @@ dependencies:
   go_router: ^17.3.0
   dio: ^5.11.0
   drift: ^2.34.2
-  sqlite3_flutter_libs: ^0.6.0+eol
+  # La base du téléphone ; la version chiffrée est choisie plus bas (« hooks »).
+  sqlite3: ^3.9.3
   path_provider: ^2.1.6
   path: ^1.9.1
   flutter_secure_storage: ^10.3.1
@@ -40,6 +41,12 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   build_runner: ^2.15.1
   drift_dev: ^2.34.0
+
+# La base du téléphone est chiffrée (lot C1) : on prend SQLite3 Multiple Ciphers.
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
 
 # Les réglages propres à Flutter.
 flutter:

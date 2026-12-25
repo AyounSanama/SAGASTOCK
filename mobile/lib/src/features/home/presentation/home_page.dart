@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/access/application_access.dart';
+import '../../../core/connectivity/server_status.dart';
 import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -13,6 +14,7 @@ import '../../notifications/presentation/notification_bell.dart';
 import '../data/dashboard_service.dart';
 import '../../dispensations/data/dispensation_draft.dart';
 import '../../stocks/presentation/stocks_page.dart' show frenchNumberText;
+import '../../../core/localization/app_texts.dart';
 
 /// La page d'accueil.
 class HomePage extends StatefulWidget {
@@ -33,6 +35,7 @@ class _HomePageState extends State<HomePage> with RefreshAfterSync {
   void initState() {
     super.initState();
     refreshWhenStockMoves(_reload);
+    refreshWhenOnline(_reload);
   }
 
   /// Demande les chiffres et la personne connectée.
@@ -69,7 +72,12 @@ class _HomePageState extends State<HomePage> with RefreshAfterSync {
           final navigation = _maps(data['navigation']);
           final activities = _maps(data['activities']);
           final projects = _maps(data['recent_projects']);
-          final offline = data['offline'] == true;
+          // Avant la première vérification, on croit la réponse reçue.
+          final server =
+              ServerStatus.shared.state.value ??
+              (data['offline'] == true
+                  ? ServerState.offline
+                  : ServerState.online);
           final isProjectAdmin =
               '${user?['role'] ?? ''}'.toLowerCase() == 'project_admin';
 
@@ -84,7 +92,7 @@ class _HomePageState extends State<HomePage> with RefreshAfterSync {
                   sliver: SliverList.list(
                     children: [
                       const _ResumeDispensation(),
-                      _Welcome(user: user, offline: offline),
+                      _Welcome(user: user, server: server),
                       const SizedBox(height: AppSpacing.xl),
                       _SummaryCards(
                         role: '${user?['role'] ?? ''}',
@@ -136,7 +144,7 @@ class _DashboardHeader extends StatelessWidget {
         Builder(
           builder: (context) => _HeaderButton(
             icon: Icons.menu_rounded,
-            tooltip: 'Menu principal',
+            tooltip: tr('Menu principal'),
             onPressed: Scaffold.of(context).openDrawer,
           ),
         ),
@@ -157,7 +165,7 @@ class _DashboardHeader extends StatelessWidget {
         const SizedBox(width: AppSpacing.xs),
         _HeaderButton(
           icon: Icons.person_outline_rounded,
-          tooltip: 'Mon profil',
+          tooltip: tr('Mon profil'),
           color: AppTheme.orange,
           onPressed: () => context.go('/profile'),
         ),
@@ -199,9 +207,9 @@ class _HeaderButton extends StatelessWidget {
 
 /// Le mot de bienvenue.
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.user, required this.offline});
+  const _Welcome({required this.user, required this.server});
   final Map<String, dynamic>? user;
-  final bool offline;
+  final ServerState server;
 
   @override
   Widget build(BuildContext context) {
@@ -211,7 +219,12 @@ class _Welcome extends StatelessWidget {
       'project_admin' => 'Voici l’essentiel de votre projet.',
       _ => 'Voici l’essentiel de votre activité.',
     };
-    final statusColor = offline ? AppTheme.gray : AppTheme.green;
+    final online = server == ServerState.online;
+    final statusColor = switch (server) {
+      ServerState.online => AppTheme.green,
+      ServerState.unreachable => AppColors.warningText,
+      ServerState.offline => AppTheme.gray,
+    };
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -246,13 +259,13 @@ class _Welcome extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                offline ? Icons.cloud_off_outlined : Icons.circle,
-                size: offline ? 15 : 8,
+                online ? Icons.circle : Icons.cloud_off_outlined,
+                size: online ? 8 : 15,
                 color: statusColor,
               ),
               const SizedBox(width: 6),
               Text(
-                offline ? 'Hors connexion' : 'En ligne',
+                server.label,
                 style: TextStyle(
                   color: statusColor,
                   fontSize: 12,

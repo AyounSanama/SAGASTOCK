@@ -15,6 +15,7 @@
 <div><label for="batch-edit-expiry">Expiration *</label><input id="batch-edit-expiry" type="date" name="expires_on" required></div>
 <div><label for="batch-edit-cost">Coût unitaire</label><input id="batch-edit-cost" type="number" name="unit_cost" min="0" step="0.0001"></div>
 <div><label for="batch-edit-currency">Devise</label><input id="batch-edit-currency" name="currency" maxlength="3"></div>
+<div>@include('catalog.partials.origin-field', ['id' => 'batch-edit-origin-id', 'required' => false])</div>
 <div><label for="batch-edit-origin">Origine</label><input id="batch-edit-origin" name="origin" maxlength="190"></div>
 </div>
 <div class="form-sheet-actions"><button class="secondary" type="button" data-sheet-close="batch-edit-sheet">Annuler</button><button type="submit">Enregistrer</button></div>
@@ -31,7 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const field = form.elements[name];
       if (!field) return;
       if (field.tagName === 'SELECT' && value && ![...field.options].some(option => option.value === value)) {
-        const option = new Option('Archivé (choix actuel)', value);
+        const option = new Option(name === 'origin_id' ? 'Origine actuelle' : 'Archivé (choix actuel)', value);
         option.dataset.archivedChoice = '';
         field.add(option);
       }

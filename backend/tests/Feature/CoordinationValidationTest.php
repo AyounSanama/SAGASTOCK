@@ -214,8 +214,7 @@ class CoordinationValidationTest extends TestCase
         $this->getJson('/api/v1/coordination/dashboard')->assertOk()
             ->assertJsonPath('stats.validated', 1)->assertJsonPath('stats.total', 2)->assertJsonPath('stats.pending', 1)
             ->assertJsonPath('facilities.0.sync_status', 'never')
-            ->assertJsonPath('todo.0.action', 'validate')
-            ->assertJsonPath('analyses_available', false);
+            ->assertJsonPath('todo.0.action', 'validate');
 
         // Dernière connexion il y a 5 jours : « À surveiller ».
         $account->forceFill(['last_login_at' => now()->subDays(5)])->save();
@@ -237,9 +236,9 @@ class CoordinationValidationTest extends TestCase
             ->assertJsonPath('facilities.0.sync_status', 'failed')->assertJsonPath('facilities.0.failed_operations', 1)
             ->assertJsonPath('stats.sync_failed', 1);
 
-        // Web : chiffres réels, et « Disponible avec les analyses de base » pour le reste.
+        // Web : chiffres réels, ceux du stock compris (lot A4).
         $this->actingAs($this->coordination)->get('/dashboard')->assertOk()
-            ->assertSee('FOSA validées')->assertSee('1 / 2')->assertSee('Disponible avec les analyses de base')
+            ->assertSee('FOSA validées')->assertSee('1 / 2')->assertSee('Produits en rupture')->assertDontSee('Disponible avec les analyses de base')
             ->assertSee($facility->name)->assertSee('Échec de synchro')->assertSee('1 FOSA attend votre validation');
     }
 }

@@ -16,6 +16,13 @@ class ApplyUserLocale
     /** Choisit la langue avant de préparer la page. */
     public function handle(Request $request, Closure $next): Response
     {
+        // Le téléphone écrit sa langue dans chaque demande. Il n'utilise pas de cookie.
+        if ($request->is('api/*')) {
+            App::setLocale($request->header('X-Langue') === 'en' ? 'en' : 'fr');
+
+            return $next($request);
+        }
+
         $supported = config('pharmacare_languages.translated_locales', ['fr']);
         $remembered = $request->cookie(self::COOKIE);
         $locale = $request->user()?->preferred_locale ?? $remembered;

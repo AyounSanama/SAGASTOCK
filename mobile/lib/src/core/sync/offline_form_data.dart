@@ -107,7 +107,10 @@ abstract final class OfflineFormData {
         return [
           if (can('stocks.manage')) () => stock.movementOptions(organizationId),
           if (can('stocks.view')) () => stock.keepBalances(organizationId),
-          if (can('batches.manage')) () => stock.batchOptions(organizationId),
+          if (can('batches.manage')) ...[
+            () => stock.batchOptions(organizationId),
+            () => stock.batchOrigins(organizationId),
+          ],
           if (can('dispensations.manage'))
             () => clinical.options(organizationId),
           if (can('patients.view')) () => clinical.patients(organizationId),

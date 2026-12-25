@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/security/form_fields.dart';
 import '../../../core/security/account_fields.dart';
@@ -11,6 +11,7 @@ import '../../auth/data/auth_service.dart';
 import '../data/structure_service.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Les sites que la personne peut voir.
 class ScopedSitesPage extends StatefulWidget {
@@ -512,7 +513,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
           ? null
           : AppFab(
               onPressed: _loading ? null : _openForm,
-              tooltip: 'Ajouter un site',
+              tooltip: tr('Ajouter un site'),
             ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -663,7 +664,7 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
                           if (!_archived)
                             AppIconAction(
                               icon: Icons.edit_outlined,
-                              tooltip: 'Modifier',
+                              tooltip: tr('Modifier'),
                               color: AppActionColor.orange,
                               onPressed: () => _openForm(site),
                             ),
@@ -672,7 +673,9 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
                             icon: _archived
                                 ? Icons.restore_rounded
                                 : Icons.archive_outlined,
-                            tooltip: _archived ? 'Restaurer' : 'Archiver',
+                            tooltip: _archived
+                                ? tr('Restaurer')
+                                : tr('Archiver'),
                             color: _archived
                                 ? AppActionColor.green
                                 : AppActionColor.red,

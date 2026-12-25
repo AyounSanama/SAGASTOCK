@@ -1,4 +1,5 @@
 import 'account_fields.dart';
+import '../localization/app_texts.dart';
 
 /// Les règles communes aux patients, ordonnances, FOSA et stock, les mêmes que
 /// sur le serveur (FormFields.php, lot F3 du 23/12/2026). Elles marchent sans
@@ -25,24 +26,24 @@ class FormFields {
     bool optional = false,
   }) {
     final text = (value ?? '').trim();
-    if (text.isEmpty) return optional ? null : 'Champ obligatoire.';
+    if (text.isEmpty) return optional ? null : tr('Champ obligatoire.');
     if (RegExp(r'^\d+[.,]\d{5,}$').hasMatch(text)) {
-      return '4 chiffres au maximum après la virgule.';
+      return tr('4 chiffres au maximum après la virgule.');
     }
-    if (text.startsWith('-')) return 'Pas de nombre négatif.';
+    if (text.startsWith('-')) return tr('Pas de nombre négatif.');
     final number = parse(text);
-    if (number == null) return 'Écrivez un nombre, par exemple 2 ou 1,5.';
-    if (!zero && number == 0) return 'Écrivez un nombre plus grand que 0.';
-    return number > maxNumber ? 'Ce nombre est trop grand.' : null;
+    if (number == null) return tr('Écrivez un nombre, par exemple 2 ou 1,5.');
+    if (!zero && number == 0) return tr('Écrivez un nombre plus grand que 0.');
+    return number > maxNumber ? tr('Ce nombre est trop grand.') : null;
   }
 
   /// Un code : lettres, chiffres et tirets.
   static String? code(String? value) {
     final text = AccountFields.tidy(value ?? '');
-    if (text.isEmpty) return 'Champ obligatoire.';
+    if (text.isEmpty) return tr('Champ obligatoire.');
     return RegExp(r'^[\p{L}\p{M}\p{N}_-]+$', unicode: true).hasMatch(text)
         ? null
-        : 'Lettres, chiffres et tirets, sans espace.';
+        : tr('Lettres, chiffres et tirets, sans espace.');
   }
 
   /// Une référence, un numéro de lot, une posologie : un texte court.
@@ -54,11 +55,11 @@ class FormFields {
     bool tags = false,
   }) {
     final text = AccountFields.tidy(value ?? '');
-    if (text.isEmpty) return optional ? null : 'Champ obligatoire.';
+    if (text.isEmpty) return optional ? null : tr('Champ obligatoire.');
     if (!tags && RegExp('[<>]').hasMatch(text)) {
-      return 'Sans les signes < et >.';
+      return tr('Sans les signes < et >.');
     }
-    return text.length > max ? '$max caractères au maximum.' : null;
+    return text.length > max ? tr('$max caractères au maximum.') : null;
   }
 
   /// Une explication : au moins 5 signes, avec de vraies lettres.
@@ -67,9 +68,9 @@ class FormFields {
     if (text.isEmpty && optional) return null;
     final words = RegExp(r'\p{L}{2,}', unicode: true).hasMatch(text);
     if (text.length < 5 || !words) {
-      return 'Expliquez avec des mots (5 lettres au moins).';
+      return tr('Expliquez avec des mots (5 lettres au moins).');
     }
-    return text.length > 2000 ? '2000 caractères au maximum.' : null;
+    return text.length > 2000 ? tr('2000 caractères au maximum.') : null;
   }
 
   /// Une adresse e-mail facultative. [initial] est l'ancienne : si elle n'a
@@ -88,7 +89,7 @@ class FormFields {
         ? double.tryParse(text.replaceAll(',', '.'))
         : null;
     return number == null || number.abs() > limit
-        ? 'Un nombre entre -$limit et $limit.'
+        ? tr('Un nombre entre -$limit et $limit.')
         : null;
   }
 }

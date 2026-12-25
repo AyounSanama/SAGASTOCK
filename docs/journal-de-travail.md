@@ -1550,3 +1550,451 @@ Le porteur a dit « Je valide V6 ». Contrôle refait sur la copie d'essai. Aucu
 **À décider** : le site accepte 6 connexions par minute pour une même adresse Internet, même réussies. Dans une FOSA qui partage une connexion, la 7e personne attend une minute.
 
 **Non refait** : le téléphone à la main (le porteur s'en servait). Son code n'a pas changé depuis la version installée et essayée le même soir. Non essayés ici : archiver et restaurer, l'import Excel, « Détruire », les kits, le code par e-mail et la double sécurité.
+
+## 24/12/2026 : lot C1, la base du téléphone est chiffrée
+
+**Validation** : « Je valide C1 ». Méthode décidée le 02/10/2026 : SQLite3 Multiple Ciphers, format SQLCipher 4.
+
+**Ce qui change**
+- `pubspec.yaml` : `sqlite3_flutter_libs` (abandonné par ses auteurs) enlevé ; `sqlite3` demandé avec `source: sqlite3mc`. Trois fichiers pris sur le dépôt officiel, avec l'accord du porteur ; leur empreinte est vérifiée par l'outil.
+- `local_database_key.dart` : clé de 256 bits au hasard, dans un coffre à part. Raison : le coffre ordinaire s'efface tout seul à la moindre erreur (`resetOnError`), et la clé serait partie avec.
+- `database_vault.dart` : prépare la base. Une ancienne base est copiée, la copie est chiffrée, chaque ligne est comparée, puis la copie prend la place de l'ancienne d'un seul coup. L'ancienne n'est jamais touchée avant.
+- `local_database_status.dart` et `local_database_gate.dart` : clé absente ou mauvaise, l'application montre un message et attend « Réessayer ». Rien n'est effacé.
+- Un moteur sans chiffrement est refusé : il écrirait en clair sans le dire.
+
+**Choix à connaître** : si la conversion échoue (téléphone plein), l'application continue avec l'ancienne base en clair, pour ne perdre aucun travail, et recommence au démarrage suivant.
+
+**Pas dans ce lot** : les photos d'ordonnances (lot C2). Un rapport téléchargé reste un fichier ordinaire.
+
+**Essais** : téléphone 334 (dont 10 nouveaux dans `database_vault_test.dart`), aucun échec, analyse sans problème. Ils vérifient : fichier illisible, mauvaise clé refusée, conversion sans perte, coupure à chacune des 5 étapes, téléphone plein, coffre en panne, clé perdue puis retrouvée. Le site n'a pas changé : ses essais n'ont pas été relancés.
+
+**Taille** : 33,0 Mo (32,7 avant).
+
+**Vitesse sur l'ordinateur** (20 000 fiches, 16 Mo) : conversion 2,1 s, une seule fois ; tout lire 120 ms au lieu de 45 ; 300 écritures 52 ms au lieu de 37. L'étude demandait moins de 15 % d'écart sur les listes : à mesurer sur le vrai téléphone.
+
+**Essais sur le vrai téléphone (Galaxy A15, 25/12/2026, copie d'essai)**
+- Ancienne version, sans Internet : perte de 3 enregistrée, en attente. Version chiffrée posée par-dessus : base de 18 Mo convertie en 4 secondes environ, ancien fichier disparu, aucun des mots cherchés n'est lisible.
+- Synchronisé deux fois : un seul mouvement sur le serveur, stock de 57 455 à 57 452.
+- Cinq comptes avec la version normale. FOSA : lecture. Agent : lecture hors ligne et thème envoyé. Projet : FOSA créée. Coordination : FOSA validée. Sago : organisation créée. Ces trois derniers travaux ont été faits sans Internet, application fermée puis rouverte, puis envoyés une seule fois.
+- Vitesse (6 000 fiches, 24 Mo, valeur du milieu de 41 essais) : ouvrir 0,6 ms au lieu de 0,4 ; liste de 250 lignes à la première ouverture 12,7 ms au lieu de 7,0 ; la même liste ensuite 5,8 au lieu de 5,7 ; écrire 6,4 au lieu de 6,1.
+
+**À savoir** : la première lecture dépasse les 15 % d'écart de l'étude (+81 %, soit 6 millièmes de seconde). Le reste, sauf l'ouverture, est sous 15 %. Au porteur de dire s'il l'accepte.
+
+**Pas essayé** : la dispensation de l'Agent (photo obligatoire, l'appareil photo du porteur n'est pas ouvert) ; le message « clé introuvable » sur le téléphone (essayé sur l'ordinateur seulement) ; l'iPhone.
+
+**Défaut vu, pas corrigé, hors du lot** : une FOSA créée sans Internet affiche « null » à la place de sa catégorie.
+
+**Validation du porteur (25/12/2026)** : « Je valide la C1 ». L'écart de vitesse à la première lecture est accepté.
+
+## 25/12/2026 : lot R1, retour en ligne automatique
+
+**Demande du porteur** : sans le câble, l'application reste « Hors connexion » alors que le téléphone a Internet. « Je valide R1 », avec trois états et l'accès par le Wi-Fi.
+
+**Deux causes** : le serveur est sur l'ordinateur et n'était joignable que par le câble ; le badge ne se recalculait qu'au chargement de l'accueil.
+
+**Ce qui change**
+- `server_status.dart` : un seul gardien demande au serveur s'il est là, au changement de réseau, à la réouverture, toutes les 15 s sans réponse et toutes les minutes sinon. Rien quand l'application est cachée.
+- Trois états : « En ligne », « Serveur injoignable » (Internet sans serveur), « Hors connexion ». Dire « En ligne » sans serveur ferait croire que le travail est envoyé.
+- Au retour du serveur, le travail en attente part tout de suite et les écrans se rechargent.
+- **Défaut corrigé** : avec Internet mais sans serveur, dix essais ratés mettaient le travail dans « À corriger ». Un serveur introuvable ne compte plus.
+- `local_server_finder.dart` : version d'essai seulement, retrouve l'ordinateur sur le Wi-Fi (son adresse change). Jamais sur le réseau 4G, éteint en production.
+- `docker/nginx/pharmacare.conf` et `compose.yaml` : porte 8091 réservée à l'application (`/api/v1/` seulement, le site n'y est pas), fermée au Wi-Fi tant que `PHARMACARE_WIFI=0.0.0.0` n'est pas dans `.env`.
+
+**Essais** : 340 tests du téléphone, aucun échec. Galaxy A15, copie d'essai, par le câble : perte du serveur vue en 7 à 20 s, retour en 4 à 16 s pour les cinq comptes, sans toucher l'écran. Une perte de 2 faite serveur coupé est partie seule en 4 s, une seule fois.
+
+**Suite, essai par le Wi-Fi** : le porteur a accepté la règle du pare-feu « PharmaCare essais Wi-Fi (8091) » (réseau privé, appareils du même réseau). `.env` à la racine (jamais envoyé sur Git) ouvre la porte.
+- Trouvé : hors du Wi-Fi, un formulaire mettait 14 s à s'ouvrir. Corrigé dans `api_client.dart` : serveur connu comme absent, une lecture prend tout de suite les données du téléphone. Résultat : 3 s.
+- Aucun lien par le câble, copie d'essai : l'application retrouve seule l'ordinateur en 4 s. Une perte de 4 faite serveur coupé est partie seule en 16 s, une seule fois. Les cinq comptes perdent et retrouvent le serveur seuls (retour en 3 à 7 s ; sur un écran immobile, la coupure se voit en 57 s).
+- 341 tests du téléphone, aucun échec. Vrai site : l'application le joint par le Wi-Fi ; pages du site « 404 » par cette porte, 8090 toujours fermé au réseau.
+
+**Attention** : Docker a déjà une règle Windows pour les réseaux publics. Sur un Wi-Fi public, la porte 8091 pourrait donc être visible : la fermer avant. Échanges non chiffrés, fausses données seulement.
+
+**Pas essayé** : le câble débranché pour de vrai (il sert à piloter le téléphone pendant l'essai), le mode avion, l'iPhone.
+
+**Validation du porteur (25/12/2026)** : « Je valide R1 ».
+
+## 25/12/2026 : lot C2, photos d'ordonnances
+
+**Validation du porteur** : « Je valide C2 ».
+
+**Ce qui change**
+- `photo_vault.dart` (nouveau) : la photo est rangée dans la base chiffrée (tiroir « private_attachments », base version 2), relue pour vérification, puis les copies en clair sont effacées.
+- `offline_request_data.dart` : au moment de l'envoi, la photo sort de la base en mémoire seulement. Le logo d'une organisation garde son ancien chemin.
+- `app_database.dart` et `offline_operation_service.dart` : la photo quitte le téléphone seulement quand le serveur dit oui. Panne ou refus : elle reste. Travail abandonné : elle part avec lui.
+- `clinical_supply_page.dart` : 1 600 points, qualité 70 % ; bouton « Galerie » retiré, reste « Prendre la photo ».
+- Au démarrage, même sans personne connectée : une ancienne photo en attente passe dans la base, une photo déjà envoyée est effacée.
+- `facilities_page.dart` : une FOSA sans type connu montre seulement son code, plus « null ».
+
+**Essais sur l'ordinateur** : 348 tests du téléphone, aucun échec ; analyse du code sans défaut.
+
+**Essais sur le vrai téléphone (Galaxy A15, copie d'essai)**
+- Anciennes photos : 5 fichiers en clair dans le dossier des ordonnances, 0 après le premier lancement. Le contrôle a montré que 3 photos (2 du 22/12, 1 datée du 12/10) n'ont jamais été reçues par le serveur : copies gardées dans `app_flutter/essai_garde`, en clair, le temps que le porteur décide.
+- Oubli trouvé et corrigé : l'ancienne « Galerie » laissait une copie en clair dans un sous-dossier du dossier temporaire.
+- Première photo abandonnée (elle montrait un fichier de réglages avec des mots de passe) : jamais envoyée. La deuxième photo n'a pas fait grossir la base : la place de la première a été réutilisée.
+- Deuxième photo (le clavier de l'ordinateur) : aucune copie en clair. Remise de 2 validée serveur coupé, application fermée puis rouverte, partie seule en 15 s, une seule fois (seconde synchronisation sans doublon). Photo reçue : 1 600 × 1 200, 69 Ko, petites lettres lisibles.
+- FOSA créée sans serveur : « C2-FOSA », sans « null » ; après l'envoi « C2-FOSA • Centre de santé ».
+- FOSA et Agent : écran photo sans « Galerie ». Projet, Coordination, Sago : écrans d'accueil lus, sans erreur.
+
+**Pas essayé** : une ordonnance écrite à la main (lisibilité), une ancienne photo encore en attente et le logo d'une organisation sur le téléphone (essayés sur l'ordinateur seulement), Android qui ferme l'application pendant la photo, l'iPhone.
+
+**Défaut vu, pas corrigé, hors du lot** : quand le serveur refuse une remise, il garde quand même la photo (`DispensationController::storeDispensation` range le fichier avant les contrôles de stock). Deux fichiers inutiles depuis le 25/12 à 2 h 33.
+
+**Validation du porteur (25/12/2026)** : « Je valide C2 ». Les 3 photos jamais envoyées sont effacées de son téléphone, à sa demande (« Oui, efface-les ») : plus aucune image en clair dans l'espace de PharmaCare.
+
+## 25/12/2026 : petit lot « photo refusée »
+
+**Validation du porteur** : « Je valide ce lot ».
+
+**Défaut** : le serveur rangeait la photo d'ordonnance avant de vérifier le stock. Une remise refusée laissait donc sa photo sur le serveur.
+
+**Correction** : `DispensationController::saveWithPhoto` enregistre tout, ou rien. Refus ou panne : la photo est effacée aussi. Même règle pour une remise et pour une ordonnance créée à part. Le site et l'application passent par le même endroit.
+
+**Essais** : 2 tests ajoutés dans `DispensationManagementTest.php`. Copie d'essai, par l'application (demandes envoyées comme elle) et par le site : quantité trop grande, refus « Stock insuffisant », aucune photo gardée ; bonne quantité, remise faite, une seule photo.
+
+**Lot pas encore validé** : « Pas encore ». Les 18 fichiers sans remise ni ordonnance (3 vraies photos, 15 petits fichiers de moins de 1 Ko) sont effacés à la demande du porteur ; la photo de la remise du 23/12 est gardée.
+
+## 25/12/2026 : check-up de la version 1
+
+Demande du porteur. Contrôle seulement, aucun code modifié. Résultat : la version 1 n'est pas terminée. Détail dans `check-up-v1-2026-12-25.md`.
+
+## 25/12/2026 : analyses, proposition
+
+Le porteur choisit de commencer par les analyses. Proposition écrite dans `analyses-v1-proposition.md` : formules déjà validées le 01/10, sept précisions à décider, lots A1 à A6. Aucun code ; attente de sa réponse.
+
+## 25/12/2026 : lot A1, page « Analyses » du site
+
+Le porteur valide les sept conseils et le lancement de A1 (« Oui, lance A1 »).
+
+- `backend/app/Services/StockAnalysisService.php` (nouveau) : le seul endroit du calcul. Moyenne des remises aux patients et aux services sur les 3 derniers mois finis, retours enlevés, stock ni périmé ni bloqué, mois de stock, jours de rupture.
+- `backend/app/Http/Controllers/Web/StockAnalysisController.php` et `resources/views/analyses/index.blade.php` (nouveaux) : la page, avec filtres FOSA, état et produit.
+- Menu et accès : FOSA, Agent, Projet, Coordination. Refusé à l'Admin Sago. Même droit que les rapports (`reports.view`), donc pas de changement dans la base. Le téléphone ne reçoit pas cette ligne avant le lot A5.
+- Rapport « Péremptions et ruptures » et carte « Ruptures » de l'accueil FOSA : même règle que la page. Les produits vides sans consommation moyenne ont leur propre tableau dans le rapport.
+- Le mois du premier mouvement d'une FOSA n'est compté que s'il commence le 1er : sinon la moyenne serait trop basse.
+- Une remise compte à sa vraie date. Une entrée écrite en retard ne crée pas une fausse rupture.
+- Le calcul se fait FOSA par FOSA, pour ne pas remplir la mémoire du serveur.
+
+**À savoir** : un produit vide depuis plus de 3 mois n'a plus de consommation moyenne. Avec la règle du 01/10, il passe de « Rupture » à « Stock vide ». La question est posée au porteur.
+
+**Tests** : `StockAnalysisTest` (11 tests, résultats calculés à la main) ; suite du serveur : 559 tests réussis, aucun échec. Copie d'essai : 9 comptes, clair, sombre, français, anglais, petit écran ; vrai enregistrement (stock vidé puis rempli), la rupture apparaît puis disparaît sur la page, le rapport et l'accueil.
+
+**Lot validé par le porteur le 25/12/2026** (« Je valide A1 »). Rien n'est envoyé sur Git. Décision du porteur : un produit remis avant d'être vide reste en « Rupture » même après 3 mois (à faire en A2). Autre décision du porteur : on ne saute jamais une commande, elle reste attendue jusqu'à son arrivée, même en retard. Réglages de commande et alerte pendant un retard : conseils écrits dans `docs/analyses-v1-proposition.md`, chapitre 6, pas encore validés.
+
+## 25/12/2026 : lot A2, manques, surplus et livraisons sur la page « Analyses »
+
+Demande : « Oui, lance A2, et je valide ton conseil » (alerte et petite quantité de secours pendant un retard).
+
+**Fait (site seulement)**
+
+- `SupplyScheduleService` : dit quand arrive la prochaine livraison d'une FOSA. On ne saute jamais une commande. En route, en retard, arrivée, prévue ou date à renseigner.
+- `StockAnalysisService` : états « Pré-rupture », « Surstock », « Dormant » ; commande exceptionnelle ; un produit qui servait encore quand il s'est vidé reste en « Rupture ».
+- Page « Analyses » : tableau « Prochaines livraisons », cases à renseigner, lien vers les FOSA pour ceux qui ont le droit, part des dormants. L'état est placé juste après le produit.
+- Le rapport « Péremptions et ruptures » et l'accueil FOSA suivent la même règle de rupture.
+- Un produit remis ces 3 derniers mois mais sans moyenne n'est plus marqué « Aucune remise ».
+
+**Limite** : un produit en rupture depuis plus de 3 mois n'a plus de moyenne, donc pas de quantité proposée (« — »).
+
+**Tests** : `StockAnalysisTest`, 20 tests dont 9 nouveaux, résultats calculés à la main. Copie d'essai : 9 comptes, clair, sombre, français, anglais, petit écran. Vrai enregistrement par le Projet dans la fiche de la FOSA : 13 jours de retard, puis commande arrivée. 60 000 mouvements : 1 seconde.
+
+**Lot validé par le porteur le 25/12/2026** (« Je valide A2 »). Rien n'est envoyé sur Git.
+
+## 25/12/2026 : lot A3, onglet « Péremptions » des analyses
+
+Demande : « Oui, lance A3 » (avec 90 jours pour « bientôt périmé »).
+
+**Fait (site seulement)**
+
+- `StockAnalysisService::expiringLots()` : lots bientôt périmés et quantité à risque par lot. Le lot qui périme en premier est utilisé en premier.
+- Page « Analyses » en deux onglets : « Stock et livraisons » et « Péremptions » (`/analyses/peremptions`), avec filtres FOSA, lots à montrer et recherche par produit, code ou lot.
+- Le délai de 90 jours est écrit à un seul endroit ; l'accueil et le rapport le lisent.
+- Défaut corrigé dans le rapport « Péremptions et ruptures » : un lot qui périmait juste le dernier jour du délai était oublié.
+
+**Tests** : suite du serveur 573 tests réussis, aucun échec ; 5 nouveaux, calculés à la main. Copie d'essai : 9 comptes, clair, sombre, français, anglais, petit écran, filtres. Vrai enregistrement (perte de 12 000 unités) : le risque passe de 12 252 à 252. 60 000 mouvements : 0,9 seconde.
+
+**Lot validé par le porteur le 25/12/2026** (« Je valide A3 »). Rien n'est envoyé sur Git.
+
+## 25/12/2026 : lot A4, vrais chiffres sur les accueils Projet et Coordination
+
+Demande : « Oui, lance A4 » (90 jours partout, période de 1, 3, 6 ou 12 mois).
+
+**Fait (site seulement)**
+
+- Accueil Coordination : les « 0 » deviennent de vrais chiffres, au total et par projet.
+- Accueil Projet : les mêmes chiffres au total, et un tableau « Stock par FOSA ».
+- Un clic sur un chiffre ouvre la liste qui correspond.
+- Page « Analyses », deux onglets : filtres « Projet » (si la personne en a plusieurs) et « Période de la moyenne ».
+- `StockAnalysisService::summary()` donne les chiffres des accueils avec le même calcul que la page.
+- Une moyenne ou une date de livraison qui manque est écrite à côté du chiffre.
+
+**Tests** : suite du serveur 578 tests réussis, aucun échec ; 5 nouveaux. Copie d'essai : 9 comptes ; chaque chiffre des accueils comparé à la liste derrière son lien, aucun écart. Vrai enregistrement (perte de 1 200 unités) : ruptures de 1 à 2, pré-ruptures de 2 à 1. Clair, sombre, français, anglais, petit écran. 60 000 mouvements : 1,3 seconde.
+
+**Pas fait** : le téléphone garde ses anciens chiffres jusqu'au lot A5. En anglais, quelques anciens textes des accueils restent en français (« FOSA validées », « À traiter »).
+
+**Lot validé par le porteur le 25/12/2026** (« Je valide A4 »). Rien n'est envoyé sur Git.
+
+## 25/12/2026 : lot A5, les analyses sur le téléphone
+
+Demande : « Oui, lance A5 ».
+
+**Fait**
+
+- Serveur : nouvelle adresse `GET /api/v1/stock-analysis?months=N`, protégée par le droit « voir les rapports », refusée à Sago. Même calcul que le site.
+- Téléphone : page « Analyses » dans le menu, avec les deux onglets, les mêmes filtres et la date du calcul.
+- Accueils Coordination et Projet : vrais chiffres à la place de « Disponible avec les analyses de base », puis « Stock par projet » ou « Stock par FOSA ». Un toucher ouvre la bonne liste.
+- Copie gardée : les quatre périodes sont préparées après chaque synchronisation (3 mois tous les quarts d'heure, les autres toutes les 3 heures).
+- Les listes longues à choisir ont maintenant la même écriture que les listes courtes, dans toute l'application.
+
+**Défauts de la nouvelle page, trouvés sur le téléphone et corrigés**
+
+- Descendre puis remonter dans la page montrait un grand carré gris. Un test le vérifie maintenant.
+- Téléphone couché : le bord droit passait sous les boutons d'Android. Un test le vérifie aussi.
+- Les chiffres d'une même ligne n'étaient pas à la même hauteur.
+
+**Tests** : serveur 579 réussis, téléphone 363 réussis, aucun échec. Vrai téléphone, copie d'essai : comptes projet, coord, fosa, agent et sago. Perte de 1 200 unités saisie sans Internet : chiffres inchangés, puis ruptures de 1 à 2 et pré-ruptures de 2 à 1, tout seul, quelques secondes après le retour en ligne. Clair, sombre, français, anglais.
+
+**Pas essayé sur le vrai téléphone** : une livraison en retard (seulement par test automatique) et l'écran couché après correction (test automatique).
+
+**À savoir** : en anglais, quelques anciens textes des accueils restent en français.
+
+**Lot validé par le porteur le 25/12/2026** (« Je valide A5 »). Rien n'est envoyé sur Git.
+
+## 25/12/2026 : lot A6, liste des origines inconnues
+
+Demande : « Oui, lance A6 ». Comme décidé le 01/10 (C-11), la liste est donnée avant toute modification.
+
+**CONSTAT** : trois lots sur trois ont un bailleur impossible à trouver, car le projet P-CM n'en a pas. Liste et quatre points À VALIDER : `docs/analyses-v1-proposition.md`, chapitre 10. Aucun code et aucune donnée modifiés.
+
+**VALIDÉ le 25/12/2026** : le bailleur de P-CM est NGOSSO (« NGOSSO »). Pas encore écrit dans la base. Les trois règles sont acceptées (« D'accord pour les trois »).
+
+## 25/12/2026 : lot A6, origine ONG/Bailleur sur le site et le téléphone
+
+**Fait**
+
+- Base : table `stock_origins` (ONG, bailleur) et `batches.origin_id`. Le numéro d'un lot est unique par produit **et par origine**.
+- `StockOriginService` : une seule règle pour tous. ONG = organisation de mise en œuvre du projet, sinon nom de l'organisation. Programme national = « Ministère de la Santé ». Sans bailleur, l'entrée est refusée.
+- Case « Origine (ONG/Bailleur) » obligatoire dans la réception, l'entrée d'un nouveau lot et la fiche d'un nouveau lot ; déjà mise s'il n'y a qu'un choix. Site et téléphone, aussi sans Internet.
+- L'origine est écrite à côté du numéro du lot : stock, réceptions, lots, inventaires, dispensations, péremptions, rapports.
+- Filtre « ONG/Bailleur » dans les deux onglets des analyses, site et téléphone.
+- L'ancienne case « Fournisseur / origine » d'une réception s'appelle « Fournisseur ».
+
+**Défauts corrigés en passant**
+
+- Site : le message d'une réception refusée restait caché derrière la fenêtre.
+- Téléphone : la liste des réceptions restait « En attente » après le retour d'Internet.
+
+**Vraie base** : sauvegarde `/data/avant-origines-20261225-154705.sqlite` (80 tables, saine, identique). Seuls changements : `stock_origins` (+1), `batches` (3 lots complétés : « ONG Essai Santé / NGOSSO »), `project_donors` (+1, NGOSSO pour P-CM), `audit_logs` (+1), `migrations` (+1).
+
+**Tests** : serveur 593 réussis, téléphone 371 réussis, aucun échec. Copie d'essai, 9 comptes sur le site et sur le vrai téléphone. Vrais enregistrements : réception et lot créés sans Internet puis envoyés, réception validée sans Internet, nouveau mouvement, même numéro de lot pour deux bailleurs. Clair, sombre, français, anglais.
+
+**À savoir** : les projets sans bailleur ne peuvent plus recevoir de stock. Avec le filtre, un produit peut être en rupture pour un bailleur et disponible avec un autre. Le reste de la page des réceptions du site n'est pas traduit en anglais (ancien).
+
+**Lot validé par le porteur le 25/12/2026** (« Je valide A6 »). Rien n'est envoyé sur Git.
+
+## 25/12/2026 : lot S1, sauvegardes automatiques (règles proposées)
+
+Demande : « Oui, lance-le ». Constat et règles À VALIDER : `docs/sauvegardes-proposition.md`. Aucun code, aucune donnée modifiée.
+
+**Fin du contrôle de A6** : écrans regardés sur la copie d'essai, sans défaut : origine dans les inventaires, les dispensations et les rapports du site ; modification de l'origine d'un lot sur le vrai téléphone.
+
+## 25/12/2026 : demande en quatre parties, reformulée (rien codé)
+
+Demande : listes déroulantes et défilement dans le formulaire projet ; traduction FR/EN partout, surtout à la Coordination ; erreur 423 ; déroulé des rôles ; commentaires détaillés dans chaque API et code plus facile à lire, sans toucher à la sécurité.
+
+**CONSTAT**
+- 423 : l'inventaire `INV-1798036914792`, envoyé le 23/12, n'est ni validé ni refusé. Il bloque le stock. Le site montre la page technique au lieu du message.
+- Traduction : environ 1 150 textes du site et 600 du téléphone n'ont pas d'anglais (comptage automatique, à préciser).
+- 216 adresses d'API, 211 méthodes : toutes ont une phrase, aucune ne dit quel écran l'appelle. 60 fichiers sur 221 ont des lignes de plus de 200 caractères.
+- « Organisation de mise en œuvre » sert aussi de nom d'ONG dans l'origine des boîtes (A6) : contenu de la liste À VALIDER.
+
+**Fait** : `docs/presentation-parcours-complet.md`. **À VALIDER** : lots E1 (423), E2 (formulaire projet), E3 (traduction), E4 (commentaires et lisibilité). Le lot S1 (sauvegardes) attend aussi.
+
+## 25/12/2026 : lot E1, « Stock bloqué » au lieu de l'erreur 423
+
+Lancé par le porteur (« Oui, lance E1 »). **VALIDÉ le 25/12/2026.**
+
+**DÉCISIONS**
+- Le blocage du stock pendant un inventaire ne change pas. La phrase dit quel inventaire bloque et qui peut débloquer.
+- Site : une seule règle dans `bootstrap/app.php` ramène au formulaire, saisie gardée (la photo est à remettre). Téléphone : même phrase, code 423.
+- Réceptions : un refus de « Valider » s'affiche sur la page ; la fenêtre « Nouvelle réception » ne s'ouvre plus par erreur.
+
+**ESSAYÉ** : 595 tests du serveur, 372 du téléphone. Sur une copie, site : réception (liste et rapport), dispensation avec photo, mouvement, quarantaine, envoi de l'inventaire, validation par l'Admin Projet, puis réception acceptée. **Pas essayé** : l'écran du téléphone (version construite, pas installée).
+
+**CONTRADICTION À DÉCIDER** : une dispensation faite sans Internet avant le comptage, mais envoyée après la validation de l'inventaire, peut être retirée deux fois du stock (les boîtes manquaient déjà au comptage).
+
+**DEMANDES DU PORTEUR**
+- E2 : liste « mise en œuvre » = son organisation, le Ministère de la Santé et les programmes. Accepté.
+- Dépôt GitHub en privé : demandé, à faire (connexion GitHub nécessaire).
+- Bouton « Refuser » pour une entrée en stock : il n'existe ni sur le site ni sur le téléphone. Règles à valider.
+
+### E1, suite : téléphone essayé, et formulaire « Nouvelle réception pharmaceutique »
+
+- Téléphone (A15, copie d'essai) : réception, mouvement, quarantaine, libération et compensation affichent la phrase ; après la réponse à l'inventaire, la réception passe (+5 boîtes). La phrase du bas reste 12 secondes au lieu de 4, avec une croix (`refusal_message.dart`). 373 tests réussis.
+- **Pas essayé** : la dispensation sur le téléphone (elle demande une vraie photo).
+- Incident : un remplacement automatique avait effacé une partie de `receipts_page.dart`. Rétabli à l'identique, comparé ligne par ligne.
+- Demande du porteur : boutons mal alignés dans « Nouvelle réception pharmaceutique ». Cause : la fenêtre était hors du bloc `receipts-page`, donc sans ses styles (seule page concernée). Essayé sur la copie avec son accord (grand et petit écran, ligne ajoutée et retirée, erreur affichée avec la saisie gardée, brouillon enregistré), puis **mis sur le vrai site**. « Retirer » est devenu un bouton discret.
+
+### Créer un Admin Projet pour un projet qui existe déjà (demande du porteur, VALIDÉ le 25/12/2026)
+
+- La création existait, mais cachée dans « Ma Coordination », onglet des comptes. Le porteur ne la trouvait pas.
+- Site, page des projets : bouton en haut, bouton sur la ligne d'un projet « Non affecté », et ligne dans le menu à trois points. Une seule fenêtre, le projet est déjà choisi. Elle passe par la même création sécurisée que les autres comptes (`users.store`) ; le mot de passe y est obligatoire.
+- Téléphone, liste des projets : le nom de l'Admin Projet, le bouton s'il n'y en a pas, et la ligne dans le menu. Sans internet, le mot de passe est montré une seule fois (règle H-2).
+- Droits inchangés : pas de bouton en lecture seule, ni si « Gérer les comptes » est coupé ; projet d'une autre coordination refusé.
+- Essayé sur la copie du site avec l'accord du porteur : les trois boutons, erreur d'e-mail déjà pris, création, connexion du nouveau compte (mot de passe à changer, il ne voit que son projet), Coordination en lecture seule sans bouton.
+- Corrigé pendant l'essai : la fenêtre demandait « Abandonner les modifications ? » sans saisie ; l'erreur était cachée derrière la fenêtre (aussi pour « Créer un projet » et « Modifier le projet ») ; bouton de la ligne rendu discret.
+- 599 tests du serveur réussis. **En service sur le site.**
+- Téléphone (A15, copie d'essai) : essayé avec le serveur (e-mail déjà pris refusé, puis création) et sans serveur (compte en attente, mot de passe montré une fois, parti seul en 15 à 18 s). Connexion d'un nouvel Admin Projet et changement de mot de passe, lecture seule sans bouton, menu à trois points, « Ma Coordination ». 376 tests réussis. **Version installée.**
+- Corrigé pendant l'essai :
+  - avec internet, le téléphone créait le compte avec un mot de passe que personne ne voyait (aussi depuis « Ma Coordination ») : on le demande maintenant, comme sur le site ;
+  - un compte en attente s'affichait « Non attribué » : on voit maintenant le nom et « En attente de synchronisation », et la liste se recharge après l'envoi.
+- **Pas essayé** : téléphone vraiment sans réseau (mode avion) ; seul le serveur a été coupé.
+
+## 25/12/2026 : lot E2, les listes du formulaire projet
+
+Lancé par le porteur (« Je valide E1, lance E2 »). **VALIDÉ le 25/12/2026, en service.**
+
+**FAIT** (site et téléphone)
+- « Code bailleur » et « Code programme du Ministère de la Santé » : listes des codes enregistrés de l'organisation, liées aux cases dans les deux sens (`funding-link.blade.php` sur le site, `project_funding.dart` sur le téléphone, mêmes règles). Plusieurs programmes : un seul code, le premier choisi reste.
+- « Organisation / programme de mise en œuvre » : organisation, Ministère de la Santé, programmes.
+- Cases du bailleur et des programmes dans une zone qui défile.
+- Une valeur ancienne reste proposée avec « (ancienne valeur) ». Un bailleur en pause déjà choisi reste affiché : avant, le site le perdait en enregistrant.
+- Téléphone : « Modifier le projet » montre enfin les bailleurs et les programmes.
+- Le serveur accepte toujours un code hors liste : sinon les anciennes valeurs et les envois en attente seraient refusés.
+
+**Tests** : 602 du serveur, 380 du téléphone. **Essais à l'écran** (accord du porteur, copie du site, compte Coordination) : création avec erreur puis enregistrement, lien dans les deux sens, ancienne valeur et bailleur en pause gardés, petit écran ; sur le téléphone : création et modification avec le serveur, puis sans (2 changements partis seuls en 9 s). **Pas essayé** : mode avion, anglais à l'écran.
+
+**À SIGNALER** : deux anciens formulaires de modification (`missions/show`, `projects/index`) n'envoient pas les bailleurs ; le serveur les retire alors du projet. Rien changé.
+
+## 25/12/2026 : lot E3, le français et l'anglais partout
+
+Lancé par le porteur (« Oui, lance E3 »), avec la correction des deux anciennes pages projet. **Site : en service. Téléphone : installé et essayé. Validé par le porteur le 25/12/2026. Pas encore sur Git.**
+
+**FAIT**
+- Règle commune au site et au téléphone : on écrit le texte en français, il s'affiche dans la langue choisie. Ordre : le texte exact, puis les phrases à trous (« Page {} sur {} »), puis les textes en morceaux (« Comptes · Création », « Décembre 2026 »). Les noms saisis ne sont pas traduits.
+- Site : dictionnaire dans `lang/en/pages.php`, `countries.php`, `ui.php` et `validation.php`. Il est envoyé par `/langue/en`, seulement aux personnes qui ont choisi l'anglais. Il ne contient aucune donnée privée.
+- Téléphone : `core/localization/material.dart` remplace trois outils d'écran (texte, onglet, case) par les nôtres, qui traduisent tout seuls. Dictionnaire dans `english_texts.dart`, avec aussi les messages du serveur, les droits et les pays. Tout marche sans internet.
+- Le téléphone dit sa langue au serveur (`X-Langue`) : les erreurs de saisie reviennent dans la bonne langue.
+- Message « Stock bloqué… » traduit, avec le numéro de l'inventaire et le lieu.
+- Deux anciennes pages projet : elles ne retirent plus les bailleurs et les programmes quand elles ne montrent pas ces cases.
+- Test des oublis, sur le site et sur le téléphone : un texte français sans anglais fait échouer les tests.
+
+**Tests** : 608 du serveur, 389 du téléphone, analyse du code sans remarque.
+
+**Essais à l'écran du site** (accord du porteur, sur la copie, en anglais)
+- Coordination, Sago, Projet, FOSA, Agent : tour des pages de chaque compte (17 à 32 pages). Il reste les noms saisis, les noms propres et une donnée technique du journal d'audit.
+- Coordination : création d'un projet avec erreurs, puis enregistrement. FOSA : quarantaine, inventaire créé puis démarré, message « Stock bloqué » entier. Mauvais mot de passe à la connexion. Retour en français.
+- Sago, Projet, Agent : pages lues, sans enregistrement en anglais.
+- Corrigé pendant l'essai : la page apparaissait un instant en français ; « FOSA en attente », « 3 mois », « il y a 2 heures » et les messages du brouillon restaient en français ; la page « Accès refusé » aussi. Le test des oublis ne les voyait pas : il est plus strict, sur le site et sur le téléphone, et lit aussi les scripts.
+- Vrai site : 39 fichiers posés ; page de connexion, dictionnaire et erreurs de l'API vérifiés par requête, pas de tour à l'écran.
+
+**Essais sur le téléphone** (accord du porteur, relié à la copie, en anglais)
+- Avec serveur : pages du menu de la Coordination, de Sago, du Projet, de la FOSA et de l'Agent. Changement de langue dans les Paramètres, puis retour en français.
+- Coordination : projet « Phone English », erreurs puis enregistrement. FOSA : réception complète en brouillon, avec les erreurs de chaque étape ; quarantaine refusée par « Stock bloqué », en anglais. Sago : erreurs du formulaire d'organisation. Projet et Agent : pages lues, sans enregistrement.
+- Sans serveur : FOSA, faux patient enregistré, page Synchronisation, puis envoyé une seule fois au retour du réseau. Quelques pages de la Coordination, de l'Agent, du Projet et de Sago.
+- Rappel de la règle en place, non changée : après une déconnexion volontaire, il faut Internet pour entrer à nouveau.
+
+**Corrigé pendant ces essais**
+- Erreurs sous les cases (« Champ obligatoire. », « Expliquez avec des mots… ») restées en français : les règles communes traduisent maintenant leur message.
+- « Nom » d'un projet s'affichait « Last name » : c'est « Name » (site et téléphone).
+- « Produit 1 : choisissez le produit. » était traduit à moitié (site et téléphone, même règle) ; « F-CM • Centre de santé », « reçu 5 · accepté 5 », « Admin Projet, P-UN » et des bulles d'aide restaient en français.
+- Ce que disent les lecteurs d'écran est aussi traduit.
+- La phrase « Certaines pages restent en français » des Paramètres était devenue fausse : elle parle maintenant des e-mails et des rapports.
+- Le test des oublis est plus strict, et un test provoque chaque erreur de saisie en anglais.
+- Les corrections communes au site sont en service. Elles sont vérifiées par les tests et par calcul, pas à l'écran.
+
+**RESTE EN FRANÇAIS, à décider** : les e-mails et les fichiers de rapport (Excel, Word, PDF et page à imprimer).
+**LIMITE** : un nom saisi identique à un mot du dictionnaire (une FOSA nommée « Pharmacie ») serait affiché en anglais. La donnée enregistrée ne change pas.
+
+## 25/12/2026 : lot E4, les API expliquées en français simple
+
+Lancé par le porteur (« Oui, lance E4 »). **En service sur le serveur. Validé par le porteur le 25/12/2026. Pas encore sur Git.**
+
+**FAIT**
+- Au-dessus de chaque fonction d'API (212) : adresse, qui et quel droit, bouton du téléphone, page du site, ce que ça change, ce qui protège.
+- `routes/api.php` : une explication générale (les protections communes, le sens des réponses) et un titre par groupe.
+- Les lignes trop longues sont coupées, les blocs serrés sont aérés, quelques étapes sont expliquées dans les fonctions les plus longues.
+- Fichiers : `app/Http/Controllers/Api/V1/` (tous), `SuggestionController.php`, les règles communes de `Concerns/`, `routes/api.php`.
+- Rien d'autre n'est touché : ni la sécurité, ni le chiffrement, ni le site, ni le téléphone.
+
+**PREUVES**
+- Comparaison de la structure du code avant et après (sans espaces, commentaires ni imports) : 0 différence sur 86 fichiers et sur les routes. Le comparateur détecte bien un droit changé.
+- Liste des adresses identique. 608 tests du serveur passent.
+- Les rôles écrits viennent d'une mesure : chaque API demandée par 6 comptes d'essai sur la copie, tout annulé après. Seuls « mot de passe oublié », « connexion » et « réinitialiser un compte » sont écrits d'après le code.
+- Après la pose : connexion et API répondent. Aucun essai à l'écran, ni site ni téléphone.
+
+**TROUVÉ, NON CORRIGÉ (à décider)**
+- Un Admin Projet peut ressortir des archives une FOSA d'un autre projet de la même organisation (vérifié sur la copie pour l'API ; le code du site ne fait pas non plus ce contrôle). Il ne peut pas la voir ensuite.
+- L'Admin Projet reçoit la liste des projets archivés de toute son organisation (lu dans le code, pas essayé).
+- `StructureController::facilityData()` n'est appelée nulle part.
+- Des API sont prêtes sans aucun rôle : transferts, accord des commandes, missions (écrire), modules, rôles sur mesure, références et fournisseurs (écrire).
+
+## 25/12/2026 : correction, les archives d'un autre projet
+
+Demandé par le porteur (« Oui, corrige-la »). **En service sur le serveur. Validé par le porteur le 25/12/2026. Pas encore sur Git.**
+
+**FAIT**
+- Un Admin Projet ne peut plus ressortir des archives une FOSA d'un autre projet, ni sur le site ni par l'API : la réponse est « introuvable » (404). La règle existait déjà (`HealthFacilityPolicy`), ces deux fonctions ne l'appelaient pas.
+- API des projets archivés : l'Admin Projet ne reçoit plus que les siens. Avant, il recevait ceux de toute l'organisation. Sur le site, cette page lui était déjà fermée. La règle est à un seul endroit : `UserScopeService::archivedProjects()`.
+- Fichiers : `UserScopeService.php`, `ProjectController.php` et `StructureController.php` (site et API), `AccessPoliciesTest.php`.
+
+**Tests** : deux tests écrits avant la correction. Ils échouaient, ils passent. 610 tests du serveur passent. Aucun essai à l'écran, ni site ni téléphone. Le code du téléphone n'a pas changé.
+
+## 25/12/2026 : lot E5, refuser une entrée en stock
+
+Lancé par le porteur (« Je valide E5 »). **Essayé à l'écran et en service le 26/12/2026. Validé par le porteur le 26/12/2026. Pas encore sur Git.**
+
+**FAIT**
+- Bouton « Refuser » à côté de « Valider », seulement sur un brouillon, pour l'Admin FOSA : site (liste et rapport) et téléphone.
+- Motif obligatoire (5 signes au moins, avec des mots). Le stock ne bouge pas. Permis pendant un inventaire.
+- La réception reste visible, « Refusée », avec le nom, la date et le motif. La personne qui l'a saisie est prévenue. Le message ne contient pas le motif.
+- Sans Internet : le refus attend dans la file du téléphone, avec son motif. Comme pour « Valider », il faut que la réception soit déjà arrivée au serveur.
+- Une réception ne reçoit qu'une seule réponse, même avec deux clics au même instant (`Receipt::leaveDraft`).
+- Rapports : une réception refusée compte comme tout refusé, et sa valeur est zéro.
+- Site : valider une réception déjà traitée ramène à la page avec une phrase, au lieu d'une page d'erreur 422. Un ancien test a été adapté.
+- Base : trois cases en plus dans `receipts` (`refused_by`, `refused_at`, `refusal_reason`). À ajouter dans la vraie base, après une sauvegarde, au moment de la mise en service.
+
+**Tests** : 617 du serveur, 393 du téléphone, analyse du code du téléphone sans remarque.
+
+**Essais à l'écran du site** (accord du porteur, sur la copie) : Admin FOSA, refus sans motif et avec « 12345 » (bloqués), refus depuis la liste et depuis le rapport, pendant un inventaire en cours ; cloche, liste et rapport lus. Aucun mouvement de stock créé. Agent FOSA : il lit le refus et le motif, sans bouton. Petit écran vérifié. Corrigé : le message vert collait à la feuille du rapport.
+
+**Essais sur le téléphone** (accord du porteur, sur la copie, Admin FOSA) : refus sans motif et avec « 12345 » bloqués ; refus avec Internet ; refus sans Internet (gardé, puis envoyé une seule fois au retour du lien). Stock inchangé. Pas essayé sur le téléphone : le compte Agent.
+
+**Mise en service le 26/12/2026** : sauvegarde `/data/avant-refus-20261225-231651.sqlite` (81 tables, saine, identique), trois cases ajoutées à `receipts`, code posé, version installée sur le téléphone du porteur. Vérifié en lecture sur la vraie base : les deux Admin FOSA ont le bouton, les Agents non. **Validé par le porteur le 26/12/2026. Pas encore sur Git.**
+
+**LIMITE** : si on refuse à cause d'une mauvaise date de péremption, le lot garde cette date. Il faut la corriger dans « Gérer les lots » avant de ressaisir le même numéro.
+
+## 25/12/2026 : sauvegardes, choix du porteur
+
+« La sauvegarde se fera sur GitHub ». Contradiction signalée : la base contient des noms de patients, et le dépôt était encore public ce jour. À préciser avec le porteur : le code seulement, ou aussi la base (alors chiffrée, dans un dépôt privé séparé). Rien n'est codé ni envoyé.
+
+## 26/12/2026 : l'anglais mélangé avec du français
+
+Demandé par le porteur, avec une image. **En service. Validé par le porteur le 26/12/2026. Pas encore sur Git.**
+
+**CAUSE** : le site était en anglais, et le navigateur le retraduisait en français, même le nom caché des icônes (« deployed_code » devenait un mot). Les deux traductions se battaient.
+
+**FAIT**
+- Les 18 pages complètes disent au navigateur de ne pas traduire (`components/no-browser-translation.blade.php`, et `translate="no"` sur la page).
+- Oublis du lot E3 corrigés : les petits mots après un nombre (« 1 pathologie », « 2 produits », « 12 heures »…), dans `lang/en/pages.php`.
+- Deux nouveaux contrôles automatiques (`BrowserTranslationTest`, `EnglishTextsTest`).
+
+**TESTS** : 620 du serveur. Pages lues en anglais avec 6 comptes de la copie. À l'écran : Coordination, liste standard et tableau de bord, en sombre.
+
+**PAS TESTÉ** : la traduction automatique du navigateur du porteur, absente du navigateur d'essai.
+
+## 26/12/2026 : les kits masqués pour le moment
+
+Demandé par le porteur (« Non masque cela pour le moment »). **En service. Pas encore vu à l'écran. Pas validé. Pas sur Git.**
+
+**POURQUOI** : un kit est un modèle (des produits et des quantités) que ni la Liste Standard, ni les commandes, ni le stock n'utilisent.
+
+**FAIT**
+- Un interrupteur `kits` dans `config/pharmacare_v1.php`, éteint. Le mettre à `true` pour tout revoir.
+- Plus de bouton « Kits », plus d'onglet, plus de ligne « Gérer les kits » sur la fiche d'un compte. Les adresses des kits sont refusées, même tapées à la main.
+- Rien n'est effacé : le kit enregistré et ses 2 produits restent. Le journal des actions garde les anciennes lignes sur les kits.
+
+**TESTS** : 622 du serveur. Pages lues avec 6 comptes de la copie : plus aucun « kit », sauf dans le journal des actions de Sago.
+
+**GITHUB** : le porteur laisse le dépôt public pour le moment. La base ne doit donc jamais y aller.
+
+## 26/12/2026 : envoi sur GitHub
+
+Demandé par le porteur. Lots C1, C2, R1, A1 à A6, E1 à E5, corrections de l’anglais et kits masqués : tout est dans le même envoi (les mentions « pas encore sur Git » plus haut datent d’avant). Vérifié avant : aucun mot de passe, aucune clé, aucune base, aucun vrai patient.

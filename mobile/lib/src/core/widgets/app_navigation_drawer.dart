@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/data/auth_service.dart';
@@ -32,7 +32,7 @@ class AppNavigationDrawer extends StatelessWidget {
           Divider(height: 1, color: AppColors.sidebarHover),
           if (compact)
             IconButton(
-              tooltip: 'Déconnexion',
+              tooltip: tr('Déconnexion'),
               style: _plainIcon,
               icon: const Icon(Icons.logout_outlined),
               onPressed: () async {
@@ -86,8 +86,8 @@ class AppNavigationDrawer extends StatelessWidget {
             alignment: compact ? Alignment.center : Alignment.centerRight,
             child: IconButton(
               tooltip: compact
-                  ? 'Agrandir la barre latérale'
-                  : 'Réduire la barre latérale',
+                  ? tr('Agrandir la barre latérale')
+                  : tr('Réduire la barre latérale'),
               style: _plainIcon,
               onPressed: onToggle,
               icon: Icon(

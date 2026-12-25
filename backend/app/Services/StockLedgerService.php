@@ -28,7 +28,7 @@ class StockLedgerService
         abort_unless($site->healthFacility()->where('organization_id', $organization->id)->exists(), 422, 'Site hors organisation.');
         abort_unless($batch->organization_id === $organization->id, 422, 'Lot hors organisation.');
         if (! ($context['bypass_inventory_freeze'] ?? false)) {
-            abort_if(Inventory::where('site_id', $site->id)->whereIn('status', ['counting', 'submitted'])->exists(), 423, 'Le stock de ce site est gelé par un inventaire en cours.');
+            $this->refuseDuringInventory($site);
         }
         $absolute = abs((float) $quantity);
         if ($absolute <= 0) {
@@ -75,6 +75,23 @@ class StockLedgerService
 
             return $movement->load(['site', 'product', 'batch']);
         }, 3);
+    }
+
+    /**
+     * Pendant un inventaire, aucune boîte n'entre ni ne sort : le comptage serait faux.
+     * On refuse (code 423) et on dit quel inventaire bloque, et qui peut débloquer.
+     */
+    private function refuseDuringInventory(Site $site): void
+    {
+        $inventory = Inventory::where('site_id', $site->id)->whereIn('status', ['counting', 'submitted'])->first();
+        if (! $inventory) {
+            return;
+        }
+        $whatToDo = $inventory->status === 'counting'
+            ? 'est en cours de comptage. Terminez le comptage et envoyez-le.'
+            : 'attend une réponse. L’Admin Projet ou la Coordination doit le valider ou le refuser.';
+
+        abort(423, "Stock bloqué : l’inventaire {$inventory->reference} de « {$site->name} » {$whatToDo} Rien n’a été enregistré.");
     }
 
     /**

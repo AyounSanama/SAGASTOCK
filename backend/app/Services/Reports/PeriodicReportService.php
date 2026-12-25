@@ -14,6 +14,7 @@ use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\ApplicationNavigationService;
 use App\Services\GovernanceService;
+use App\Services\StockAnalysisService;
 use App\Services\UserScopeService;
 use App\Support\Display;
 use App\Support\LocalTime;
@@ -55,7 +56,7 @@ class PeriodicReportService
     /** Les noms français des états des commandes et des réceptions. */
     private const ORDER_STATUSES = ['draft' => 'Brouillon', 'submitted' => 'En approbation', 'approved' => 'Approuvée', 'rejected' => 'Refusée', 'preparing' => 'En préparation', 'completed' => 'Clôturée'];
 
-    private const RECEIPT_STATUSES = ['draft' => 'Brouillon', 'validated' => 'Validée'];
+    private const RECEIPT_STATUSES = ['draft' => 'Brouillon', 'validated' => 'Validée', 'refused' => 'Refusée'];
 
     /** Le nom à écrire pour chaque site (clé : l'identifiant du site). */
     private array $siteNames = [];
@@ -305,12 +306,12 @@ class PeriodicReportService
             ];
         })->sortBy('product')->values();
 
-        $lots = StockBalance::with(['product:id,code,name', 'batch:id,batch_number,expires_on', 'site:id,name'])
+        $lots = StockBalance::with(['product:id,code,name', 'batch:id,batch_number,expires_on,origin_id', 'site:id,name'])
             ->whereIn('site_id', $ids)->where('theoretical_quantity', '>', 0)->get()
             ->sortBy(fn ($b) => $b->batch?->expires_on?->toDateString() ?? '9999')
             ->map(fn (StockBalance $b) => [
                 'product' => $b->product?->name,
-                'batch' => $b->batch?->batch_number,
+                'batch' => $b->batch?->fullName(),
                 'expires_on' => $b->batch?->expires_on?->toDateString(),
                 'site' => $this->siteName($b->site),
                 'quantity' => (float) $b->theoretical_quantity,
@@ -432,8 +433,9 @@ class PeriodicReportService
             'supplier' => $r->supplier?->name,
             'lines' => $r->items->count(),
             'received' => (float) $r->items->sum('quantity_received'),
-            'rejected' => (float) $r->items->sum('quantity_rejected'),
-            'value' => round((float) $r->items->sum(fn ($i) => (float) $i->quantity_accepted * (float) $i->unit_cost), 2),
+            // Réception refusée : rien n'est entré, tout compte comme refusé et la valeur est zéro.
+            'rejected' => (float) $r->items->sum($r->status === 'refused' ? 'quantity_received' : 'quantity_rejected'),
+            'value' => $r->status === 'refused' ? 0.0 : round((float) $r->items->sum(fn ($i) => (float) $i->quantity_accepted * (float) $i->unit_cost), 2),
             'status' => self::RECEIPT_STATUSES[$r->status] ?? $r->status,
         ])->values();
 
@@ -441,6 +443,7 @@ class PeriodicReportService
             'summary' => [
                 ['group' => 'Réceptions', 'label' => 'Enregistrées', 'value' => $list->count()],
                 ['group' => 'Réceptions', 'label' => 'Validées', 'value' => $list->where('status', 'validated')->count()],
+                ['group' => 'Réceptions', 'label' => 'Refusées', 'value' => $list->where('status', 'refused')->count()],
                 ['group' => 'Quantités (en unités)', 'label' => 'Unités reçues', 'value' => (float) $rows->sum('received'), 'unit' => 'unités'],
                 ['group' => 'Valeur (en FCFA)', 'label' => 'Valeur acceptée', 'value' => (float) $rows->sum('value'), 'unit' => 'money'],
             ],
@@ -555,25 +558,25 @@ class PeriodicReportService
     /** Les lots qui périment dans les 90 jours après la période, et les ruptures. */
     private function expiries(Collection $ids, CarbonImmutable $end): array
     {
-        $limit = $end->addDays(90)->toDateString();
-        $lots = StockBalance::with(['product:id,name', 'batch:id,batch_number,expires_on', 'site:id,name'])
+        $limit = $end->addDays(StockAnalysisService::EXPIRY_DAYS)->toDateString();
+        $lots = StockBalance::with(['product:id,name', 'batch:id,batch_number,expires_on,origin_id', 'site:id,name'])
             ->whereIn('site_id', $ids)->where('theoretical_quantity', '>', 0)
-            ->whereHas('batch', fn ($q) => $q->whereNotNull('expires_on')->where('expires_on', '<=', $limit))->get()
+            ->whereHas('batch', fn ($q) => $q->whereNotNull('expires_on')->whereDate('expires_on', '<=', $limit))->get()
             ->sortBy(fn ($b) => $b->batch?->expires_on?->toDateString())
             ->map(fn (StockBalance $b) => [
                 'product' => $b->product?->name,
-                'batch' => $b->batch?->batch_number,
+                'batch' => $b->batch?->fullName(),
                 'site' => $this->siteName($b->site),
                 'expires_on' => $b->batch?->expires_on?->toDateString(),
                 'days' => $b->batch?->expires_on ? (int) LocalTime::today()->diffInDays($b->batch->expires_on, false) : null,
                 'quantity' => (float) $b->theoretical_quantity,
             ])->values();
-        // Une rupture : un produit qui a eu du stock sur un site, et n'en a plus.
-        $stockouts = StockBalance::with(['product:id,code,name', 'site:id,name'])->whereIn('site_id', $ids)->get()
-            ->groupBy(fn ($b) => $b->site_id.'|'.$b->product_id)
-            ->filter(fn (Collection $g) => (float) $g->sum('theoretical_quantity') <= 0)
-            ->map(fn (Collection $g) => ['code' => $g->first()->product?->code, 'product' => $g->first()->product?->name, 'site' => $this->siteName($g->first()->site)])
-            ->sortBy('product')->values();
+        // Les ruptures : la même règle que la page « Analyses ». Un produit vide
+        // sans consommation moyenne n'est pas une rupture : il a son propre tableau.
+        $empty = app(StockAnalysisService::class)->rows($ids)->whereIn('status', ['stockout', 'empty'])
+            ->map(fn (array $row) => ['status' => $row['status'], 'code' => $row['code'], 'product' => $row['product'], 'site' => $this->siteNames[$row['site_id']] ?? $row['site'], 'since' => $row['since']]);
+        $stockouts = $empty->where('status', 'stockout')->sortBy('product')->values();
+        $others = $empty->where('status', 'empty')->sortBy('product')->values();
 
         return [
             'summary' => [
@@ -602,11 +605,23 @@ class PeriodicReportService
                         ['key' => 'code', 'label' => 'Code', 'type' => 'text'],
                         ['key' => 'product', 'label' => 'Produit', 'type' => 'text'],
                         ['key' => 'site', 'label' => 'FOSA', 'type' => 'text'],
+                        ['key' => 'since', 'label' => 'Depuis le', 'type' => 'date'],
                     ],
                     'rows' => $stockouts->all(),
                     'totals' => null,
                     'empty' => 'Aucune rupture.',
                 ],
+                ...($others->isEmpty() ? [] : [[
+                    'title' => 'Autres stocks vides (sans consommation moyenne)',
+                    'columns' => [
+                        ['key' => 'code', 'label' => 'Code', 'type' => 'text'],
+                        ['key' => 'product', 'label' => 'Produit', 'type' => 'text'],
+                        ['key' => 'site', 'label' => 'FOSA', 'type' => 'text'],
+                    ],
+                    'rows' => $others->all(),
+                    'totals' => null,
+                    'empty' => 'Aucun autre stock vide.',
+                ]]),
             ],
         ];
     }

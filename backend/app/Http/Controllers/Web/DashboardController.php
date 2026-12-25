@@ -7,9 +7,13 @@ use App\Models\AuditLog;
 use App\Models\Organization;
 use App\Models\OrganizationEffectiveConfiguration;
 use App\Models\StockMovement;
-use App\Services\GovernanceService;
+use App\Models\User;
 use App\Services\DashboardService;
+use App\Services\GovernanceService;
+use App\Services\StockAnalysisService;
+use App\Services\UserScopeService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 /** Le tableau de bord de la personne connectée. */
@@ -55,12 +59,17 @@ class DashboardController extends Controller
             return view('dashboard.coordination', [
                 'mission' => $mission,
                 'board' => app(\App\Services\CoordinationService::class)->dashboard($user, $mission),
+                ...$this->stock($user, $mission->projects()->pluck('id')),
             ]);
         }
         // Tableau de bord de l'Admin Projet (maquette Admin Projet 01).
         if (app(GovernanceService::class)->roleCode($user) === GovernanceService::PROJECT_ADMIN
             && ($project = app(\App\Services\UserScopeService::class)->projects($user)->orderBy('name')->first())) {
-            return view('dashboard.project', ['project' => $project, 'board' => app(\App\Services\ProjectDashboardService::class)->dashboard($project)]);
+            return view('dashboard.project', [
+                'project' => $project,
+                'board' => app(\App\Services\ProjectDashboardService::class)->dashboard($project),
+                ...$this->stock($user, collect([$project->id])),
+            ]);
         }
         $context = $this->dashboard->build($user);
         $stats = $context['stats'];
@@ -77,5 +86,30 @@ class DashboardController extends Controller
             : collect();
 
         return view('dashboard.home', compact('stats', 'widgets', 'activities', 'recentMovements', 'organizations'));
+    }
+
+    /**
+     * Les chiffres du stock pour les accueils Projet et Coordination.
+     * Rien si la personne n'a pas le droit de voir les analyses.
+     *
+     * @return array{stock: ?array<string, mixed>}
+     */
+    private function stock(User $user, Collection $projectIds): array
+    {
+        if (! $user->hasPermission('reports.view')) {
+            return ['stock' => null];
+        }
+        $analysis = app(StockAnalysisService::class);
+        $scopes = app(UserScopeService::class);
+        $sites = $analysis->summary($scopes->siteIds($user));
+        // Une FOSA qui sert deux projets compte dans chaque projet, mais une seule fois au total.
+        $byProject = $projectIds->mapWithKeys(fn (string $id) => [$id => $sites->only($scopes->projectSiteIds($user, $id)->all())]);
+
+        return ['stock' => [
+            'total' => $analysis->totals($sites),
+            'projects' => $byProject->map(fn (Collection $rows) => $analysis->totals($rows)),
+            // Les FOSA de chaque projet, celles qui ont le plus de ruptures en haut.
+            'sites' => $byProject->map(fn (Collection $rows) => $rows->sortBy(fn (array $row) => [-$row['stockouts'], -$row['low'], -$row['risk'], mb_strtolower($row['site'])])->values()),
+        ]];
     }
 }

@@ -23,6 +23,7 @@ abstract final class ModuleIconRegistry {
     'dispensations': Icons.local_pharmacy_outlined,
     'inventories': Icons.inventory_outlined,
     'orders': Icons.shopping_cart_outlined,
+    'analyses': Icons.query_stats_outlined,
     'reports': Icons.bar_chart_outlined,
     'synchronization': Icons.sync_outlined,
     'settings': Icons.settings_outlined,

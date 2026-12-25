@@ -37,7 +37,7 @@ class OfflineOperationService {
     try {
       await _client.dio.request<void>(
         endpoint,
-        data: await prepareOfflineRequestData(payload),
+        data: await prepareOfflineRequestData(payload, database: _database),
         options: Options(
           method: method.toUpperCase(),
           headers: {
@@ -46,6 +46,9 @@ class OfflineOperationService {
           },
         ),
       );
+      // Le serveur a la photo : elle quitte le téléphone.
+      final photo = '${payload['_attachment_id'] ?? ''}';
+      if (photo.isNotEmpty) await _database.deleteAttachment(photo);
       return true;
     } on DioException catch (error) {
       if (error.response != null) rethrow;

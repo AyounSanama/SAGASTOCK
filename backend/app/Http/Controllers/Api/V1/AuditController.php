@@ -15,7 +15,16 @@ use Illuminate\Http\Request;
 /** Le journal d'audit pour le téléphone : mêmes règles que la page du site. */
 class AuditController extends Controller
 {
-    /** Montre le journal. */
+    /**
+     * Montre le journal.
+     *
+     * Adresse : GET /security/audits.
+     * Qui : Admin Sago (droit « audit.view »).
+     * Téléphone : page « Journal d’audit ».
+     * Site : page « Journal d’audit ».
+     * Change : rien, on lit seulement.
+     * Protection : 50 lignes à la fois. Le journal ne se modifie pas d’ici.
+     */
     public function index(Request $request, AuditTrailService $trail): JsonResponse
     {
         $filters = $request->validate([
@@ -35,11 +44,27 @@ class AuditController extends Controller
         ]));
     }
 
-    /** Les activités suspectes et les comptes bloqués ou désactivés. */
-    public function alerts(Request $request, SuspiciousActivityService $suspicious, UserScopeService $scopes): JsonResponse
-    {
+    /**
+     * Les activités suspectes et les comptes bloqués ou désactivés.
+     *
+     * Adresse : GET /security/alerts.
+     * Qui : Admin Sago (droit « audit.view »).
+     * Téléphone : page « Journal d’audit », les alertes et les comptes bloqués.
+     * Site : page « Journal d’audit ».
+     * Change : rien, on lit seulement.
+     * Protection : « can_act » dit au téléphone s’il peut montrer les boutons. Le serveur revérifie à chaque
+     *   geste.
+     */
+    public function alerts(
+        Request $request,
+        SuspiciousActivityService $suspicious,
+        UserScopeService $scopes,
+    ): JsonResponse {
         $actor = $request->user();
-        $blocked = LoginGuardService::lockedOrDisabledCoordination($scopes->users($actor, User::query()))->with('roles')->orderBy('name')->get();
+        $blocked = LoginGuardService::lockedOrDisabledCoordination($scopes->users($actor, User::query()))
+            ->with('roles')
+            ->orderBy('name')
+            ->get();
 
         return response()->json([
             'alerts' => $suspicious->alerts($actor)->map(fn (array $alert) => [
@@ -54,9 +79,12 @@ class AuditController extends Controller
     private function account(User $actor, User $user): array
     {
         return [
-            ...$user->only(['id', 'name', 'username', 'is_active']), 'role' => $user->roles->first()?->name,
-            'is_locked' => $user->locked_until?->isFuture() ?? false, 'locked_until' => $user->locked_until?->toIso8601String(),
-            'status' => CoordinationService::accountStatus($user)['label'], 'can_act' => $actor->can('setActive', $user),
+            ...$user->only(['id', 'name', 'username', 'is_active']),
+            'role' => $user->roles->first()?->name,
+            'is_locked' => $user->locked_until?->isFuture() ?? false,
+            'locked_until' => $user->locked_until?->toIso8601String(),
+            'status' => CoordinationService::accountStatus($user)['label'],
+            'can_act' => $actor->can('setActive', $user),
         ];
     }
 }

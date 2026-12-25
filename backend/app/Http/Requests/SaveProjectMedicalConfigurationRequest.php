@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Models\Project;
+use App\Support\EnglishTexts;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 
@@ -92,10 +93,10 @@ class SaveProjectMedicalConfigurationRequest extends FormRequest
     /** Le nom français de chaque champ. */
     public function attributes(): array
     {
-        return [
+        return EnglishTexts::translated([
             'care_level_ids' => 'niveaux de soins',
             'target_population_ids' => 'populations cibles',
             'pathologies' => 'pathologies',
-        ];
+        ]);
     }
 }

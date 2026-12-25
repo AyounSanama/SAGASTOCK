@@ -32,6 +32,8 @@ Route::get('/', function () {
         ? redirect()->route('dashboard')
         : redirect()->route('login');
 });
+// Les mots anglais du site, sans aucune donnée privée. Sans session : le navigateur peut les garder.
+Route::get('/langue/en', \App\Http\Controllers\Web\EnglishTextsController::class)->withoutMiddleware('web')->name('language.en');
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'create'])->name('login');
     // S-09 : 6 essais par minute et par adresse IP (en plus du verrou par compte).
@@ -144,6 +146,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/inventories', [InventoryController::class, 'index'])->middleware('permission:inventories.view')->name('modules.inventories');
     Route::get('/orders', [SupplyOrderController::class, 'index'])->middleware('permission:orders.view')->name('modules.orders');
     // Les rapports opérationnels : les mêmes chiffres que le téléphone.
+    // Les analyses du stock : consommation moyenne, mois de stock, ruptures.
+    Route::get('/analyses', [\App\Http\Controllers\Web\StockAnalysisController::class, 'index'])->middleware('permission:reports.view')->name('modules.analyses');
+    Route::get('/analyses/peremptions', [\App\Http\Controllers\Web\StockAnalysisController::class, 'expiries'])->middleware('permission:reports.view')->name('modules.analyses.expiries');
     Route::get('/reports', [\App\Http\Controllers\Web\OperationalReportController::class, 'index'])->middleware('permission:reports.view')->name('modules.reports');
     // Les rapports par période : aperçu à imprimer (PDF) et fichiers Excel, Word, CSV.
     Route::get('/reports/print', [\App\Http\Controllers\Web\OperationalReportController::class, 'print'])->middleware('permission:reports.view')->name('modules.reports.print');
@@ -287,6 +292,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/organizations/{organization}/receipts', [ReceiptController::class, 'store'])->name('organizations.receipts.store');
     Route::get('/organizations/{organization}/receipts/{receipt}', [ReceiptController::class, 'show'])->name('organizations.receipts.show');
     Route::post('/organizations/{organization}/receipts/{receipt}/validate', [ReceiptController::class, 'validateReceipt'])->name('organizations.receipts.validate');
+    Route::post('/organizations/{organization}/receipts/{receipt}/refuse', [ReceiptController::class, 'refuse'])->name('organizations.receipts.refuse');
     Route::post('/organizations/{o}/catalog/references', [CatalogController::class, 'storeReference'])->name('organizations.catalog.references.store');
     Route::put('/organizations/{o}/catalog/references/{m}', [CatalogController::class, 'updateReference'])->name('organizations.catalog.references.update');
     Route::delete('/organizations/{o}/catalog/references/{m}', [CatalogController::class, 'archiveReference'])->name('organizations.catalog.references.destroy');

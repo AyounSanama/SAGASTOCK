@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="fr">
+<html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><x-no-browser-translation /><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ajouter un médicament · PharmaCare</title>
 <style>
 :root{--o:var(--pc-color-primary-strong);--od:var(--pc-color-primary-strong);--ink:var(--pc-color-text);--muted:var(--pc-color-text-muted);--line:var(--pc-color-border);--soft:var(--pc-color-background);--red:var(--pc-status-danger-text)}

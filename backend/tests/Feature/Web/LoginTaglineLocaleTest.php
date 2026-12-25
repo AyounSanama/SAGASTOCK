@@ -26,7 +26,7 @@ class LoginTaglineLocaleTest extends TestCase
         $this->withCookie(ApplyUserLocale::COOKIE, 'en')->get('/login')->assertOk()
             ->assertSee('Putting Patients at the Heart of Every Supply.')
             ->assertSee('Sign in')
-            ->assertSee('<html lang="en">', false);
+            ->assertSee('<html lang="en" translate="no"', false);
     }
 
     public function test_changing_the_language_remembers_it_for_the_login_page(): void

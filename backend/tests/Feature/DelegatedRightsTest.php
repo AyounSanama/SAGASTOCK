@@ -186,6 +186,8 @@ class DelegatedRightsTest extends TestCase
     /** Les kits : la Coordination les gère d'office, les autres non, et rien d'autre ne s'ouvre. */
     public function test_the_coordination_manages_kits_and_nothing_more(): void
     {
+        // Les kits sont masqués en vrai : on les rallume ici pour garder leur code testé.
+        config(['pharmacare_v1.features.kits' => true]);
         $url = "/organizations/{$this->organization->id}/catalog";
         $product = $this->organization->products()->create(['code' => 'P1', 'name' => 'Compresse', 'product_type' => 'consumable']);
         $kit = ['code' => 'KIT', 'name' => 'Kit pansement', 'product_ids' => [$product->id], 'quantities' => [$product->id => 4]];
@@ -206,6 +208,17 @@ class DelegatedRightsTest extends TestCase
             $this->assertFalse($other->hasPermission('kits.manage'));
         }
         $this->assertDatabaseMissing('kits', ['code' => 'AUTRE']);
+    }
+
+    /** Kits masqués : la fiche d'une Coordination ne parle plus de leur droit. */
+    public function test_the_account_page_hides_the_kits_right(): void
+    {
+        $coordination = $this->user('coordination_admin')->load(['roles.permissions', 'devices']);
+        $this->actingAs($this->user('sago_admin'));
+        $page = fn () => view('users.show', ['managedUser' => $coordination])->render();
+        $this->assertStringNotContainsString('Gérer les kits', $page());
+        config(['pharmacare_v1.features.kits' => true]);
+        $this->assertStringContainsString('Gérer les kits', $page());
     }
 
     /** Lot D2 : Sago voit les six boutons de la Coordination choisie, et les touche depuis ses Paramètres. */
@@ -251,6 +264,8 @@ class DelegatedRightsTest extends TestCase
 
         $this->actingAs($coordination);
         $this->post("/coordination/accounts/{$target->id}/suspend")->assertForbidden();
+        // Page des projets : le bouton « Créer un Admin Projet » a disparu.
+        $this->get(route('modules.projects'))->assertOk()->assertDontSee('project-admin-sheet', false);
         $this->assertTrue($target->fresh()->is_active);
         $this->post('/users', [])->assertForbidden();
         $url = "/organizations/{$this->organization->id}/projects";

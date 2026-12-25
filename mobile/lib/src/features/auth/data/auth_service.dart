@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/sync/offline_operation_service.dart';
+import '../../../core/database/local_database_key.dart';
 import '../../../core/sync/sync_bootstrap.dart';
 import '../../configuration/data/effective_configuration_service.dart';
 
@@ -34,7 +35,7 @@ class AuthService {
 
   /// Clé de chiffrement de la base locale (DEC-10, lot d) : liée à
   /// l'installation, jamais au compte ni au PIN.
-  static const localDatabaseKeyName = 'local_database_key';
+  static const localDatabaseKeyName = LocalDatabaseKey.name;
 
   /// Valeurs conservées quand la session est fermée (déconnexion, PIN oublié,
   /// 5 codes faux, jeton expiré) : sans elles, les opérations en attente

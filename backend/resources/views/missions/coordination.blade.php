@@ -91,7 +91,7 @@ details.mc-row>summary{list-style:none;cursor:pointer}details.mc-row>summary::-w
                     @foreach($c['pending'] as $facility)
                         <a href="{{ $tabUrl('pending', ['facility' => $facility->id]) }}" @class(['mc-item', 'on' => $c['selected']?->id === $facility->id])>
                             <header><strong>{{ $facility->name }}</strong><span class="mc-badge info">En attente</span></header>
-                            <p>Projet {{ $facility->projects->pluck('code')->join(', ') ?: '—' }}<br>déclarée le {{ $facility->created_at?->local()->format('d/m/Y') }}</p>
+                            <p><span>Projet</span> {{ $facility->projects->pluck('code')->join(', ') ?: '—' }}<br>déclarée le {{ $facility->created_at?->local()->format('d/m/Y') }}</p>
                         </a>
                     @endforeach
                 </div>

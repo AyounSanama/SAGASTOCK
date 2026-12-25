@@ -258,7 +258,17 @@ void main() {
       }
       final waiting = (await database.watchOperations('user-a').first).single;
       expect(waiting.status, 'retry');
-      expect(waiting.attemptCount, 1);
+      expect(waiting.attemptCount, 0, reason: 'serveur introuvable');
+
+      // Quinze essais automatiques ratés : toujours en attente (lot R1).
+      for (var i = 0; i < 15; i++) {
+        await (database.update(
+          database.offlineOperations,
+        )).write(OfflineOperationsCompanion(nextAttemptAt: Value(now)));
+        expect((await service.syncNow()).postponed, 1);
+      }
+      final still = (await database.watchOperations('user-a').first).single;
+      expect(still.status, 'retry');
 
       // Le serveur revient. Deux touches en même temps : un seul envoi.
       serverAnswers = true;

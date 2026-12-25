@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
@@ -7,13 +7,34 @@ import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/refusal_form.dart';
+import '../../../core/widgets/refusal_message.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
+import '../../stocks/data/stock_origin.dart';
+import '../../stocks/presentation/origin_field.dart';
+import '../../stocks/presentation/stock_movement_form.dart'
+    show stockServerError;
 import '../data/receipt_service.dart';
 import '../../../core/access/application_access.dart';
 import '../../auth/data/auth_service.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_step_chip.dart';
+import '../../../core/localization/app_texts.dart';
+
+/// Pourquoi le serveur n'a pas validé la réception. On répète sa phrase :
+/// elle dit, par exemple, quel inventaire bloque le stock.
+String receiptRefusal(DioException error) => error.response?.statusCode == 403
+    ? 'Vous n’avez pas la permission de valider cette réception.'
+    : stockServerError(error.response?.data) ??
+          'Le serveur a refusé la validation. Le brouillon est conservé.';
+
+/// Pourquoi « Refuser » n'a pas marché.
+String receiptRefuseFailure(DioException error) =>
+    error.response?.statusCode == 403
+    ? 'Vous n’avez pas la permission de refuser cette réception.'
+    : stockServerError(error.response?.data) ??
+          'La réception n’a pas été refusée. Le brouillon est conservé.';
 
 /// La page des réceptions.
 class ReceiptsPage extends StatefulWidget {
@@ -40,6 +61,8 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
   void initState() {
     super.initState();
     refreshWhenStockMoves(() => _loadReceipts(spinner: false));
+    // Internet revient : ce qui attendait part, puis la liste se met à jour.
+    refreshWhenOnline(() => _loadReceipts(spinner: false));
     AuthService().cachedUser().then((user) {
       if (mounted) setState(() => _user = user);
     });
@@ -113,10 +136,17 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
         description:
             'Enregistrez les produits et les lots reçus. Le stock sera crédité après validation.',
         builder: (context) => ReceiptWizard(
-          sites: options['sites']!,
-          suppliers: options['suppliers']!,
-          products: options['products']!,
-          onSubmit: (data) => _service.create(organizationId, data: data),
+          sites: options.sites,
+          suppliers: options.suppliers,
+          products: options.products,
+          origins: options.origins,
+          onSubmit: (data) => _service.create(
+            organizationId,
+            data: data,
+            originLabel: options.origins['${data['site_id']}']?.label(
+              data['origin_id'] as String?,
+            ),
+          ),
         ),
       );
       if (result != null && mounted) {
@@ -187,18 +217,52 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
       await _loadReceipts();
     } on DioException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              error.response?.statusCode == 403
-                  ? 'Vous n’avez pas la permission de valider cette réception.'
-                  : 'Le serveur a refusé la validation. Le brouillon est conservé.',
-            ),
-          ),
-        );
+        showRefusal(context, receiptRefusal(error));
       }
     }
   }
+
+  /// Dit non, avec un motif obligatoire. Le stock ne bouge pas.
+  Future<void> _refuse(Map<String, dynamic> receipt) async {
+    final organizationId = _organizationId;
+    if (organizationId == null) return;
+    final reason = await showAppFormSheet<String>(
+      context: context,
+      title: 'Refuser la réception',
+      description:
+          'Le stock ne changera pas. La personne qui l’a saisie sera prévenue.',
+      builder: (_) => const RefusalForm(),
+    );
+    if (reason == null) return;
+    try {
+      final online = await _service.refuse(
+        organizationId,
+        '${receipt['id']}',
+        reason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            online
+                ? 'Réception refusée. Le stock n’a pas changé.'
+                : 'Refus enregistré, en attente de synchronisation. Il partira au retour du réseau.',
+          ),
+        ),
+      );
+    } on DioException catch (error) {
+      if (mounted) showRefusal(context, receiptRefuseFailure(error));
+    }
+    // Même après un échec : quelqu'un d'autre a peut-être déjà répondu.
+    if (mounted) await _loadReceipts();
+  }
+
+  /// Peut-on répondre à cette réception ? Sans le droit, le serveur
+  /// refuserait : pas de bouton.
+  bool _canAnswer(Map<String, dynamic> receipt) =>
+      receipt['status'] == 'draft' &&
+      ApplicationAccess.allows(_user, 'receipts.manage') &&
+      !ReceiptService.hasPendingAction(receipt);
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +281,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
       floatingActionButton: !ApplicationAccess.allows(_user, 'receipts.manage')
           ? null
           : AppFab(
-              tooltip: 'Nouvelle réception',
+              tooltip: tr('Nouvelle réception'),
               onPressed: _organizationId == null ? null : _openCreate,
             ),
       body: RefreshIndicator(
@@ -322,17 +386,14 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
               )
             else
               for (final receipt in _receipts)
-                _ReceiptCard(
+                ReceiptCard(
                   receipt: receipt,
-                  // Une réception qui attend déjà le réseau (créée ou
-                  // validée sans Internet) ne se valide pas une 2e fois.
-                  onValidate:
-                      receipt['status'] == 'draft' &&
-                          // Sans le droit, le serveur refuserait : pas de bouton.
-                          ApplicationAccess.allows(_user, 'receipts.manage') &&
-                          !ReceiptService.hasPendingAction(receipt)
+                  // Une réception qui attend déjà le réseau (créée, validée ou
+                  // refusée sans Internet) ne reçoit pas une 2e réponse.
+                  onValidate: _canAnswer(receipt)
                       ? () => _validate(receipt)
                       : null,
+                  onRefuse: _canAnswer(receipt) ? () => _refuse(receipt) : null,
                 ),
             const SizedBox(height: 90),
           ],
@@ -393,15 +454,23 @@ class _Summary extends StatelessWidget {
 }
 
 /// La carte d'une réception.
-class _ReceiptCard extends StatelessWidget {
-  const _ReceiptCard({required this.receipt, this.onValidate});
+class ReceiptCard extends StatelessWidget {
+  const ReceiptCard({
+    super.key,
+    required this.receipt,
+    this.onValidate,
+    this.onRefuse,
+  });
 
   final Map<String, dynamic> receipt;
   final VoidCallback? onValidate;
+  final VoidCallback? onRefuse;
 
   @override
   Widget build(BuildContext context) {
     final validated = receipt['status'] == 'validated';
+    final refused = receipt['status'] == 'refused';
+    final reason = '${receipt['refusal_reason'] ?? ''}';
     final items = receipt['items'] as List? ?? const [];
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -429,6 +498,8 @@ class _ReceiptCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: validated
                         ? AppColors.successSurface
+                        : refused
+                        ? AppColors.dangerSurface
                         : AppColors.neutralSurface,
                     borderRadius: BorderRadius.circular(999),
                   ),
@@ -437,10 +508,14 @@ class _ReceiptCard extends StatelessWidget {
                         ? 'En attente de synchronisation'
                         : validated
                         ? 'Validée'
+                        : refused
+                        ? 'Refusée'
                         : 'Brouillon',
                     style: TextStyle(
                       color: validated
                           ? AppColors.successText
+                          : refused
+                          ? AppColors.dangerText
                           : AppColors.neutralText,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
@@ -457,9 +532,28 @@ class _ReceiptCard extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              '${items.length} ligne(s) · ${receipt['supplier']?['name'] ?? 'Origine non renseignée'}',
+              '${items.length} ligne(s) · ${_receiptOrigin(receipt)}',
               style: TextStyle(color: AppTheme.muted, fontSize: 12),
             ),
+            // Refusée : qui, quand et pourquoi.
+            if (refused) ...[
+              const SizedBox(height: 9),
+              Text(
+                'Refusée par ${receipt['refuser']?['name'] ?? '—'}, le ${_dayOf(receipt['refused_at'])}',
+                style: TextStyle(
+                  color: AppColors.dangerText,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+            if (reason.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                'Motif du refus : $reason',
+                style: TextStyle(color: AppColors.dangerText, fontSize: 12),
+              ),
+            ],
             if (onValidate != null) ...[
               const SizedBox(height: 12),
               AppButton.validate(
@@ -469,11 +563,39 @@ class _ReceiptCard extends StatelessWidget {
                 compact: true,
               ),
             ],
+            if (onRefuse != null) ...[
+              const SizedBox(height: 8),
+              AppButton.archive(
+                label: 'Refuser',
+                icon: Icons.close_rounded,
+                onPressed: onRefuse,
+                expanded: true,
+                compact: true,
+              ),
+            ],
           ],
         ),
       ),
     );
   }
+}
+
+/// Le jour, à la française et à l'heure du téléphone. « — » si on ne sait pas.
+String _dayOf(Object? value) {
+  final date = DateTime.tryParse('${value ?? ''}');
+  return date == null ? '—' : _frenchDate(date.toLocal());
+}
+
+/// L'origine (ONG/Bailleur) d'une réception, lue sur ses lots. Une réception
+/// qui attend Internet garde le nom choisi dans le formulaire.
+String _receiptOrigin(Map<String, dynamic> receipt) {
+  final names = {
+    for (final item in (receipt['items'] as List? ?? const []).whereType<Map>())
+      ?originLabel(item['batch']),
+  };
+  return names.isNotEmpty
+      ? names.join(', ')
+      : '${receipt['_origin_label'] ?? 'Origine non renseignée'}';
 }
 
 /// Ce que rend le formulaire quand il se ferme.
@@ -496,11 +618,15 @@ class ReceiptWizard extends StatefulWidget {
     required this.suppliers,
     required this.products,
     required this.onSubmit,
+    this.origins = const {},
   });
 
   final List<Map<String, dynamic>> sites;
   final List<Map<String, dynamic>> suppliers;
   final List<Map<String, dynamic>> products;
+
+  /// Les origines (ONG/Bailleur) possibles de chaque site.
+  final Map<String, OriginChoice> origins;
   final ReceiptSubmit onSubmit;
 
   @override
@@ -522,12 +648,17 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
   final _lines = <_ReceiptLine>[_ReceiptLine()];
   String? _siteId;
   String? _supplierId;
+  String? _originId;
   DateTime _receivedOn = DateTime.now();
   bool _saving = false;
 
   /// Pourquoi on ne peut pas avancer ou enregistrer. Écrit dans la fenêtre,
   /// juste au-dessus des boutons (avant, le message restait caché derrière).
   String? _blockedMessage;
+
+  /// Les origines du site choisi.
+  OriginChoice get _origins =>
+      widget.origins[_siteId] ?? const OriginChoice(known: false);
 
   @override
   void dispose() {
@@ -570,6 +701,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
       final online = await widget.onSubmit({
         'site_id': _siteId,
         if (_supplierId != null) 'supplier_id': _supplierId,
+        'origin_id': ?_originId,
         'reference': _reference.text.trim(),
         if (_orderReference.text.trim().isNotEmpty)
           'order_reference': _orderReference.text.trim(),
@@ -619,6 +751,8 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
       if (_siteId == null) {
         return (step: 0, message: 'Choisissez le point de dispensation.');
       }
+      final origin = originProblem(_origins, _originId);
+      if (origin != null) return (step: 0, message: origin);
       if (_reference.text.trim().isEmpty) {
         return (step: 0, message: 'La référence de réception est obligatoire.');
       }
@@ -779,17 +913,30 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
                               .toList(),
                           onChanged: (value) => setState(() {
                             _siteId = value;
+                            // Une seule origine possible : elle est déjà mise.
+                            _originId = _origins.defaultId;
                             _blockedMessage = null;
                           }),
                           validator: (value) => value == null
-                              ? 'Sélectionnez un point de dispensation.'
+                              ? tr('Sélectionnez un point de dispensation.')
                               : null,
                         ),
+                        if (_siteId != null) ...[
+                          const SizedBox(height: 12),
+                          OriginField(
+                            choice: _origins,
+                            value: _originId,
+                            onChanged: (value) => setState(() {
+                              _originId = value;
+                              _blockedMessage = null;
+                            }),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         AppSelectField<String>(
                           initialValue: _supplierId,
                           decoration: const InputDecoration(
-                            labelText: 'Fournisseur / origine',
+                            labelText: 'Fournisseur',
                             prefixIcon: Icon(Icons.local_shipping_outlined),
                           ),
                           items: widget.suppliers
@@ -810,7 +957,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
                           ),
                           validator: (value) =>
                               value == null || value.trim().isEmpty
-                              ? 'La référence est obligatoire.'
+                              ? tr('La référence est obligatoire.')
                               : FormFields.label(value, max: 80),
                         ),
                         const SizedBox(height: 12),
@@ -896,12 +1043,16 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
                   Column(
                     children: [
                       _ReceiptSummaryLine(
-                        'Origine',
+                        'Origine (ONG/Bailleur)',
+                        _origins.label(_originId) ?? 'Non renseignée',
+                      ),
+                      _ReceiptSummaryLine(
+                        'Fournisseur',
                         widget.suppliers
                                 .where((s) => '${s['id']}' == _supplierId)
                                 .firstOrNull?['name']
                                 ?.toString() ??
-                            'Non renseignée',
+                            'Non renseigné',
                       ),
                       _ReceiptSummaryLine('Date', _frenchDate(_receivedOn)),
                       _ReceiptSummaryLine('Référence', _reference.text),
@@ -1049,7 +1200,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
                 _blockedMessage = null;
               }),
               validator: (value) =>
-                  value == null ? 'Sélectionnez un produit.' : null,
+                  value == null ? tr('Sélectionnez un produit.') : null,
             ),
             const SizedBox(height: 10),
             Row(
@@ -1099,7 +1250,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
               controller: line.batch,
               decoration: const InputDecoration(labelText: 'Numéro de lot *'),
               validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Numéro obligatoire.'
+                  ? tr('Numéro obligatoire.')
                   : FormFields.label(value),
             ),
             const SizedBox(height: 10),
@@ -1110,7 +1261,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
               initialValue: line.expiresOn,
               validator: (value) =>
                   value == null || !value.isAfter(DateTime.now())
-                  ? 'Date future obligatoire.'
+                  ? tr('Date future obligatoire.')
                   : null,
               builder: (field) => InkWell(
                 key: ValueKey('receipt-expiry-$index'),
@@ -1172,7 +1323,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
                         .0001 ||
                     line.number(line.rejected.text) > 0;
                 return hasGap && FormFields.reason(value) != null
-                    ? 'Justifiez l’écart ou le rejet.'
+                    ? tr('Justifiez l’écart ou le rejet.')
                     : null;
               },
             ),
@@ -1270,7 +1421,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
                   )
                   .toList(),
               onChanged: (value) => _siteId = value,
-              validator: (value) => value == null ? 'Sélectionnez un site.' : null,
+              validator: (value) => value == null ? tr('Sélectionnez un site.') : null,
             ),
             const SizedBox(height: 12),
             AppSelectField<String>(
@@ -1293,7 +1444,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
               controller: _reference,
               decoration: const InputDecoration(labelText: 'Référence de réception'),
               validator: (value) => value == null || value.trim().isEmpty
-                  ? 'La référence est obligatoire.'
+                  ? tr('La référence est obligatoire.')
                   : null,
             ),
             const SizedBox(height: 12),
@@ -1392,7 +1543,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
           line.expiresOn ?? DateTime(today.year + 1, today.month, today.day),
       firstDate: tomorrow,
       lastDate: DateTime(today.year + 30),
-      helpText: 'Date de péremption',
+      helpText: tr('Date de péremption'),
     );
     if (selected == null || !mounted) return;
     line.expiresOn = selected;
@@ -1407,7 +1558,7 @@ class _ReceiptWizardState extends State<ReceiptWizard> {
       initialDate: _receivedOn,
       firstDate: DateTime.now().subtract(const Duration(days: 3650)),
       lastDate: DateTime.now(),
-      helpText: 'Date de réception',
+      helpText: tr('Date de réception'),
     );
     if (selected != null && mounted) {
       setState(() => _receivedOn = selected);
@@ -1539,7 +1690,7 @@ class _ReceiptLineCard extends StatelessWidget {
                 if (onRemove != null)
                   AppIconAction(
                     icon: Icons.delete_outline_rounded,
-                    tooltip: 'Retirer la ligne',
+                    tooltip: tr('Retirer la ligne'),
                     color: AppActionColor.red,
                     onPressed: onRemove,
                   ),
@@ -1563,14 +1714,14 @@ class _ReceiptLineCard extends StatelessWidget {
                   .toList(),
               onChanged: (value) => line.productId = value,
               validator: (value) =>
-                  value == null ? 'Sélectionnez un produit.' : null,
+                  value == null ? tr('Sélectionnez un produit.') : null,
             ),
             const SizedBox(height: 10),
             TextFormField(
               controller: line.batch,
               decoration: const InputDecoration(labelText: 'Numéro de lot'),
               validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Le numéro de lot est obligatoire.'
+                  ? tr('Le numéro de lot est obligatoire.')
                   : null,
             ),
             const SizedBox(height: 10),
@@ -1584,7 +1735,7 @@ class _ReceiptLineCard extends StatelessWidget {
               validator: (value) {
                 final parsed = DateTime.tryParse(value ?? '');
                 return parsed == null || !parsed.isAfter(DateTime.now())
-                    ? 'Saisissez une date future au format AAAA-MM-JJ.'
+                    ? tr('Saisissez une date future au format AAAA-MM-JJ.')
                     : null;
               },
             ),
@@ -1646,7 +1797,7 @@ class _ReceiptLineCard extends StatelessWidget {
                     (ordered - received).abs() > .0001 || rejected > 0;
                 return hasDiscrepancy &&
                         (value == null || value.trim().length < 5)
-                    ? 'Justifiez l’écart ou le rejet.'
+                    ? tr('Justifiez l’écart ou le rejet.')
                     : null;
               },
             ),

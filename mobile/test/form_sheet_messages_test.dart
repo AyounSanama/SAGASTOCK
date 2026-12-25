@@ -2,8 +2,33 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/core/widgets/app_form_sheet.dart';
+import 'package:sagastock_mobile/src/core/widgets/refusal_message.dart';
 
 void main() {
+  testWidgets('un refus reste assez longtemps pour être lu, puis se ferme', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (page) => TextButton(
+              onPressed: () => showRefusal(page, 'Stock bloqué'),
+              child: const Text('Valider'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('Stock bloqué'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(find.text('Stock bloqué'), findsNothing);
+  });
+
   testWidgets('le refus du serveur se voit et la fenêtre reste utilisable', (
     tester,
   ) async {

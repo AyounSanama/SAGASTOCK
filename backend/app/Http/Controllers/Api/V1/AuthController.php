@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureAccountIsActive;
+use App\Http\Middleware\ExtendMobileTokenLifetime;
 use App\Models\Device;
 use App\Models\HealthFacility;
 use App\Models\Mission;
@@ -10,7 +12,10 @@ use App\Models\Project;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\ApplicationNavigationService;
+use App\Services\AppSettingsService;
+use App\Services\AuditService;
 use App\Services\GovernanceService;
+use App\Services\LoginGuardService;
 use App\Services\UserScopeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,12 +28,24 @@ use Laravel\Sanctum\PersonalAccessToken;
 class AuthController extends Controller
 {
     public function __construct(
-        private \App\Services\LoginGuardService $guard,
-        private \App\Services\AuditService $audit,
-        private \App\Services\AppSettingsService $settings,
-    ) {}
+        private LoginGuardService $guard,
+        private AuditService $audit,
+        private AppSettingsService $settings,
+    ) {
+    }
 
-    /** Vérifie l’identifiant et le mot de passe, puis donne une clé au téléphone. */
+    /**
+     * Vérifie l’identifiant et le mot de passe, puis donne une clé au téléphone.
+     *
+     * Adresse : POST /auth/login.
+     * Qui : tout le monde, avant d’être connecté.
+     * Téléphone : page « Connexion », bouton « Se connecter ».
+     * Site : même contrôle sur la page « Connexion ».
+     * Change : une clé d’entrée (jeton) est donnée à ce téléphone pour 30 jours. L’entrée est notée au journal.
+     * Protection : 6 essais par minute. Trop d’erreurs bloquent le compte. Le même message sort si le nom ou le
+     *   mot de passe est faux. Code en plus si la double authentification est allumée. Un appareil révoqué ne
+     *   rentre plus.
+     */
     public function login(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -45,7 +62,9 @@ class AuthController extends Controller
         if (! $login) {
             throw ValidationException::withMessages(['login' => ['Adresse e-mail ou identifiant requis.']]);
         }
-        $user = User::where('email', mb_strtolower(trim($login)))->orWhere('username', mb_strtolower(trim($login)))->first();
+        $user = User::where('email', mb_strtolower(trim($login)))
+            ->orWhere('username', mb_strtolower(trim($login)))
+            ->first();
         if ($user?->locked_until?->isFuture()) {
             throw ValidationException::withMessages(['login' => ['Compte temporairement verrouillé. Réessayez plus tard.']]);
         }
@@ -69,7 +88,7 @@ class AuthController extends Controller
         if ($user->organization_id && ! $user->organization()->where('is_active', true)->exists()) {
             throw ValidationException::withMessages(['login' => ['L’organisation rattachée à ce compte est désactivée.']]);
         }
-        if ($reason = \App\Http\Middleware\EnsureAccountIsActive::blockingReason($user)) {
+        if ($reason = EnsureAccountIsActive::blockingReason($user)) {
             throw ValidationException::withMessages(['login' => [$reason]]);
         }
         $knownDevice = Device::where('fingerprint', $data['device_id'])->first();
@@ -79,7 +98,13 @@ class AuthController extends Controller
         // Deuxième porte : le mot de passe est bon, il faut aussi le code du téléphone.
         if ($user->hasTwoFactor()) {
             if (blank($data['two_factor_code'] ?? null)) {
-                return response()->json(['message' => 'Saisissez le code de votre application d’authentification.', 'code' => 'two_factor_required'], 403);
+                return response()->json(
+                    [
+                        'message' => 'Saisissez le code de votre application d’authentification.',
+                        'code' => 'two_factor_required',
+                    ],
+                    403,
+                );
             }
             if (! $this->guard->codeIsValid($user, $data['two_factor_code'])) {
                 $this->audit->record($request, 'auth.two_factor_failed', $user);
@@ -94,7 +119,14 @@ class AuthController extends Controller
             ->delete();
         Device::updateOrCreate(
             ['fingerprint' => $data['device_id']],
-            ['id' => $data['device_id'], 'user_id' => $user->id, 'name' => $data['device_name'], 'platform' => $data['platform'], 'last_seen_at' => now(), 'revoked_at' => null],
+            [
+                'id' => $data['device_id'],
+                'user_id' => $user->id,
+                'name' => $data['device_name'],
+                'platform' => $data['platform'],
+                'last_seen_at' => now(),
+                'revoked_at' => null,
+            ],
         );
         $this->guard->recordSuccess($user);
         $this->audit->record($request, 'auth.login', $user);
@@ -104,7 +136,7 @@ class AuthController extends Controller
             'token' => $user->createToken(
                 $data['device_id'],
                 ['*'],
-                now()->addDays(\App\Http\Middleware\ExtendMobileTokenLifetime::LIFETIME_DAYS),
+                now()->addDays(ExtendMobileTokenLifetime::LIFETIME_DAYS),
             )->plainTextToken,
             'user' => $payload,
             'role' => strtoupper((string) $payload['role']),
@@ -113,13 +145,31 @@ class AuthController extends Controller
         ]);
     }
 
-    /** Rend les informations de la personne connectée. */
+    /**
+     * Rend les informations de la personne connectée.
+     *
+     * Adresse : GET /auth/me.
+     * Qui : toute personne connectée.
+     * Téléphone : appelée toute seule à l’ouverture, pour remettre à jour la fiche.
+     * Site : pas besoin : le site connaît déjà la personne.
+     * Change : rien, on lit seulement.
+     * Protection : chacun ne touche qu’à son propre compte.
+     */
     public function me(Request $request): JsonResponse
     {
         return response()->json(['user' => $this->userPayload($request->user())]);
     }
 
-    /** Change la langue de la personne. */
+    /**
+     * Change la langue de la personne.
+     *
+     * Adresse : PUT /auth/locale.
+     * Qui : toute personne connectée.
+     * Téléphone : page « Paramètres », choix de la langue.
+     * Site : menu du haut et page « Paramètres ».
+     * Change : la langue de la personne, sur le site et sur le téléphone.
+     * Protection : seulement les langues prévues. Chacun ne touche qu’à son propre compte.
+     */
     public function updateLocale(Request $request): JsonResponse
     {
         $supported = config('pharmacare_languages.translated_locales', ['fr']);
@@ -131,7 +181,16 @@ class AuthController extends Controller
         return response()->json(['user' => $this->userPayload($request->user()->refresh())]);
     }
 
-    /** Déconnecte ce téléphone : sa clé ne marche plus. */
+    /**
+     * Déconnecte ce téléphone : sa clé ne marche plus.
+     *
+     * Adresse : POST /auth/logout.
+     * Qui : toute personne connectée.
+     * Téléphone : page « Profil », bouton « Se déconnecter ».
+     * Site : bouton « Se déconnecter ».
+     * Change : la clé de ce téléphone est détruite. La sortie est notée au journal.
+     * Protection : seule la clé de ce téléphone est coupée.
+     */
     public function logout(Request $request): JsonResponse
     {
         $this->audit->record($request, 'auth.logout', $request->user());
@@ -174,7 +233,8 @@ class AuthController extends Controller
             ->first();
 
         return [
-            'id' => $user->uuid, 'name' => $user->name,
+            'id' => $user->uuid,
+            'name' => $user->name,
             'first_name' => $user->first_name,
             'last_name' => $user->last_name,
             'username' => $user->username,
@@ -215,9 +275,28 @@ class AuthController extends Controller
             'project_id' => $project?->id,
             'project' => $project,
             'facility_id' => $facility?->id,
-            'facility' => $facility?->only(['id', 'organization_id', 'mission_id', 'code', 'name', 'facility_type', 'care_level', 'locality', 'is_active']),
+            'facility' => $facility?->only([
+                'id',
+                'organization_id',
+                'mission_id',
+                'code',
+                'name',
+                'facility_type',
+                'care_level',
+                'locality',
+                'is_active',
+            ]),
             'site_id' => $site?->id,
-            'site' => $site?->only(['id', 'organization_id', 'health_facility_id', 'code', 'name', 'site_type', 'location', 'is_active']),
+            'site' => $site?->only([
+                'id',
+                'organization_id',
+                'health_facility_id',
+                'code',
+                'name',
+                'site_type',
+                'location',
+                'is_active',
+            ]),
             'roles' => $user->roles()->pluck('code')->all(),
             'role' => $governance->roleCode($user),
             'dashboard' => $governance->dashboard($user),

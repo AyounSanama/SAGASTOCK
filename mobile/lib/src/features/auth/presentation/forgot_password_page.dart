@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_tokens.dart';
@@ -7,6 +7,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../data/auth_service.dart';
 import 'auth_page_shell.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page « mot de passe oublié ».
 class ForgotPasswordPage extends StatefulWidget {
@@ -73,7 +74,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             prefixIcon: Icons.mail_outline,
             validator: (value) => value != null && value.contains('@')
                 ? null
-                : 'Adresse e-mail invalide.',
+                : tr('Adresse e-mail invalide.'),
           ),
           if (_message != null)
             _FeedbackMessage(message: _message!, success: true),

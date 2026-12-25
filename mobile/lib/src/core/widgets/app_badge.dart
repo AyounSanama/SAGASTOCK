@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import '../localization/app_texts.dart';
+import '../localization/material.dart';
 
 import '../theme/app_tokens.dart';
 
@@ -37,7 +38,7 @@ class AppBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final (background, foreground) = _colors;
     return Semantics(
-      label: label,
+      label: tr(label),
       // Sans cela, un lecteur d'écran dirait l'état deux fois.
       excludeSemantics: true,
       child: Container(

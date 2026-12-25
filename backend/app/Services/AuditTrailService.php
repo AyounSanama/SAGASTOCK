@@ -34,7 +34,7 @@ class AuditTrailService
     private const ACTIONS = [
         'created' => 'Création', 'updated' => 'Modification', 'archived' => 'Archivage', 'restored' => 'Restauration',
         'deleted' => 'Suppression', 'published' => 'Publication', 'saved' => 'Enregistrement', 'validated' => 'Validation',
-        'submitted' => 'Envoi', 'rejected' => 'Refus', 'started' => 'Démarrage', 'applied' => 'Application',
+        'submitted' => 'Envoi', 'rejected' => 'Refus', 'refused' => 'Refus', 'started' => 'Démarrage', 'applied' => 'Application',
         'imported' => 'Import', 'dispatched' => 'Expédition', 'received' => 'Réception', 'revoked' => 'Révocation',
         'login' => 'Connexion', 'logout' => 'Déconnexion', 'login_failed' => 'Mot de passe refusé',
         'two_factor_failed' => 'Code refusé', 'enabled' => 'Activation', 'disabled' => 'Désactivation',

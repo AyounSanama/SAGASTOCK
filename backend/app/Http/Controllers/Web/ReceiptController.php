@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Http\Controllers\Concerns\ReadsRefusalReason;
 use App\Http\Controllers\Controller;
-use App\Models\Batch;
 use App\Models\Organization;
 use App\Models\Receipt;
 use App\Models\Site;
@@ -11,8 +11,11 @@ use App\Services\SiteProductScope;
 use App\Services\AuditService;
 use App\Services\OperationalNotifier;
 use App\Services\ModuleActivationService;
+use App\Services\ReceiptRefusalService;
 use App\Services\Reports\SingleReportService;
+use App\Services\StockBatchResolver;
 use App\Services\StockLedgerService;
+use App\Services\StockOriginService;
 use App\Services\UserScopeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,6 +28,8 @@ use App\Support\FormFields;
 /** Les réceptions : les produits qui arrivent. */
 class ReceiptController extends Controller
 {
+    use ReadsRefusalReason;
+
     public function __construct(
         private StockLedgerService $ledger,
         private UserScopeService $scopes,
@@ -49,7 +54,7 @@ class ReceiptController extends Controller
     {
         $this->access($request, $organization, 'stocks.view');
         $siteIds = $this->siteIds($request, $organization);
-        $receipts = Receipt::with(['site.healthFacility', 'supplier', 'items.product', 'items.batch'])
+        $receipts = Receipt::with(['site.healthFacility', 'supplier', 'items.product', 'items.batch.stockOrigin', 'refuser:id,name'])
             ->where('organization_id', $organization->id)
             ->whereIn('site_id', $siteIds)
             ->when($request->input('site_id'), fn ($query, $id) => $query->where('site_id', $id))
@@ -81,6 +86,8 @@ class ReceiptController extends Controller
             'suppliers' => $organization->suppliers()->where('is_active', true)->orderBy('name')->get(),
             // Seulement les médicaments de la Liste standard (décision du porteur, 22/12/2026).
             'products' => app(SiteProductScope::class)->allowed($organization, $siteIds)->where('is_active', true)->orderBy('name')->get(),
+            // Les origines (ONG/Bailleur) possibles de chaque site.
+            'origins' => app(StockOriginService::class)->choices($siteIds),
             'canManage' => $request->user()->hasPermission('receipts.manage'),
         ]);
     }
@@ -92,6 +99,7 @@ class ReceiptController extends Controller
         $data = $request->validate([
             'site_id' => ['required', 'uuid'],
             'supplier_id' => ['nullable', 'uuid'],
+            'origin_id' => ['nullable', 'uuid'],
             'reference' => ['required', 'alpha_dash', 'max:60', Rule::unique('receipts')->where('organization_id', $organization->id)],
             'order_reference' => FormFields::label(100, 'nullable'),
             'received_on' => FormFields::pastDate(),
@@ -114,7 +122,7 @@ class ReceiptController extends Controller
 
         $receipt = DB::transaction(function () use ($organization, $site, $data, $request) {
             $receipt = Receipt::create([
-                ...collect($data)->except('items')->all(),
+                ...collect($data)->except(['items', 'origin_id'])->all(),
                 'organization_id' => $organization->id,
                 'site_id' => $site->id,
                 'created_by' => $request->user()->id,
@@ -136,23 +144,8 @@ class ReceiptController extends Controller
                 if (($rejected > 0 || abs($ordered - $received) > 0.0001) && blank($row['discrepancy_reason'] ?? null)) {
                     throw ValidationException::withMessages(["items.{$index}.discrepancy_reason" => 'Une justification est obligatoire en cas d’écart ou de rejet.']);
                 }
-                $batch = Batch::withTrashed()->firstOrNew([
-                    'organization_id' => $organization->id,
-                    'product_id' => $product->id,
-                    'batch_number' => trim($row['batch_number']),
-                ]);
-                if ($batch->exists && $batch->trashed()) {
-                    $batch->restore();
-                }
-                if ($batch->exists && $batch->expires_on && $batch->expires_on->toDateString() !== $row['expires_on']) {
-                    throw ValidationException::withMessages(["items.{$index}.expires_on" => 'Ce numéro de lot existe déjà avec une autre date de péremption.']);
-                }
-                $batch->fill([
-                    'supplier_id' => $data['supplier_id'] ?? null,
-                    'expires_on' => $row['expires_on'],
-                    'unit_cost' => $row['unit_cost'] ?? null,
-                    'status' => 'available',
-                ])->save();
+                $batch = app(StockBatchResolver::class)->forReceipt($organization, $site->id, $product->id, $row, $data['supplier_id'] ?? null, $data['origin_id'] ?? null)
+                    ?? throw ValidationException::withMessages(["items.{$index}.expires_on" => 'Ce numéro de lot existe déjà avec une autre date de péremption.']);
                 $receipt->items()->create([
                     'product_id' => $product->id,
                     'batch_id' => $batch->id,
@@ -178,10 +171,17 @@ class ReceiptController extends Controller
     {
         $this->access($request, $organization, 'receipts.manage');
         $this->receiptAccess($request, $organization, $receipt);
-        abort_unless($receipt->status === 'draft', 422, 'Cette réception a déjà été validée.');
         DB::transaction(function () use ($receipt, $request) {
+            // D'abord la réponse, puis le stock : deux clics ne comptent jamais les boîtes deux fois.
+            $receipt->leaveDraft([
+                'status' => 'validated',
+                'validated_by' => $request->user()->id,
+                'validated_at' => now(),
+            ]);
             foreach ($receipt->items as $item) {
                 if ((float) $item->quantity_accepted > 0) {
+                    // Un vieux brouillon : son lot reçoit son origine maintenant.
+                    app(StockOriginService::class)->acceptBatch($item->batch, $receipt->site_id);
                     $this->ledger->record(
                         $receipt->organization,
                         $receipt->site,
@@ -198,16 +198,21 @@ class ReceiptController extends Controller
                     );
                 }
             }
-            $receipt->update([
-                'status' => 'validated',
-                'validated_by' => $request->user()->id,
-                'validated_at' => now(),
-            ]);
         });
         $this->audit->record($request, 'receipt.validated', $receipt);
         app(OperationalNotifier::class)->receiptValidated($receipt);
 
         return back()->with('status', 'Réception validée : les quantités acceptées ont été ajoutées au stock.');
+    }
+
+    /** Dit non à la réception, avec un motif : le stock ne bouge pas. */
+    public function refuse(Request $request, Organization $organization, Receipt $receipt, ReceiptRefusalService $refusals): RedirectResponse
+    {
+        $this->access($request, $organization, 'receipts.manage');
+        $this->receiptAccess($request, $organization, $receipt);
+        $refusals->refuse($request, $receipt, $this->reason($request));
+
+        return back()->with('status', 'Réception refusée. Le stock n’a pas changé.');
     }
 
     /** Montre une réception. */

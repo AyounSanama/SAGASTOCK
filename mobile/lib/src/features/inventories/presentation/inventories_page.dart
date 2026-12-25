@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/theme/app_theme.dart';
@@ -7,6 +7,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_date_field.dart';
 import '../../../core/widgets/app_form_sheet.dart';
+import '../../../core/widgets/refusal_form.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../data/inventory_service.dart';
 import '../../../core/access/application_access.dart';
@@ -14,6 +15,8 @@ import '../../auth/data/auth_service.dart';
 import '../../stocks/presentation/stocks_page.dart' show frenchQuantity;
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_step_chip.dart';
+import '../../stocks/data/stock_origin.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page des inventaires.
 class InventoriesPage extends StatefulWidget {
@@ -156,7 +159,7 @@ class _InventoriesPageState extends State<InventoriesPage> {
       context: context,
       title: 'Comptage physique',
       description:
-          '${line['product']?['name']} · lot ${line['batch']?['batch_number']}',
+          '${line['product']?['name']} · lot ${batchName(line['batch'])}',
       builder: (_) => InventoryCountForm(line: line),
     );
     if (data != null) {
@@ -208,7 +211,7 @@ class _InventoriesPageState extends State<InventoriesPage> {
     floatingActionButton: !canManage
         ? null
         : AppFab(
-            tooltip: 'Nouvel inventaire',
+            tooltip: tr('Nouvel inventaire'),
             onPressed: organizationId == null ? null : create,
           ),
     body: Column(
@@ -393,7 +396,7 @@ class _InventoriesPageState extends State<InventoriesPage> {
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Text(
-        '${line['product']?['name'] ?? 'Produit'} · lot ${line['batch']?['batch_number'] ?? '—'} : '
+        '${line['product']?['name'] ?? 'Produit'} · lot ${batchName(line['batch'])} : '
         'attendu ${frenchQuantity(theoretical)}, compté ${counted == null ? '—' : frenchQuantity(counted)}'
         '${gap == null || gap == 0 ? '' : ' (écart ${gap > 0 ? '+' : ''}${frenchQuantity(gap)})'}'
         '${(line['justification'] ?? '').toString().isEmpty ? '' : ' — ${line['justification']}'}',
@@ -437,7 +440,7 @@ class _InventoriesPageState extends State<InventoriesPage> {
       context: context,
       title: 'Refuser l’inventaire',
       description: 'Expliquez à la FOSA ce qu’il faut revoir.',
-      builder: (_) => const _RefusalForm(),
+      builder: (_) => const RefusalForm(),
     );
     if (reason == null || organizationId == null) return;
     await action(
@@ -548,9 +551,7 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
-              content: Text(
-                'Lot ${line['batch']?['batch_number'] ?? ''}, $problem',
-              ),
+              content: Text('Lot ${batchName(line['batch'])}, $problem'),
             ),
           );
         return false;
@@ -582,7 +583,7 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
           ])),
           _page(Column(children: [for (final line in _lines) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${line['product']?['code'] ?? ''} · ${line['product']?['name'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w800)),
-            Text('Lot ${line['batch']?['batch_number'] ?? ''} · Exp. ${line['batch']?['expires_on'] ?? '—'}'),
+            Text('Lot ${batchName(line['batch'])} · Exp. ${line['batch']?['expires_on'] ?? '—'}'),
             const SizedBox(height: 8), Text('Stock théorique : ${line['theoretical_quantity']}'), const SizedBox(height: 8),
             TextField(controller: _quantities['${line['id']}'], keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Quantité comptée *')),
             const SizedBox(height: 8), TextField(controller: _reasons['${line['id']}'], decoration: const InputDecoration(labelText: 'Justification si écart')),
@@ -759,7 +760,7 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           Text(
-            'Lot ${line['batch']?['batch_number'] ?? ''} · Exp. ${frenchDateText(line['batch']?['expires_on'])}',
+            'Lot ${batchName(line['batch'])} · Exp. ${frenchDateText(line['batch']?['expires_on'])}',
           ),
           const SizedBox(height: 8),
           Text('Stock théorique : ${frenchQuantity(_theoretical(line))}'),
@@ -791,7 +792,7 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
     return Card(
       child: ListTile(
         title: Text(
-          '${line['product']?['name']} · lot ${line['batch']?['batch_number']}',
+          '${line['product']?['name']} · lot ${batchName(line['batch'])}',
         ),
         subtitle: Text(
           'Théorique ${frenchQuantity(_theoretical(line))} · Compté ${physical == null ? '—' : frenchQuantity(physical)}',
@@ -902,7 +903,7 @@ class _InventoryCreateFormState extends State<InventoryCreateForm> {
             )
             .toList(),
         onChanged: (v) => site = v,
-        validator: (v) => v == null ? 'Sélection obligatoire.' : null,
+        validator: (v) => v == null ? tr('Sélection obligatoire.') : null,
       ),
       TextFormField(
         controller: reference,
@@ -1083,66 +1084,3 @@ String inventoryStatusLabel(String status) => switch (status) {
   'cancelled' => 'Annulé',
   _ => status,
 };
-
-/// Le motif d'un refus d'inventaire.
-class _RefusalForm extends StatefulWidget {
-  const _RefusalForm();
-
-  @override
-  State<_RefusalForm> createState() => _RefusalFormState();
-}
-
-/// Ce que « _RefusalForm » retient pendant qu'on s'en sert.
-class _RefusalFormState extends State<_RefusalForm> {
-  final _key = GlobalKey<FormState>();
-  final _reason = TextEditingController();
-
-  @override
-  void dispose() {
-    _reason.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.all(20),
-    child: Form(
-      key: _key,
-      onChanged: AppChangesScope.onChanged(context),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextFormField(
-            controller: _reason,
-            maxLines: 3,
-            autovalidateMode: AutovalidateMode.onUserInteraction,
-            decoration: const InputDecoration(labelText: 'Motif du refus *'),
-            validator: FormFields.reason,
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: AppButton.cancel(
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: AppButton.delete(
-                  label: 'Refuser',
-                  icon: Icons.close_rounded,
-                  onPressed: () {
-                    if (_key.currentState!.validate()) {
-                      Navigator.pop(context, _reason.text.trim());
-                    }
-                  },
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
-}

@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Fichiers de travail de Kotlin, refaits à chaque compilation.
+.kotlin/

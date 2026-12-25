@@ -1,11 +1,12 @@
 {{-- La page « vous n'avez pas le droit ». --}}
 <!doctype html>
-<html lang="fr">
+@php($t = \App\Support\EnglishTexts::phrase(...))
+<html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 
 <head>
-    <meta charset="utf-8">
+    <meta charset="utf-8"><x-no-browser-translation />
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Accès refusé · PharmaCare</title>
+    <title>{{ $t('Accès refusé') }} · PharmaCare</title>
     <style>
         body {
             box-sizing: border-box;
@@ -56,9 +57,9 @@
 
 <body>
     <div class="card">
-        <h1>Accès refusé</h1>
-        <p>{{ $message ?? (isset($exception) && in_array($exception->getMessage(), [\App\Services\DelegatedRightsService::CUT_MESSAGE, \App\Services\DelegatedRightsService::SITE_CUT_MESSAGE], true) ? $exception->getMessage() : 'Vous n’êtes pas autorisé à accéder à cette page.') }}</p>
-        <a href="{{ route('dashboard') }}">Retour au tableau de bord</a>
+        <h1>{{ $t('Accès refusé') }}</h1>
+        <p>{{ $t($message ?? (isset($exception) && in_array($exception->getMessage(), [\App\Services\DelegatedRightsService::CUT_MESSAGE, \App\Services\DelegatedRightsService::SITE_CUT_MESSAGE], true) ? $exception->getMessage() : 'Vous n’êtes pas autorisé à accéder à cette page.')) }}</p>
+        <a href="{{ route('dashboard') }}">{{ $t('Retour au tableau de bord') }}</a>
     </div>
 </body>
 

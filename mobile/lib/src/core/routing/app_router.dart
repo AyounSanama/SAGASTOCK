@@ -1,3 +1,4 @@
+import '../../features/analyses/presentation/analyses_page.dart';
 import '../../features/organizations/presentation/project_space_page.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
@@ -163,6 +164,20 @@ GoRouter createAppRouter({required String initialLocation}) => GoRouter(
         GoRoute(
           path: '/orders',
           builder: (context, state) => const OrdersPage(),
+        ),
+        GoRoute(
+          path: '/analyses',
+          builder: (context, state) {
+            final asked = state.uri.queryParameters;
+            return AnalysesPage(
+              // Un autre chiffre touché sur l'accueil : la page repart de zéro.
+              key: ValueKey('${state.uri}'),
+              expiries: asked['tab'] == 'expiries',
+              status: asked['status'],
+              projectId: asked['project'],
+              siteId: asked['site'],
+            );
+          },
         ),
         GoRoute(
           path: '/reports',

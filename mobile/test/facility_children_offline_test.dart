@@ -170,6 +170,8 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(420, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     late Map<String, dynamic> value;
+    // Une FOSA dont le type n'est pas encore connu.
+    facility.remove('facility_type');
     await tester.runAsync(() async {
       await read();
       network = false;
@@ -191,6 +193,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pharmacies (2)'), findsOneWidget);
     expect(find.text('NEW · En attente de synchronisation'), findsOneWidget);
+    // Pas encore de type connu : on ne montre jamais « null ».
+    expect(find.textContaining('null'), findsNothing);
 
     // Le réseau revient : la file se vide et le serveur connaît la pharmacie.
     await tester.runAsync(() async {

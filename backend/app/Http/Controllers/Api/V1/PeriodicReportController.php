@@ -23,15 +23,34 @@ class PeriodicReportController extends Controller
         private readonly UserScopeService $scopes,
         private readonly PeriodicReportService $reports,
         private readonly ReportFileExporter $exporter,
-    ) {}
+    ) {
+    }
 
-    /** Le rapport demandé, en données. */
+    /**
+     * Le rapport demandé, en données.
+     *
+     * Adresse : GET /organizations/{organization}/reports.
+     * Qui : Coordination (lecture seule comprise), Admin Projet, Admin FOSA et Agent FOSA.
+     * Téléphone : page « Rapports ».
+     * Site : page « Rapports ».
+     * Change : rien, on lit seulement.
+     * Protection : seulement les FOSA de la personne.
+     */
     public function index(Request $request, Organization $organization): JsonResponse
     {
         return response()->json(['data' => $this->build($request, $organization)]);
     }
 
-    /** Le rapport demandé, en fichier à télécharger. */
+    /**
+     * Le rapport demandé, en fichier à télécharger.
+     *
+     * Adresse : GET /organizations/{organization}/reports/export.
+     * Qui : Coordination, Admin Projet et Admin FOSA.
+     * Téléphone : ne l’appelle pas : il fabrique ses fichiers lui-même, même sans Internet.
+     * Site : page « Rapports », télécharger (même calcul).
+     * Change : rien, on fabrique un fichier.
+     * Protection : il faut en plus le droit d’exporter. Le fichier n’est pas gardé en mémoire par le navigateur.
+     */
     public function export(Request $request, Organization $organization): Response
     {
         abort_unless(self::canExport($request->user()), 403, 'Vous ne pouvez pas exporter les rapports.');
@@ -64,6 +83,13 @@ class PeriodicReportController extends Controller
             'site_id' => ['nullable', 'string'],
         ]);
 
-        return $this->reports->build($request->user(), $organization, $data['type'], $data['period'], $data['date'] ?? null, $data['site_id'] ?? null);
+        return $this->reports->build(
+            $request->user(),
+            $organization,
+            $data['type'],
+            $data['period'],
+            $data['date'] ?? null,
+            $data['site_id'] ?? null,
+        );
     }
 }

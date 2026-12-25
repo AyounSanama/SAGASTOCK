@@ -2486,6 +2486,287 @@ class SynchronizationStatesCompanion
   }
 }
 
+class $PrivateAttachmentsTable extends PrivateAttachments
+    with TableInfo<$PrivateAttachmentsTable, PrivateAttachment> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PrivateAttachmentsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _attachmentIdMeta = const VerificationMeta(
+    'attachmentId',
+  );
+  @override
+  late final GeneratedColumn<String> attachmentId = GeneratedColumn<String>(
+    'attachment_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
+  @override
+  late final GeneratedColumn<Uint8List> content = GeneratedColumn<Uint8List>(
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.blob,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [attachmentId, content, createdAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'private_attachments';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PrivateAttachment> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('attachment_id')) {
+      context.handle(
+        _attachmentIdMeta,
+        attachmentId.isAcceptableOrUnknown(
+          data['attachment_id']!,
+          _attachmentIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_attachmentIdMeta);
+    }
+    if (data.containsKey('content')) {
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_contentMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {attachmentId};
+  @override
+  PrivateAttachment map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PrivateAttachment(
+      attachmentId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}attachment_id'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.blob,
+        data['${effectivePrefix}content'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PrivateAttachmentsTable createAlias(String alias) {
+    return $PrivateAttachmentsTable(attachedDatabase, alias);
+  }
+}
+
+class PrivateAttachment extends DataClass
+    implements Insertable<PrivateAttachment> {
+  /// Le numéro de la photo.
+  final String attachmentId;
+
+  /// La photo elle-même.
+  final Uint8List content;
+
+  /// Prise quand.
+  final DateTime createdAt;
+  const PrivateAttachment({
+    required this.attachmentId,
+    required this.content,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['attachment_id'] = Variable<String>(attachmentId);
+    map['content'] = Variable<Uint8List>(content);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  PrivateAttachmentsCompanion toCompanion(bool nullToAbsent) {
+    return PrivateAttachmentsCompanion(
+      attachmentId: Value(attachmentId),
+      content: Value(content),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory PrivateAttachment.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PrivateAttachment(
+      attachmentId: serializer.fromJson<String>(json['attachmentId']),
+      content: serializer.fromJson<Uint8List>(json['content']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'attachmentId': serializer.toJson<String>(attachmentId),
+      'content': serializer.toJson<Uint8List>(content),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  PrivateAttachment copyWith({
+    String? attachmentId,
+    Uint8List? content,
+    DateTime? createdAt,
+  }) => PrivateAttachment(
+    attachmentId: attachmentId ?? this.attachmentId,
+    content: content ?? this.content,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  PrivateAttachment copyWithCompanion(PrivateAttachmentsCompanion data) {
+    return PrivateAttachment(
+      attachmentId: data.attachmentId.present
+          ? data.attachmentId.value
+          : this.attachmentId,
+      content: data.content.present ? data.content.value : this.content,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PrivateAttachment(')
+          ..write('attachmentId: $attachmentId, ')
+          ..write('content: $content, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(attachmentId, $driftBlobEquality.hash(content), createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PrivateAttachment &&
+          other.attachmentId == this.attachmentId &&
+          $driftBlobEquality.equals(other.content, this.content) &&
+          other.createdAt == this.createdAt);
+}
+
+class PrivateAttachmentsCompanion extends UpdateCompanion<PrivateAttachment> {
+  final Value<String> attachmentId;
+  final Value<Uint8List> content;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const PrivateAttachmentsCompanion({
+    this.attachmentId = const Value.absent(),
+    this.content = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  PrivateAttachmentsCompanion.insert({
+    required String attachmentId,
+    required Uint8List content,
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : attachmentId = Value(attachmentId),
+       content = Value(content),
+       createdAt = Value(createdAt);
+  static Insertable<PrivateAttachment> custom({
+    Expression<String>? attachmentId,
+    Expression<Uint8List>? content,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (attachmentId != null) 'attachment_id': attachmentId,
+      if (content != null) 'content': content,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  PrivateAttachmentsCompanion copyWith({
+    Value<String>? attachmentId,
+    Value<Uint8List>? content,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return PrivateAttachmentsCompanion(
+      attachmentId: attachmentId ?? this.attachmentId,
+      content: content ?? this.content,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (attachmentId.present) {
+      map['attachment_id'] = Variable<String>(attachmentId.value);
+    }
+    if (content.present) {
+      map['content'] = Variable<Uint8List>(content.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PrivateAttachmentsCompanion(')
+          ..write('attachmentId: $attachmentId, ')
+          ..write('content: $content, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2494,6 +2775,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $OfflineOperationsTable(this);
   late final $SynchronizationStatesTable synchronizationStates =
       $SynchronizationStatesTable(this);
+  late final $PrivateAttachmentsTable privateAttachments =
+      $PrivateAttachmentsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2502,6 +2785,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     localEntities,
     offlineOperations,
     synchronizationStates,
+    privateAttachments,
   ];
 }
 
@@ -3669,6 +3953,194 @@ typedef $$SynchronizationStatesTableProcessedTableManager =
       SynchronizationState,
       PrefetchHooks Function()
     >;
+typedef $$PrivateAttachmentsTableCreateCompanionBuilder =
+    PrivateAttachmentsCompanion Function({
+      required String attachmentId,
+      required Uint8List content,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$PrivateAttachmentsTableUpdateCompanionBuilder =
+    PrivateAttachmentsCompanion Function({
+      Value<String> attachmentId,
+      Value<Uint8List> content,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+class $$PrivateAttachmentsTableFilterComposer
+    extends Composer<_$AppDatabase, $PrivateAttachmentsTable> {
+  $$PrivateAttachmentsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get attachmentId => $composableBuilder(
+    column: $table.attachmentId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<Uint8List> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PrivateAttachmentsTableOrderingComposer
+    extends Composer<_$AppDatabase, $PrivateAttachmentsTable> {
+  $$PrivateAttachmentsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get attachmentId => $composableBuilder(
+    column: $table.attachmentId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<Uint8List> get content => $composableBuilder(
+    column: $table.content,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PrivateAttachmentsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PrivateAttachmentsTable> {
+  $$PrivateAttachmentsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get attachmentId => $composableBuilder(
+    column: $table.attachmentId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<Uint8List> get content =>
+      $composableBuilder(column: $table.content, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+}
+
+class $$PrivateAttachmentsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PrivateAttachmentsTable,
+          PrivateAttachment,
+          $$PrivateAttachmentsTableFilterComposer,
+          $$PrivateAttachmentsTableOrderingComposer,
+          $$PrivateAttachmentsTableAnnotationComposer,
+          $$PrivateAttachmentsTableCreateCompanionBuilder,
+          $$PrivateAttachmentsTableUpdateCompanionBuilder,
+          (
+            PrivateAttachment,
+            BaseReferences<
+              _$AppDatabase,
+              $PrivateAttachmentsTable,
+              PrivateAttachment
+            >,
+          ),
+          PrivateAttachment,
+          PrefetchHooks Function()
+        > {
+  $$PrivateAttachmentsTableTableManager(
+    _$AppDatabase db,
+    $PrivateAttachmentsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PrivateAttachmentsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PrivateAttachmentsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PrivateAttachmentsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> attachmentId = const Value.absent(),
+                Value<Uint8List> content = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => PrivateAttachmentsCompanion(
+                attachmentId: attachmentId,
+                content: content,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String attachmentId,
+                required Uint8List content,
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => PrivateAttachmentsCompanion.insert(
+                attachmentId: attachmentId,
+                content: content,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PrivateAttachmentsTable, PrivateAttachment>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PrivateAttachmentsTable,
+                    PrivateAttachment
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PrivateAttachmentsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PrivateAttachmentsTable,
+      PrivateAttachment,
+      $$PrivateAttachmentsTableFilterComposer,
+      $$PrivateAttachmentsTableOrderingComposer,
+      $$PrivateAttachmentsTableAnnotationComposer,
+      $$PrivateAttachmentsTableCreateCompanionBuilder,
+      $$PrivateAttachmentsTableUpdateCompanionBuilder,
+      (
+        PrivateAttachment,
+        BaseReferences<
+          _$AppDatabase,
+          $PrivateAttachmentsTable,
+          PrivateAttachment
+        >,
+      ),
+      PrivateAttachment,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -3679,4 +4151,6 @@ class $AppDatabaseManager {
       $$OfflineOperationsTableTableManager(_db, _db.offlineOperations);
   $$SynchronizationStatesTableTableManager get synchronizationStates =>
       $$SynchronizationStatesTableTableManager(_db, _db.synchronizationStates);
+  $$PrivateAttachmentsTableTableManager get privateAttachments =>
+      $$PrivateAttachmentsTableTableManager(_db, _db.privateAttachments);
 }

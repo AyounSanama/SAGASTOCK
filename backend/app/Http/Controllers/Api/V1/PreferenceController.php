@@ -18,9 +18,19 @@ class PreferenceController extends Controller
         private TwoFactorService $twoFactor,
         private AuditService $audit,
         private AppSettingsService $settings,
-    ) {}
+    ) {
+    }
 
-    /** Changer l'apparence. Elle suit la personne sur le site et sur le téléphone. */
+    /**
+     * Changer l'apparence. Elle suit la personne sur le site et sur le téléphone.
+     *
+     * Adresse : PUT /auth/theme.
+     * Qui : toute personne connectée.
+     * Téléphone : page « Paramètres », apparence claire ou sombre.
+     * Site : menu du haut et page « Paramètres ».
+     * Change : l’apparence, sur le site et sur le téléphone.
+     * Protection : chacun ne touche qu’à son propre compte.
+     */
     public function theme(Request $request): JsonResponse
     {
         $data = $request->validate(['theme_preference' => ['required', Rule::in(AppSettingsService::THEMES)]]);
@@ -29,7 +39,17 @@ class PreferenceController extends Controller
         return response()->json($data);
     }
 
-    /** Étape 1 : le mot de passe, puis on reçoit la clé secrète. */
+    /**
+     * Étape 1 : le mot de passe, puis on reçoit la clé secrète.
+     *
+     * Adresse : POST /auth/two-factor.
+     * Qui : toute personne connectée.
+     * Téléphone : page « Paramètres », bouton « Activer ».
+     * Site : page « Paramètres », double authentification.
+     * Change : une clé secrète est préparée. Rien n’est encore allumé.
+     * Protection : le mot de passe est redemandé. 6 essais par minute. La réponse n’est jamais recopiée dans la
+     *   base.
+     */
     public function start(Request $request): JsonResponse
     {
         $this->checkPassword($request);
@@ -39,7 +59,16 @@ class PreferenceController extends Controller
         return response()->json(['secret' => $secret, 'uri' => $this->twoFactor->uri($request->user())]);
     }
 
-    /** Étape 2 : un premier code juste, et la protection s'allume. */
+    /**
+     * Étape 2 : un premier code juste, et la protection s'allume.
+     *
+     * Adresse : POST /auth/two-factor/confirm.
+     * Qui : toute personne connectée.
+     * Téléphone : page « Paramètres », bouton « Valider ».
+     * Site : page « Paramètres », double authentification.
+     * Change : la protection s’allume et les codes de secours sont donnés. C’est noté au journal.
+     * Protection : il faut un code juste. 6 essais par minute. La réponse n’est jamais recopiée dans la base.
+     */
     public function confirm(Request $request): JsonResponse
     {
         $data = $request->validate(['code' => ['required', 'string', 'max:20']]);
@@ -49,11 +78,24 @@ class PreferenceController extends Controller
         return response()->json(['recovery_codes' => $codes]);
     }
 
-    /** Éteindre : mot de passe ET code. */
+    /**
+     * Éteindre : mot de passe ET code.
+     *
+     * Adresse : DELETE /auth/two-factor.
+     * Qui : toute personne connectée.
+     * Téléphone : page « Paramètres », double authentification.
+     * Site : page « Paramètres », double authentification.
+     * Change : la protection s’éteint. C’est noté au journal.
+     * Protection : mot de passe ET code. Refusé si Sago l’a rendue obligatoire pour tous.
+     */
     public function disable(Request $request): JsonResponse
     {
         $this->checkPassword($request);
-        abort_if($this->settings->twoFactorRequired(), 422, 'La double authentification est obligatoire pour toute l’application.');
+        abort_if(
+            $this->settings->twoFactorRequired(),
+            422,
+            'La double authentification est obligatoire pour toute l’application.',
+        );
         if (! $this->twoFactor->verify($request->user(), (string) $request->input('code'))) {
             $this->wrongCode();
         }

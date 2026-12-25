@@ -9,7 +9,16 @@ use Illuminate\Http\JsonResponse;
 /** La liste des pays. */
 class CountryController extends Controller
 {
-    /** Montre les pays. */
+    /**
+     * Montre les pays.
+     *
+     * Adresse : GET /countries.
+     * Qui : Admin Sago (droit « organizations.manage » ou « missions.view »).
+     * Téléphone : page « Nouvelle organisation », choix des pays.
+     * Site : mêmes choix dans le formulaire.
+     * Change : rien, on lit seulement.
+     * Protection : une simple liste de pays, sans secret.
+     */
     public function index(): JsonResponse
     {
         return response()->json([

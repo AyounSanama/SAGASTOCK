@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/widgets/app_password_field.dart';
@@ -10,6 +10,7 @@ import '../../../core/security/account_fields.dart';
 import '../../../core/security/password_policy.dart';
 import '../data/organization_service.dart';
 import '../../../core/widgets/app_select_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Vérifie l'identifiant de l'administrateur (même règle que tous les comptes).
 String? validateOrganizationAdminUsername(String? value) =>
@@ -862,13 +863,13 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
           final text = value?.trim() ?? '';
           if (required && text.length < minimum) {
             return minimum > 1
-                ? 'Au moins $minimum caractères requis.'
-                : 'Champ obligatoire.';
+                ? tr('Au moins $minimum caractères requis.')
+                : tr('Champ obligatoire.');
           }
           if (emailField &&
               text.isNotEmpty &&
               !RegExp(r'^[^@]+@[^@]+\.[^@]+$').hasMatch(text)) {
-            return 'Adresse e-mail invalide.';
+            return tr('Adresse e-mail invalide.');
           }
           return null;
         },

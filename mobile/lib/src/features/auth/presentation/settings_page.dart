@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
@@ -205,7 +205,7 @@ class _SettingsPageState extends State<SettingsPage> {
         AppCard(
           title: tr('Langue'),
           description: tr(
-            'Les menus, les boutons et les réglages sont traduits. Certaines pages restent en français.',
+            'Toute l’application suit ce choix. Les e-mails et les rapports téléchargés restent en français.',
           ),
           child: AppSelectField<String>(
             initialValue: AppLocale.preferredCode.value,

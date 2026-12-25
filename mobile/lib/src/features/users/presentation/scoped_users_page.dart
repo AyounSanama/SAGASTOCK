@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/access/application_access.dart';
 import '../../../core/network/form_error.dart';
@@ -20,6 +20,7 @@ import '../../structures/presentation/facilities_page.dart';
 import '../data/user_service.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Les sites de cette FOSA.
 @visibleForTesting
@@ -387,7 +388,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               onChanged: (value) => scopeId = value ?? scopeId,
                               validator: (value) =>
                                   value == null || value.isEmpty
-                                  ? 'Périmètre obligatoire'
+                                  ? tr('Périmètre obligatoire')
                                   : null,
                             ),
                           if (!editing && roleCode != 'project_admin') ...[
@@ -413,7 +414,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               }),
                               validator: (value) =>
                                   value == null || value.isEmpty
-                                  ? 'Formation sanitaire obligatoire'
+                                  ? tr('Formation sanitaire obligatoire')
                                   : null,
                             ),
                             const SizedBox(height: 14),
@@ -437,7 +438,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               onChanged: (value) => scopeId = value ?? '',
                               validator: (value) =>
                                   value == null || value.isEmpty
-                                  ? 'Point de dispensation obligatoire'
+                                  ? tr('Point de dispensation obligatoire')
                                   : null,
                             ),
                           ],
@@ -620,7 +621,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               validator: (value) =>
                                   password.text.isNotEmpty &&
                                       value != password.text
-                                  ? 'Les mots de passe diffèrent'
+                                  ? tr('Les mots de passe diffèrent')
                                   : null,
                             ),
                           ],
@@ -1044,7 +1045,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     ];
     if (actions.isEmpty) return null;
     return PopupMenuButton<int>(
-      tooltip: 'Actions',
+      tooltip: tr('Actions'),
       icon: const Icon(Icons.more_vert),
       onSelected: (index) => actions[index].$3(),
       itemBuilder: (context) => [
@@ -1073,7 +1074,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
         ? null
         : AppFab(
             onPressed: _loading ? null : _openForm,
-            tooltip: 'Créer un utilisateur',
+            tooltip: tr('Créer un utilisateur'),
           ),
     body: RefreshIndicator(
       onRefresh: _load,

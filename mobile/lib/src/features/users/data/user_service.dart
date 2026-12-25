@@ -34,6 +34,17 @@ class UserService {
     query: {if (search.isNotEmpty) 'search': search},
   );
 
+  /// Les Admin Projet créés sans internet, pas encore envoyés :
+  /// le numéro du projet, puis le nom de la personne.
+  Future<Map<String, String>> waitingProjectAdmins() async => {
+    for (final user in await _repository.localList(collection: 'users'))
+      if (user['_sync_status'] == 'pending' && user['scope_type'] == 'project')
+        '${user['scope_id']}': '${user['name']}',
+  };
+
+  /// Nombre de changements qui attendent l'envoi.
+  Stream<int> pendingCount() => _repository.pendingCount();
+
   /// Les rôles que la personne peut donner.
   /// Gardés sur le téléphone : on peut créer un compte sans internet.
   Future<List<Map<String, dynamic>>> assignableRoles() async {

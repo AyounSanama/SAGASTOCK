@@ -3,9 +3,9 @@
     « Enregistrer au format PDF » donne le fichier PDF. A4 paysage.
 --}}
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" translate="no" class="notranslate">
 <head>
-<meta charset="utf-8">
+<meta charset="utf-8"><x-no-browser-translation />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ $filename }}</title>
 <link rel="icon" href="{{ asset('images/pharmacare-logo-rapport.png') }}">

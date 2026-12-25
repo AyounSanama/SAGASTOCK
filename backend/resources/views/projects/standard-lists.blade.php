@@ -3,7 +3,7 @@
 @section('title', 'Listes standard · PharmaCare')
 @section('page-title', 'Listes standard')
 @section('content')
-<x-app-page-header title="Listes standard" description="Une liste par projet : les produits que ses FOSA peuvent utiliser."><x-slot:actions>@if(auth()->user()->hasPermission('kits.manage'))<x-app-button :href="route('modules.kits')" variant="secondary" icon="deployed_code">Kits</x-app-button>@endif</x-slot:actions></x-app-page-header>
+<x-app-page-header title="Listes standard" description="Une liste par projet : les produits que ses FOSA peuvent utiliser."><x-slot:actions>@if(config('pharmacare_v1.features.kits') && auth()->user()->hasPermission('kits.manage'))<x-app-button :href="route('modules.kits')" variant="secondary" icon="deployed_code">Kits</x-app-button>@endif</x-slot:actions></x-app-page-header>
 <x-app-card>
 @if($projects->isEmpty())
  <x-app-empty-state icon="format_list_bulleted" title="Aucun projet" description="Une liste standard appartient toujours à un projet." />

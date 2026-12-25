@@ -20,9 +20,20 @@ class ProjectMedicalConfigurationController extends Controller
         private UserScopeService $scopes,
         private ProjectMedicalConfigurationService $configuration,
         private AuditService $audit,
-    ) {}
+    ) {
+    }
 
-    /** Montre les choix médicaux du projet. */
+    /**
+     * Montre les choix médicaux du projet.
+     *
+     * Adresse : GET /projects/{project}/medical-configuration.
+     * Qui : Coordination (lecture seule comprise) et Admin Projet (droit « projects.view »).
+     * Téléphone : « Configuration médicale » du projet.
+     * Site : « Configuration médicale » du projet.
+     * Change : rien, on lit seulement.
+     * Protection : un projet d’ailleurs répond « introuvable ». Les choix à cocher ne partent que si on peut
+     *   modifier.
+     */
     public function show(Request $request, Project $project): JsonResponse
     {
         Gate::authorize('view', $project);
@@ -36,12 +47,27 @@ class ProjectMedicalConfigurationController extends Controller
         ]);
     }
 
-    /** Enregistre les niveaux, populations et pathologies du projet. */
+    /**
+     * Enregistre les niveaux, populations et pathologies du projet.
+     *
+     * Adresse : PUT /projects/{project}/medical-configuration.
+     * Qui : Coordination (droit « standard_lists.manage »).
+     * Téléphone : « Configuration médicale », bouton « Enregistrer ».
+     * Site : « Configuration médicale », bouton « Enregistrer ».
+     * Change : les niveaux, les populations et les pathologies du projet. C’est noté au journal, avant et après.
+     * Protection : les règles sont dans SaveProjectMedicalConfigurationRequest, les mêmes que sur le site.
+     */
     public function update(SaveProjectMedicalConfigurationRequest $request, Project $project): JsonResponse
     {
         $old = $this->configuration->get($project);
         $new = $this->configuration->save($project, $request->validated());
-        $this->audit->record($request, 'project.medical_configuration.updated', $project, ['levels' => collect($old['levels'])->toArray()], ['levels' => collect($new['levels'])->toArray()]);
+        $this->audit->record(
+            $request,
+            'project.medical_configuration.updated',
+            $project,
+            ['levels' => collect($old['levels'])->toArray()],
+            ['levels' => collect($new['levels'])->toArray()],
+        );
 
         return response()->json(['configuration' => $new]);
     }

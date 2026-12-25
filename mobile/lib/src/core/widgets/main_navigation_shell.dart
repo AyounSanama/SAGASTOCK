@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/data/auth_service.dart';
@@ -159,7 +159,7 @@ class _OperationalNavigation extends StatelessWidget {
               if (actions.isNotEmpty)
                 Expanded(
                   child: IconButton.filled(
-                    tooltip: 'Actions disponibles',
+                    tooltip: tr('Actions disponibles'),
                     icon: const Icon(Icons.add),
                     onPressed: () => showModalBottomSheet<void>(
                       context: context,

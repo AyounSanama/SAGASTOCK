@@ -18,6 +18,7 @@ import 'package:sagastock_mobile/src/features/coordination/data/coordination_ser
 import 'package:sagastock_mobile/src/features/organizations/data/organization_service.dart';
 import 'package:sagastock_mobile/src/features/receipts/data/receipt_service.dart';
 import 'package:sagastock_mobile/src/features/stocks/data/stock_service.dart';
+import 'package:sagastock_mobile/src/features/users/data/user_service.dart';
 import 'package:sagastock_mobile/src/features/synchronization/presentation/pending_changes_page.dart';
 
 /// Un faux serveur qui ne répond jamais : comme un téléphone sans réseau.
@@ -86,6 +87,21 @@ void main() {
   });
   tearDown(() => database.close());
 
+  test('un Admin Projet créé sans Internet se voit sur son projet', () async {
+    final service = UserService(client: _offline(), database: database);
+    expect(await service.waitingProjectAdmins(), isEmpty);
+    final account = await service.createWithHandedPassword({
+      'name': 'Rose Essai',
+      'email': 'rose.essai@pharmacare.test',
+      'scope_type': 'project',
+      'scope_id': 'p1',
+    });
+    expect(account.synced, isFalse);
+    expect(await service.waitingProjectAdmins(), {'p1': 'Rose Essai'});
+    // Le mot de passe lisible n'est écrit nulle part.
+    expect('${await queued()}', isNot(contains(account.password)));
+  });
+
   group('Réceptions', () {
     test(
       'créer puis valider sans Internet : tout attend dans la file',
@@ -127,6 +143,32 @@ void main() {
       },
     );
 
+    test(
+      'refuser sans Internet : le motif attend aussi dans la file',
+      () async {
+        final service = ReceiptService(client: _offline(), database: database);
+        await local().cacheList(
+          collection: 'offline_receipts_o1',
+          organizationId: 'o1',
+          values: [
+            {'id': 'r9', 'reference': 'REC-9', 'status': 'draft'},
+            {'id': 'r8', 'reference': 'REC-8', 'status': 'draft'},
+          ],
+        );
+        expect(await service.refuse('o1', 'r9', 'Cartons mouillés'), isFalse);
+        final operation = (await queued()).single;
+        expect(operation.endpoint, '/organizations/o1/receipts/r9/refuse');
+        expect(jsonDecode(operation.payloadJson)['reason'], 'Cartons mouillés');
+        // Seule cette réception attend, et son motif se lit déjà.
+        final list = await service.list('o1');
+        final refused = list.firstWhere((row) => row['id'] == 'r9');
+        expect(ReceiptService.hasPendingAction(refused), isTrue);
+        expect(refused['refusal_reason'], 'Cartons mouillés');
+        final other = list.firstWhere((row) => row['id'] == 'r8');
+        expect(ReceiptService.hasPendingAction(other), isFalse);
+      },
+    );
+
     test('les réceptions de l’ancienne version passent dans la file', () async {
       final store = <String, String>{
         'cached_user': jsonEncode({'id': 'u1'}),
@@ -157,6 +199,8 @@ void main() {
         productId: 'p1',
         batchNumber: 'LOT-1',
         expiresOn: DateTime(2027, 6, 30),
+        originId: 'or1',
+        originLabel: 'ONG / NGOSSO',
         status: 'available',
         product: {'id': 'p1', 'name': 'Paracétamol'},
       );
@@ -165,6 +209,12 @@ void main() {
       expect(batches.single['batch_number'], 'LOT-1');
       expect(batches.single['_sync_status'], 'pending');
       expect(batches.single['product']['name'], 'Paracétamol');
+      // La fiche qui attend montre déjà son origine.
+      expect(batches.single['stock_origin']['label'], 'ONG / NGOSSO');
+      expect(
+        jsonDecode((await queued()).single.payloadJson)['origin_id'],
+        'or1',
+      );
 
       await local().cacheList(
         collection: StockService.batchListKey('o1'),

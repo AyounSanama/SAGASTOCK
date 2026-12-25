@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -10,6 +10,7 @@ import '../data/organization_service.dart';
 import 'mission_form_sheet.dart';
 import '../../users/presentation/coordination_account_sheet.dart';
 import '../../../core/widgets/app_search_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// La page des coordinations.
 class MissionsPage extends StatefulWidget {
@@ -253,7 +254,7 @@ class _MissionsPageState extends State<MissionsPage> {
           : AppFab(
               onPressed: _loading ? null : _openForm,
               icon: Icons.add_location_alt_outlined,
-              tooltip: 'Ajouter une mission',
+              tooltip: tr('Ajouter une mission'),
             ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -472,7 +473,7 @@ class _MissionsPageState extends State<MissionsPage> {
                               if (!widget.readOnly && !_archived)
                                 AppIconAction(
                                   icon: Icons.edit_outlined,
-                                  tooltip: 'Modifier la mission',
+                                  tooltip: tr('Modifier la mission'),
                                   color: AppActionColor.orange,
                                   onPressed: () => _openForm(mission),
                                 ),
@@ -483,7 +484,7 @@ class _MissionsPageState extends State<MissionsPage> {
                                       ? Icons.restore_rounded
                                       : Icons.archive_outlined,
                                   tooltip: _archived
-                                      ? 'Restaurer la mission'
+                                      ? tr('Restaurer la mission')
                                       : 'Archiver la mission',
                                   color: _archived
                                       ? AppActionColor.green

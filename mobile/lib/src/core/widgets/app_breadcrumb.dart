@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import '../localization/material.dart';
 
 import '../theme/app_tokens.dart';
+import '../localization/app_texts.dart';
 
 /// Un morceau du chemin « Accueil > Produits ».
 class AppBreadcrumbItem {
@@ -16,7 +17,7 @@ class AppBreadcrumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Fil d’Ariane',
+    label: tr('Fil d’Ariane'),
     child: Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: AppSpacing.xs,

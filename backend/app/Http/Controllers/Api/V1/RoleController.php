@@ -17,9 +17,19 @@ class RoleController extends Controller
     public function __construct(
         private AuditService $audit,
         private UserScopeService $scopes,
-    ) {}
+    ) {
+    }
 
-    /** Montre les rôles. */
+    /**
+     * Montre les rôles.
+     *
+     * Adresse : GET /security/roles.
+     * Qui : aucun rôle aujourd’hui (droit « roles.manage »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Sécurité ».
+     * Change : rien, on lit seulement.
+     * Protection : on ne voit que les rôles de son endroit.
+     */
     public function index(Request $request): JsonResponse
     {
         return response()->json([
@@ -31,7 +41,16 @@ class RoleController extends Controller
         ]);
     }
 
-    /** Crée un rôle, après avoir vérifié les informations. */
+    /**
+     * Crée un rôle, après avoir vérifié les informations.
+     *
+     * Adresse : POST /security/roles.
+     * Qui : aucun rôle aujourd’hui (droit « roles.manage »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Sécurité ».
+     * Change : un nouveau rôle et ses droits. C’est noté au journal.
+     * Protection : l’endroit choisi doit être à la personne, sinon refus.
+     */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -68,7 +87,16 @@ class RoleController extends Controller
         return response()->json(['role' => $role->load('permissions:id,code,name')], 201);
     }
 
-    /** Enregistre les changements. */
+    /**
+     * Modifie un rôle.
+     *
+     * Adresse : PUT /security/roles/{role}.
+     * Qui : aucun rôle aujourd’hui (droit « roles.manage »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Sécurité ».
+     * Change : le nom et les droits du rôle. C’est noté au journal.
+     * Protection : les rôles de base de PharmaCare ne se modifient pas.
+     */
     public function update(Request $request, Role $role): JsonResponse
     {
         abort_unless(
@@ -89,12 +117,27 @@ class RoleController extends Controller
         if (array_key_exists('permission_ids', $data)) {
             $role->permissions()->sync($data['permission_ids']);
         }
-        $this->audit->record($request, 'role.updated', $role, $old, $role->only(['code', 'name', 'description', 'is_active']));
+        $this->audit->record(
+            $request,
+            'role.updated',
+            $role,
+            $old,
+            $role->only(['code', 'name', 'description', 'is_active']),
+        );
 
         return response()->json(['role' => $role->load('permissions:id,code,name')]);
     }
 
-    /** Supprime un rôle fait sur mesure. */
+    /**
+     * Supprime un rôle fait sur mesure.
+     *
+     * Adresse : DELETE /security/roles/{role}.
+     * Qui : aucun rôle aujourd’hui (droit « roles.manage »).
+     * Téléphone : aucun bouton aujourd’hui.
+     * Site : page « Sécurité ».
+     * Change : le rôle est supprimé. C’est noté au journal avant.
+     * Protection : impossible pour un rôle de base, ou pour un rôle encore donné à quelqu’un.
+     */
     public function destroy(Request $request, Role $role): JsonResponse
     {
         if ($role->is_system) {

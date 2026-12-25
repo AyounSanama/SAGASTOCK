@@ -19,6 +19,7 @@ return [
         'dispensing' => 'local_pharmacy',
         'inventories' => 'inventory',
         'orders' => 'shopping_cart',
+        'analyses' => 'monitoring',
         'reports' => 'bar_chart',
         'synchronization' => 'sync',
         'settings' => 'settings',

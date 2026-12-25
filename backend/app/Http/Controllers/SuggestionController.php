@@ -9,7 +9,16 @@ use Illuminate\Http\Request;
 /** Répond aux barres de recherche du site et du téléphone. */
 class SuggestionController extends Controller
 {
-    /** Rend huit propositions au plus, et seulement ce que la personne peut voir. */
+    /**
+     * Rend huit propositions au plus, et seulement ce que la personne peut voir.
+     *
+     * Adresse : GET /suggestions/{source}.
+     * Qui : toute personne connectée, si elle a le droit de lire la liste cherchée.
+     * Téléphone : les barres de recherche.
+     * Site : les barres de recherche.
+     * Change : rien, on lit seulement.
+     * Protection : huit propositions au plus, seulement ce que la personne peut voir. 120 demandes par minute.
+     */
     public function __invoke(Request $request, SuggestionService $suggestions, string $source): JsonResponse
     {
         abort_unless(array_key_exists($source, SuggestionService::SOURCES), 404);

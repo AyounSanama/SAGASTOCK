@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 
 import '../../../core/localization/app_texts.dart';
 import '../../../core/theme/app_tokens.dart';
@@ -374,7 +374,7 @@ class _CatalogPageState extends State<CatalogPage>
                   initialValue: projectId,
                   decoration: const InputDecoration(labelText: 'Projet *'),
                   validator: (value) =>
-                      value == null ? 'Choisissez un projet' : null,
+                      value == null ? tr('Choisissez un projet') : null,
                   items: _projects
                       .map(
                         (p) => DropdownMenuItem(
@@ -899,8 +899,9 @@ class _CatalogPageState extends State<CatalogPage>
       TextFormField(
         controller: controller,
         decoration: InputDecoration(labelText: label),
-        validator: (value) =>
-            value == null || value.trim().isEmpty ? 'Champ obligatoire' : null,
+        validator: (value) => value == null || value.trim().isEmpty
+            ? tr('Champ obligatoire')
+            : null,
       );
 
   /// Une liste de références à choisir, si le référentiel en contient.

@@ -1,11 +1,14 @@
 // Le formulaire « Nouveau mouvement de stock » du téléphone.
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import '../../../core/localization/material.dart';
 import '../../../core/security/form_fields.dart';
 import '../../../core/security/account_fields.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_select_field.dart';
+import '../data/stock_origin.dart';
+import 'origin_field.dart';
+import '../../../core/localization/app_texts.dart';
 
 /// Lit la première erreur envoyée par le serveur, sans planter
 /// si elle n'a pas la forme attendue.
@@ -32,6 +35,7 @@ typedef MovementSubmit =
       String? productId,
       String? newBatchNumber,
       DateTime? newBatchExpiresOn,
+      String? originId,
     });
 
 /// Le formulaire d'une entrée ou d'une sortie.
@@ -42,6 +46,7 @@ class StockMovementForm extends StatefulWidget {
     required this.batches,
     required this.onSubmit,
     this.products = const [],
+    this.origins = const {},
   });
 
   final List<Map<String, dynamic>> sites;
@@ -49,6 +54,9 @@ class StockMovementForm extends StatefulWidget {
 
   /// Tous les médicaments : un premier stock peut créer un lot encore inconnu.
   final List<Map<String, dynamic>> products;
+
+  /// Les origines (ONG/Bailleur) possibles de chaque site.
+  final Map<String, OriginChoice> origins;
   final MovementSubmit onSubmit;
 
   @override
@@ -107,8 +115,24 @@ class _StockMovementFormState extends State<StockMovementForm> {
   String? _productId;
   String? _batchId;
   String? _type;
+  String? _originId;
   bool _saving = false;
   String? _error;
+
+  /// Les origines du site choisi.
+  OriginChoice get _origins =>
+      widget.origins[_siteId] ?? const OriginChoice(known: false);
+
+  /// On demande l'origine pour un nouveau lot, ou un ancien lot qui n'en a
+  /// pas. Un lot connu a déjà la sienne.
+  bool get _asksOrigin {
+    if (_siteId == null || !_entryTypes.contains(_type)) return false;
+    if (_batchId == 'new') return true;
+    final batch = widget.batches
+        .where((item) => '${item['id']}' == _batchId)
+        .firstOrNull;
+    return batch != null && batch['origin_id'] == null;
+  }
 
   @override
   void dispose() {
@@ -135,6 +159,7 @@ class _StockMovementFormState extends State<StockMovementForm> {
         productId: _productId,
         newBatchNumber: AccountFields.tidy(_newBatchNumber.text),
         newBatchExpiresOn: _newBatchExpiresOn,
+        originId: _asksOrigin ? _originId : null,
       );
       if (mounted) Navigator.pop(context, true);
     } on DioException catch (error) {
@@ -184,9 +209,13 @@ class _StockMovementFormState extends State<StockMovementForm> {
                       ),
                     )
                     .toList(),
-                onChanged: (value) => _siteId = value,
+                onChanged: (value) => setState(() {
+                  _siteId = value;
+                  // Une seule origine possible : elle est déjà mise.
+                  _originId = _origins.defaultId;
+                }),
                 validator: (value) =>
-                    value == null ? 'Sélectionnez un site.' : null,
+                    value == null ? tr('Sélectionnez un site.') : null,
               ),
               const SizedBox(height: 14),
               AppSelectField<String>(
@@ -211,7 +240,7 @@ class _StockMovementFormState extends State<StockMovementForm> {
                   }
                 }),
                 validator: (value) =>
-                    value == null ? 'Sélectionnez une opération.' : null,
+                    value == null ? tr('Sélectionnez une opération.') : null,
               ),
               const SizedBox(height: 14),
               AppSelectField<String>(
@@ -236,7 +265,7 @@ class _StockMovementFormState extends State<StockMovementForm> {
                   _batchId = null;
                 }),
                 validator: (value) =>
-                    value == null ? 'Sélectionnez un médicament.' : null,
+                    value == null ? tr('Sélectionnez un médicament.') : null,
               ),
               const SizedBox(height: 14),
               AppSelectField<String>(
@@ -260,7 +289,7 @@ class _StockMovementFormState extends State<StockMovementForm> {
                     DropdownMenuItem(
                       value: '${batch['id']}',
                       child: Text(
-                        '${batch['batch_number']} · expire le ${_day(batch['expires_on'])}',
+                        '${batchName(batch)} · expire le ${_day(batch['expires_on'])}',
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -272,8 +301,16 @@ class _StockMovementFormState extends State<StockMovementForm> {
                 ],
                 onChanged: (value) => setState(() => _batchId = value),
                 validator: (value) =>
-                    value == null ? 'Sélectionnez un lot.' : null,
+                    value == null ? tr('Sélectionnez un lot.') : null,
               ),
+              if (_asksOrigin) ...[
+                const SizedBox(height: 14),
+                OriginField(
+                  choice: _origins,
+                  value: _originId,
+                  onChanged: (value) => setState(() => _originId = value),
+                ),
+              ],
               if (_batchId == 'new') ...[
                 const SizedBox(height: 14),
                 TextFormField(
@@ -283,13 +320,13 @@ class _StockMovementFormState extends State<StockMovementForm> {
                     hintText: 'Ex. LOT-2026-001',
                   ),
                   validator: (value) => (value ?? '').trim().isEmpty
-                      ? 'Indiquez le numéro du lot.'
+                      ? tr('Indiquez le numéro du lot.')
                       : FormFields.label(value),
                 ),
                 const SizedBox(height: 14),
                 FormField<DateTime>(
                   validator: (_) => _newBatchExpiresOn == null
-                      ? 'Indiquez la date d’expiration.'
+                      ? tr('Indiquez la date d’expiration.')
                       : null,
                   builder: (field) => InkWell(
                     onTap: () async {

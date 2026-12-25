@@ -12,6 +12,8 @@ use App\Models\Site;
 use App\Models\StockBalance;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -263,5 +265,54 @@ class DispensationManagementTest extends TestCase
         $this->postJson("/api/v1/organizations/{$c['organization']->id}/dispensations", [
             'offline_uuid' => $offlineUuid,
         ])->assertNotFound();
+    }
+
+    /** Une remise refusée ne laisse ni mouvement, ni photo ; acceptée, elle garde sa photo. */
+    public function test_refused_dispensation_does_not_keep_the_photo(): void
+    {
+        Storage::fake();
+        $c = $this->context(); $patient = $this->patient($c);
+        $url = "/api/v1/organizations/{$c['organization']->id}/dispensations";
+        $send = fn (string $reference, int $quantity) => $this->post($url, [
+            'offline_uuid' => fake()->uuid(), 'reference' => $reference, 'patient_id' => $patient['id'], 'site_id' => $c['site']->id,
+            'dispensed_at' => now()->toISOString(), 'allow_partial' => '0', 'attachment' => UploadedFile::fake()->image('ordonnance.jpg'),
+            'items' => [['product_id' => $c['product']->id, 'quantity' => $quantity]],
+        ], ['Accept' => 'application/json']);
+
+        // Il y a 10 unités : 50, c'est trop, même en essayant deux fois.
+        $send('DIS-NON', 50)->assertUnprocessable()->assertJsonPath('errors.items.0', 'Stock insuffisant pour Paracétamol.');
+        $send('DIS-NON', 50)->assertUnprocessable();
+        $this->assertSame([], Storage::allFiles());
+        $this->assertDatabaseCount('dispensations', 0);
+        $this->assertDatabaseCount('stock_movements', 0);
+
+        // 4 unités : la remise est faite, avec une seule photo, la sienne.
+        $send('DIS-OUI', 4)->assertCreated();
+        $this->assertSame([\App\Models\Dispensation::firstOrFail()->prescription_attachment_path], Storage::allFiles());
+        // Un refus ensuite ne touche pas à la photo déjà gardée.
+        $send('DIS-NON', 50)->assertUnprocessable();
+        $this->assertCount(1, Storage::allFiles());
+    }
+
+    /** Même règle pour une ordonnance dont l'enregistrement tombe en panne. */
+    public function test_failed_prescription_does_not_keep_the_photo(): void
+    {
+        Storage::fake();
+        $c = $this->context(); $patient = $this->patient($c); $broken = true;
+        \App\Models\PrescriptionItem::creating(function () use (&$broken) {
+            if ($broken) throw new \RuntimeException('Panne simulée.');
+        });
+        $send = fn () => $this->post("/api/v1/organizations/{$c['organization']->id}/prescriptions", [
+            'patient_id' => $patient['id'], 'site_id' => $c['site']->id, 'reference' => 'ORD-PHOTO',
+            'prescribed_on' => today()->toDateString(), 'prescriber_name' => 'Dr Test', 'attachment' => UploadedFile::fake()->image('ordonnance.jpg'),
+            'items' => [['product_id' => $c['product']->id, 'quantity_prescribed' => 2, 'dosage' => '1 comprimé', 'frequency' => 'Deux fois par jour', 'duration' => '4 jours']],
+        ], ['Accept' => 'application/json']);
+
+        $send()->assertServerError();
+        $this->assertSame([], Storage::allFiles());
+        $this->assertDatabaseCount('prescriptions', 0);
+        $broken = false;
+        $send()->assertCreated();
+        $this->assertSame([\App\Models\Prescription::firstOrFail()->attachment_path], Storage::allFiles());
     }
 }
