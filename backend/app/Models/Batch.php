@@ -31,4 +31,5 @@ class Batch extends Model {use HasUuids,SoftDeletes;public $incrementing=false;p
         ];
     }
 
+    /** À qui est ce lot : son organisation, son produit et son fournisseur. */
     public function organization():BelongsTo{return $this->belongsTo(Organization::class);}public function product():BelongsTo{return $this->belongsTo(Product::class);}public function supplier():BelongsTo{return $this->belongsTo(Supplier::class);}}

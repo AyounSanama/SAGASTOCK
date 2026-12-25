@@ -49,6 +49,7 @@ Uint8List buildReportPdf(
 /// Une couleur « 4872C9 » écrite pour le PDF (« 0.282 0.447 0.788 »).
 String _rgb(String hex) {
   final value = int.parse(hex, radix: 16);
+  // Le rouge, le vert ou le bleu, entre 0 et 1.
   String part(int shift) =>
       (((value >> shift) & 0xFF) / 255).toStringAsFixed(3);
   return '${part(16)} ${part(8)} ${part(0)}';

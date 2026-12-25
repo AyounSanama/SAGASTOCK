@@ -120,6 +120,7 @@ class ServerStatus with WidgetsBindingObserver {
   Future<void> check() =>
       _checking ??= _check().whenComplete(() => _checking = null);
 
+  /// Essaie de joindre le serveur, et note s’il répond.
   Future<void> _check() async {
     // L'adresse qui marchait, puis l'adresse de départ.
     for (final known in {address, AppConfig.apiBaseUrl}) {
@@ -137,6 +138,7 @@ class ServerStatus with WidgetsBindingObserver {
     state.value = network ? ServerState.unreachable : ServerState.offline;
   }
 
+  /// Le serveur a répondu : on garde son adresse, on est en ligne.
   void _found(String where) {
     address = where;
     state.value = ServerState.online;

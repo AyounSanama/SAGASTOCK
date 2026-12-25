@@ -340,6 +340,7 @@ class AppButton extends StatelessWidget {
 /// La couleur d'une action : enregistrer, archiver, annuler…
 enum AppActionColor { orange, blue, green, red, purple, gray }
 
+/// Donne la vraie couleur de chaque nom.
 extension on AppActionColor {
   Color get value => switch (this) {
     AppActionColor.orange => AppTheme.orange,

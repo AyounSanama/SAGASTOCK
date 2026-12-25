@@ -111,6 +111,7 @@ Uint8List buildReportDocx(
   // Le pied : un simple texte gris 9 pt, « Page X / N » à droite.
   const grey =
       '<w:rPr><w:color w:val="${ReportColors.grey}"/><w:sz w:val="18"/></w:rPr>';
+  // Une case que Word remplit seul : le numéro de la page.
   String field(String code) =>
       '<w:r>$grey<w:fldChar w:fldCharType="begin"/></w:r>'
       '<w:r>$grey<w:instrText xml:space="preserve"> $code </w:instrText></w:r>'

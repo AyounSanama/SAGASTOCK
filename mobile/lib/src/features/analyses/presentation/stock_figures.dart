@@ -49,6 +49,7 @@ List<Widget> stockFigureCards(
   final waiting = count('waiting') > 0
       ? '${tr('Moyenne pas encore connue :')} ${count('waiting')}'
       : null;
+  // Une carte : un titre, un chiffre, une note.
   Widget card(String label, String key, String note, {bool expiries = false}) =>
       DashboardKpi(
         label: tr(label),

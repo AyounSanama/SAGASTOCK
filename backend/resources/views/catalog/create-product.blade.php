@@ -1,3 +1,4 @@
+{{-- L'ancienne page pour ajouter un médicament. --}}
 <!doctype html>
 <html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 <head>

@@ -1,3 +1,4 @@
+{{-- La page pour ajouter une FOSA. --}}
 <!doctype html>
 <html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 <head>

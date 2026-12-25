@@ -631,6 +631,7 @@ class _Deliveries extends StatelessWidget {
     ),
   );
 
+  /// Un nombre de jours. Zéro s’il manque.
   static int _days(Map<String, dynamic> row, String key) =>
       (row[key] as num?)?.toInt() ?? 0;
 

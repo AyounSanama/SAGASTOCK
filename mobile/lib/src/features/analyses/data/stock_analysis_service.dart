@@ -27,6 +27,7 @@ class StockAnalysis {
   /// Vrai si Internet manquait : c'est la copie gardée.
   final bool offline;
 
+  /// Prend une liste dans la réponse. Vide si elle manque.
   List<Map<String, dynamic>> _list(String key) => (data[key] as List? ?? [])
       .whereType<Map>()
       .map((item) => item.cast<String, dynamic>())

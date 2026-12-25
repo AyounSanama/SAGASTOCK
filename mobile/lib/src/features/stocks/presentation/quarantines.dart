@@ -27,6 +27,7 @@ bool isPendingHold(Map<String, dynamic> hold) =>
 List<Map<String, dynamic>> sortedHolds(List<Map<String, dynamic>> holds) {
   final rows = [...holds]
     ..sort((a, b) => '${b['created_at']}'.compareTo('${a['created_at']}'));
+  // Celles encore en cours passent devant.
   bool first(Map<String, dynamic> hold) =>
       isActiveHold(hold) || isPendingHold(hold);
   return [...rows.where(first), ...rows.where((row) => !first(row)).take(10)];

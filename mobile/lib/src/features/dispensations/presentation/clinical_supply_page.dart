@@ -1748,6 +1748,7 @@ Widget field(
           ? tr('Champ obligatoire.')
           : null,
 );
+/// Une liste où l’on choisit une seule réponse.
 Widget drop(
   String label,
   List<Map<String, dynamic>> values,
