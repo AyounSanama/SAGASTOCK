@@ -16,6 +16,8 @@ use App\Services\ModuleActivationService;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Pagination\LengthAwarePaginator;
+use App\Services\StockOriginService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -67,7 +69,7 @@ class StockController extends Controller
         $this->access($request, $organization, 'stocks.view');
         $siteIds = $this->siteIds($request, $organization);
         $sites = Site::with('healthFacility')->whereIn('id', $siteIds)->orderBy('name')->get();
-        $balanceQuery = StockBalance::where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
+        $balanceQuery = StockBalance::listed()->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
             ->when($request->input('site_id'), fn ($q, $id) => $q->where('site_id', $id))
             ->when($request->string('search')->toString(), fn ($q, $search) => $q->whereHas('product', fn ($p) => $p->whereContains(['name', 'code'], $search)))
             ->when($request->boolean('available_only'), fn ($q) => $q->whereRaw('(theoretical_quantity - reserved_quantity) > 0'))
@@ -106,7 +108,23 @@ class StockController extends Controller
             ->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
             ->latest()->limit(30)->get();
 
-        return view('stocks.index', compact('organization', 'sites', 'balances', 'movements', 'stats', 'fefoPriorities', 'movementProducts', 'transfers', 'holds') + ['origins' => app(\App\Services\StockOriginService::class)->choices($siteIds), 'movementLabels' => self::MOVEMENT_LABELS]);
+        return view('stocks.index', compact('organization', 'sites', 'balances', 'movements', 'stats', 'fefoPriorities', 'movementProducts', 'transfers', 'holds') + ['origins' => app(\App\Services\StockOriginService::class)->choices($siteIds), 'movementLabels' => self::MOVEMENT_LABELS, 'batchForm' => $this->batchForm($request, $organization, $balances)]);
+    }
+
+    /** Ce qu'il faut à la fenêtre « Modifier le lot » (la même que dans « Gérer les lots »). Rien si la personne n'a pas le droit. */
+    private function batchForm(Request $request, Organization $organization, LengthAwarePaginator $balances): ?array
+    {
+        if (! $request->user()->hasPermission('batches.manage')) {
+            return null;
+        }
+        $origins = app(StockOriginService::class);
+
+        return [
+            'batches' => $balances->getCollection()->pluck('batch'),
+            'productOptions' => $organization->products()->orderBy('name')->get(['id', 'name']),
+            'suppliers' => $organization->suppliers()->orderBy('name')->get(),
+            'origins' => $origins->asChoice($origins->forUser($request->user(), $organization)),
+        ];
     }
 
     /** Ouvre la page pour créer un mouvement de stock. */
@@ -141,6 +159,19 @@ class StockController extends Controller
 
         return redirect()->route('organizations.stocks.index', $organization)
             ->with('status', 'Mouvement validé et solde du stock recalculé avec succès.');
+    }
+
+    /** Corrige la quantité d'une ligne de stock : un mouvement de correction s'ajoute, rien n'est effacé. */
+    public function correct(Request $request, Organization $organization, StockBalance $balance): RedirectResponse
+    {
+        $this->access($request, $organization, 'stocks.manage');
+        $this->access($request, $organization, 'stocks.adjust');
+        abort_unless($balance->organization_id === $organization->id && $this->siteIds($request, $organization)->contains($balance->site_id), 404);
+        $data = $request->validate(['quantity' => FormFields::number(zero: true), 'seen' => ['required', 'numeric'], 'reason' => FormFields::reason()]);
+        $movement = $this->explain(fn () => $this->ledger->correctTo($balance, $data['quantity'], $data['seen'], $data['reason'], $request->user()->id));
+        $this->audit->record($request, 'stock.movement.validated', $movement);
+
+        return back()->with('status', 'Quantité corrigée. L’ancien mouvement reste visible dans le registre.');
     }
 
     /** Un refus du stock (déjà compensé, inventaire en cours…) devient une phrase sur la page. */

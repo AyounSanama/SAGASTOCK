@@ -31,7 +31,7 @@ class AuditService {
             'prescription_attachment_path', 'prescription_attachment_original_name',
             'allergies', 'clinical_notes', 'diagnosis',
             // Identité et santé du patient : jamais en clair dans le journal.
-            'first_name', 'last_name', 'date_of_birth', 'sex', 'phone', 'address', 'external_identifier',
+            'first_name', 'last_name', 'date_of_birth', 'date_of_birth_estimated', 'sex', 'phone', 'address', 'external_identifier',
             'notes', 'prescriber_name', 'clinical_validation_notes', 'rejection_reason',
         ];
 

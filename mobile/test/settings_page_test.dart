@@ -258,7 +258,7 @@ void main() {
         'is_active': true,
         'is_locked': true,
         'can_act': canAct,
-        'locked_until': '2026-12-21T08:15:00Z',
+        'locked_since': '2026-12-21T08:15:00Z',
       };
       final auth = _auth(
         asked,

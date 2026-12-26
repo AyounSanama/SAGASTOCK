@@ -4,6 +4,7 @@
 @section('page-title', __('Paramètres'))
 @section('content')
 @php($themes = ['light' => ['Clair', 'light_mode'], 'dark' => ['Sombre', 'dark_mode'], 'system' => ['Comme l’appareil', 'devices']])
+@include('settings.switch-styles')
 <div class="settings-page">
     <x-app-page-header title="Paramètres" description="Choisissez l’apparence, la langue et la sécurité de votre compte." />
 
@@ -42,6 +43,9 @@
 
     {{-- 3. La double authentification. --}}
     @include('settings.two-factor')
+
+    {{-- La Coordination débloque ici les comptes fermés après 5 erreurs. --}}
+    @if($blockedAccounts !== null) @include('settings.blocked') @endif
 
     {{-- 4. Les droits du niveau juste en dessous (D2 : Sago règle les Coordinations ; D3 : la Coordination règle ses Admin Projet ; D4 : l'Admin Projet règle ses FOSA ; D5 : l'Admin FOSA règle ses Agents). --}}
     @if($rights) @include('settings.rights') @endif

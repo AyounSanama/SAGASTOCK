@@ -104,7 +104,7 @@ S'il crée un autre compte Coordination, ce compte est en **lecture seule**.
 ## La sécurité
 
 - Le serveur vérifie à chaque demande : compte actif, rôle, droit, et bon endroit.
-- Mots de passe brouillés, jamais lisibles. Compte fermé 15 minutes après 5 erreurs. Double authentification possible.
+- Mots de passe brouillés, jamais lisibles. Compte bloqué après 5 erreurs, jusqu’à ce que la Coordination le débloque. Double authentification possible.
 - Base et photos du téléphone chiffrées.
 - Journal des actions importantes.
 

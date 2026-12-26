@@ -133,62 +133,20 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
       _message('Choisissez d’abord une organisation.');
       return;
     }
-    final Map<String, List<Map<String, dynamic>>> options;
-    final OriginChoice origins;
+    final bool? saved;
     try {
-      options = await _service.batchOptions(organizationId);
-      origins = await _service.batchOrigins(organizationId);
+      saved = await openBatchForm(
+        context,
+        service: _service,
+        organizationId: organizationId,
+        batch: batch,
+      );
     } catch (error) {
       _message(
         _errorText(error, 'Impossible de préparer le formulaire du lot.'),
       );
       return;
     }
-    if (!mounted) return;
-    // vrai : reçu par le serveur ; faux : gardé, en attente du réseau.
-    final saved = await showAppFormSheet<bool>(
-      context: context,
-      title: batch == null ? 'Ajouter un lot' : 'Modifier le lot',
-      description:
-          'Renseignez les informations de traçabilité et la date d’expiration.',
-      builder: (context) => _BatchForm(
-        batch: batch,
-        products: options['products'] ?? const [],
-        suppliers: options['suppliers'] ?? const [],
-        origins: origins,
-        onSubmit:
-            ({
-              required productId,
-              supplierId,
-              required batchNumber,
-              manufacturedOn,
-              required expiresOn,
-              unitCost,
-              currency,
-              origin,
-              originId,
-              required status,
-            }) => _service.saveBatch(
-              organizationId,
-              id: batch?['id']?.toString(),
-              productId: productId,
-              supplierId: supplierId,
-              batchNumber: batchNumber,
-              manufacturedOn: manufacturedOn,
-              expiresOn: expiresOn,
-              unitCost: unitCost,
-              currency: currency,
-              origin: origin,
-              originId: originId,
-              originLabel: origins.label(originId),
-              status: status,
-              current: batch,
-              product: (options['products'] ?? const [])
-                  .where((item) => '${item['id']}' == productId)
-                  .firstOrNull,
-            ),
-      ),
-    );
     if (saved != null) {
       await _load();
       if (mounted) {
@@ -429,6 +387,86 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
     );
   }
 }
+
+/// Ouvre la fenêtre d'un lot, pour cette page et pour celle du stock.
+/// Rend vrai si le serveur l'a reçu, faux s'il attend le réseau, rien si on annule.
+Future<bool?> openBatchForm(
+  BuildContext context, {
+  required StockService service,
+  required String organizationId,
+  Map<String, dynamic>? batch,
+}) async {
+  final options = await service.batchOptions(organizationId);
+  final origins = await service.batchOrigins(organizationId);
+  if (!context.mounted) return null;
+  // vrai : reçu par le serveur ; faux : gardé, en attente du réseau.
+  return showAppFormSheet<bool>(
+    context: context,
+    title: batch == null ? 'Ajouter un lot' : 'Modifier le lot',
+    description:
+        'Renseignez les informations de traçabilité et la date d’expiration.',
+    builder: (context) => _BatchForm(
+      batch: batch,
+      products: options['products'] ?? const [],
+      suppliers: options['suppliers'] ?? const [],
+      origins: origins,
+      onSubmit:
+          ({
+            required productId,
+            supplierId,
+            required batchNumber,
+            manufacturedOn,
+            required expiresOn,
+            unitCost,
+            currency,
+            origin,
+            originId,
+            required status,
+          }) => service.saveBatch(
+            organizationId,
+            id: batch?['id']?.toString(),
+            productId: productId,
+            supplierId: supplierId,
+            batchNumber: batchNumber,
+            manufacturedOn: manufacturedOn,
+            expiresOn: expiresOn,
+            unitCost: unitCost,
+            currency: currency,
+            origin: origin,
+            originId: originId,
+            originLabel: origins.label(originId),
+            status: status,
+            current: batch,
+            product: (options['products'] ?? const [])
+                .where((item) => '${item['id']}' == productId)
+                .firstOrNull,
+          ),
+    ),
+  );
+}
+
+/// Demande si on range le lot aux archives.
+Future<bool> confirmBatchArchive(BuildContext context) async =>
+    await showAppDialogAsFormSheet<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Archiver le lot ?'),
+        content: const Text(
+          'Les mouvements et l’historique resteront conservés. Aucune donnée ne sera supprimée définitivement.',
+        ),
+        actions: [
+          AppButton.cancel(
+            compact: true,
+            onPressed: () => Navigator.pop(context, false),
+          ),
+          AppButton.archive(
+            compact: true,
+            onPressed: () => Navigator.pop(context, true),
+          ),
+        ],
+      ),
+    ) ??
+    false;
 
 /// Envoie le lot. Rend vrai si le serveur l'a reçu, faux s'il attend le
 /// réseau (gardé sur le téléphone).

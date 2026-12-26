@@ -77,9 +77,11 @@ Route::prefix('v1')->group(function (): void {
     // Le serveur est-il vivant ? Rien de secret : juste « ok ».
     Route::get('/health', fn (): JsonResponse => response()->json(['service' => 'sagastock-api', 'status' => 'ok', 'version' => 'v1']))->name('api.v1.health');
 
-    // --- Entrer dans PharmaCare. Les seules portes sans clé : 6 essais par minute au plus. ---
+    // --- Entrer dans PharmaCare. Les seules portes sans clé. ---
+    // Connexion : 60 essais par minute pour un même réseau, et 5 erreurs par compte.
+    Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
+    // Mot de passe oublié : 6 essais par minute au plus.
     Route::middleware('throttle:6,1')->group(function () {
-        Route::post('/auth/login', [AuthController::class, 'login']);
         Route::post('/auth/forgot-password', [PasswordResetController::class, 'forgot']);
         Route::post('/auth/reset-password', [PasswordResetController::class, 'reset']);
     });
@@ -226,6 +228,7 @@ Route::prefix('v1')->group(function (): void {
         )->middleware('permission:patients.view');
         Route::middleware('permission:patients.manage')->group(function (): void {
             Route::post('/organizations/{organization}/patients', [DispensationController::class, 'storePatient']);
+            Route::post('/organizations/{organization}/patients/complete', [DispensationController::class, 'completePatient']);
             Route::put('/organizations/{organization}/patients/{patient}', [DispensationController::class, 'updatePatient']);
             Route::delete('/organizations/{organization}/patients/{patient}', [DispensationController::class, 'archivePatient']);
             Route::post('/organizations/{organization}/patients/archived/{patient}/restore', [DispensationController::class, 'restorePatient']);

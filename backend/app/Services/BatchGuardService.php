@@ -7,6 +7,7 @@ use App\Models\StockBalance;
 use App\Models\StockHold;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Support\Display;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -38,8 +39,9 @@ class BatchGuardService
     /** Un lot avec des boîtes, ou en quarantaine, ne va pas aux archives. */
     public function checkEmpty(Batch $batch): void
     {
-        if (StockBalance::where('batch_id', $batch->id)->where('theoretical_quantity', '>', 0)->exists()) {
-            $this->refuse('Ce lot a encore du stock : sortez d’abord les boîtes.');
+        $left = (float) StockBalance::where('batch_id', $batch->id)->sum('theoretical_quantity');
+        if ($left > 0) {
+            $this->refuse('Il reste '.Display::quantity($left).' en stock dans ce lot. Sortez d’abord les boîtes, ou corrigez la quantité.');
         }
         if (StockHold::where('batch_id', $batch->id)->where('status', 'active')->exists()) {
             $this->refuse('Ce lot a une quarantaine en cours : libérez-la d’abord.');

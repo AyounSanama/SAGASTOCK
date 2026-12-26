@@ -60,7 +60,11 @@ void main() {
             onPressed: () async => sent = await Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => const Scaffold(body: PatientForm()),
+                builder: (_) => const Scaffold(
+                  body: PatientForm(
+                    initial: {'sex': 'female', 'date_of_birth': '1990-01-01'},
+                  ),
+                ),
               ),
             ),
             child: const Text('Ouvrir'),

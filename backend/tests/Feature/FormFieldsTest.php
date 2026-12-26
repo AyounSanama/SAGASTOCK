@@ -63,7 +63,7 @@ class FormFieldsTest extends TestCase
 
     private function sendPatient(array $changes = [])
     {
-        return $this->postJson($this->url('patients'), ['code' => 'N'.fake()->unique()->numberBetween(1, 99999), 'first_name' => 'Awa', 'last_name' => "N'Diaye", 'site_id' => $this->site->id, ...$changes]);
+        return $this->postJson($this->url('patients'), ['code' => 'N'.fake()->unique()->numberBetween(1, 99999), 'first_name' => 'Awa', 'last_name' => "N'Diaye", 'site_id' => $this->site->id, 'sex' => 'female', 'date_of_birth' => '1990-01-01', ...$changes]);
     }
 
     private function prescriptionData(array $changes = [], array $line = []): array

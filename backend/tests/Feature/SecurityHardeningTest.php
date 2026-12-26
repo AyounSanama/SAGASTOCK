@@ -200,9 +200,9 @@ class SecurityHardeningTest extends TestCase
     public function test_s09_web_login_is_limited_per_ip_address(): void
     {
         // Comptes différents : seul le limiteur par adresse IP peut bloquer.
-        for ($i = 1; $i <= 6; $i++) {
+        for ($i = 1; $i <= 60; $i++) {
             $this->post('/login', ['login' => "inconnu$i@example.test", 'password' => 'Mauvais!2026'])->assertStatus(302);
         }
-        $this->post('/login', ['login' => 'inconnu7@example.test', 'password' => 'Mauvais!2026'])->assertStatus(429);
+        $this->post('/login', ['login' => 'inconnu61@example.test', 'password' => 'Mauvais!2026'])->assertStatus(429);
     }
 }

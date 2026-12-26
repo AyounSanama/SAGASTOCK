@@ -15,17 +15,20 @@ import '../../../core/widgets/app_password_field.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../data/auth_service.dart';
 import '../data/rights_service.dart';
+import '../../coordination/data/coordination_service.dart';
+import '../../coordination/presentation/blocked_accounts_card.dart';
 import '../../../core/widgets/app_select_field.dart';
 import 'rights_card.dart';
 
 /// Les réglages de la personne : apparence, langue, double authentification,
 /// et les droits du niveau juste en dessous.
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({this.auth, this.rights, super.key});
+  const SettingsPage({this.auth, this.rights, this.coordination, super.key});
 
   /// Donnés seulement par les tests.
   final AuthService? auth;
   final RightsService? rights;
+  final CoordinationService? coordination;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -38,6 +41,12 @@ class _SettingsPageState extends State<SettingsPage> {
   final _code = TextEditingController();
 
   late final RightsService _rights = widget.rights ?? RightsService();
+
+  late final CoordinationService _coordination =
+      widget.coordination ?? CoordinationService();
+
+  /// Vrai pour la Coordination : elle débloque les comptes.
+  bool _isCoordination = false;
 
   /// Vrai si la personne a des droits à régler chez le niveau du dessous.
   bool _isChief = false;
@@ -76,6 +85,8 @@ class _SettingsPageState extends State<SettingsPage> {
       _enabled = user?['two_factor_enabled'] == true;
       _required = user?['two_factor_setup_required'] == true;
       _isChief = RightsService.concerns(user);
+      _isCoordination =
+          '${user?['role'] ?? ''}'.toLowerCase() == 'coordination_admin';
     });
   }
 
@@ -232,6 +243,10 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         // Tant que la double authentification manque, le serveur refuse le reste.
+        if (_isCoordination && !_required) ...[
+          const SizedBox(height: 16),
+          BlockedAccountsCard(service: _coordination),
+        ],
         if (_isChief && !_required) ...[
           const SizedBox(height: 16),
           RightsCard(service: _rights),

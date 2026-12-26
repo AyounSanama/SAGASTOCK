@@ -102,6 +102,13 @@ class CoordinationController extends Controller
                     'last_login_at' => $user->last_login_at?->toIso8601String(),
                 ])->values(),
             ])->values(),
+            // Page « Paramètres » du téléphone : les comptes à débloquer.
+            'blocked' => $this->coordination->blockedAccounts($request->user())->map(fn (User $user) => [
+                ...$user->only(['id', 'name', 'username']),
+                'role' => $user->roles->first()?->name,
+                'locked_since' => $user->locked_since?->toIso8601String(),
+                'can_act' => $request->user()->can('setActive', $user),
+            ])->values(),
             'accounts' => $data['coordination_accounts']->map(function (User $user) use ($projectCodes) {
                 $projectRole = $user->roles->firstWhere('code', 'project_admin');
 

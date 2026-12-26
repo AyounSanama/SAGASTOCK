@@ -1,6 +1,6 @@
-# Sauvegardes automatiques (lot S1) : règles proposées
+# Sauvegardes automatiques (lot S1) : règles
 
-**À VALIDER par le porteur.** Rien n'est codé.
+**Acceptées par le porteur le 26/12/2026, copie 2 dans OneDrive.** Codées : voir le journal, lot S1.
 
 ## Constat (25/12/2026)
 

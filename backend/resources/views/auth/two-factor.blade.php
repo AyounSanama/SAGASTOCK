@@ -2,7 +2,7 @@
 <!doctype html>
 <html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 <head>
-    <meta charset="utf-8"><x-no-browser-translation />
+    <meta charset="utf-8"><x-no-browser-translation /><x-app-icon />
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{{ __('ui.auth.code_title') }} · PharmaCare</title>
     @include('components.auth-styles')

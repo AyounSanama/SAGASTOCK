@@ -47,10 +47,20 @@ class DispensationController extends Controller
         $this->clinical->storePatient($request, $organization);
         return back()->with('status', 'Patient enregistré avec succès.');
     }
+    /** Complète une ancienne fiche : le sexe et l'âge qui manquent. */
+    public function completePatient(Request $request, Organization $organization): RedirectResponse
+    {
+        $this->clinical->completePatient($request, $organization);
+        return back()->with('status', 'Fiche du patient complétée.');
+    }
     /** Crée une ordonnance, après avoir vérifié les informations. */
     public function storePrescription(Request $request, Organization $organization): RedirectResponse
     {
         $this->clinical->storePrescription($request, $organization);
+        // Une vieille ordonnance est acceptée, mais on le fait remarquer.
+        if (LocalTime::today()->subMonthsNoOverflow(3)->toDateString() > (string) $request->input('prescribed_on')) {
+            return back()->with('status', 'Ordonnance enregistrée. Attention : elle a plus de 3 mois.');
+        }
         return back()->with('status', 'Ordonnance enregistrée et transmise pour validation clinique.');
     }
     /** Dit oui à une ordonnance. */

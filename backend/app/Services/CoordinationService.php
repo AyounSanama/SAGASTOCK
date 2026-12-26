@@ -134,6 +134,13 @@ class CoordinationService
         }
     }
 
+    /** Les comptes de cette coordination bloqués après 5 erreurs, avec le moment du blocage. */
+    public function blockedAccounts(User $actor): Collection
+    {
+        return LoginGuardService::withLockTime(LoginGuardService::onlyLocked($this->manageableAccounts($actor))->select('users.*'))
+            ->with('roles')->orderBy('name')->get();
+    }
+
     /** Comptes que la Coordination peut suspendre ou réactiver. */
     public function manageableAccounts(User $actor): Builder
     {
@@ -163,7 +170,7 @@ class CoordinationService
         if (! $user->is_active) {
             return ['label' => 'Suspendu', 'tone' => 'danger'];
         }
-        // 5 erreurs de connexion : la porte est fermée 15 minutes.
+        // 5 erreurs de connexion : la porte est fermée jusqu'au déblocage.
         if ($user->locked_until?->isFuture()) {
             return ['label' => 'Bloqué', 'tone' => 'danger'];
         }

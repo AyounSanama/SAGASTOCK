@@ -257,7 +257,7 @@ class MissionController extends Controller
             'journal' => $service->journal($request->user(), $tab === 'journal' ? null : 7, $tab === 'journal' ? 100 : 6),
             'can_act' => ! $request->user()->read_only,
             // Pour l'onglet Journal : les comptes bloqués et les activités suspectes.
-            'blocked' => $tab === 'journal' ? \App\Services\LoginGuardService::onlyLocked($service->manageableAccounts($request->user()))->with('roles')->orderBy('locked_until')->get() : collect(),
+            'blocked' => $tab === 'journal' ? $service->blockedAccounts($request->user()) : collect(),
             'alerts' => $tab === 'journal' ? app(\App\Services\SuspiciousActivityService::class)->alerts($request->user()) : collect(),
         ];
     }

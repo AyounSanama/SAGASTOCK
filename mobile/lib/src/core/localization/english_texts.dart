@@ -1828,8 +1828,6 @@ const englishServer = <String, String>{
       'This link works for {} minutes, only once.',
   'Ce lot a déjà des mouvements : son médicament ne peut plus changer.':
       'This batch already has movements: its medicine can no longer change.',
-  'Ce lot a encore du stock : sortez d’abord les boîtes.':
-      'This batch still has stock: take the boxes out first.',
   'Ce lot a une quarantaine en cours : libérez-la d’abord.':
       'This batch has an ongoing quarantine: release it first.',
   'Ce lot a une quarantaine en cours : utilisez « Libérer » dans la liste des quarantaines.':
@@ -1936,6 +1934,47 @@ const englishServer = <String, String>{
   'Compte en lecture seule : cette action n’est pas autorisée.':
       'Read-only account: this action is not allowed.',
   'Compte ouvert': 'Account opened',
+  'Après 5 erreurs de connexion, un compte reste bloqué. Désactivez le blocage pour que la personne puisse se reconnecter.':
+      'After 5 failed sign-ins, an account stays locked. Turn off the lock so the person can sign in again.',
+  'Comptes bloqués': 'Locked accounts',
+  'Vérifiez d’abord que c’est bien cette personne qui le demande.':
+      'First check that this person is really the one asking.',
+  'Compte bloqué après 5 tentatives. Veuillez contacter le Responsable de la Coordination !':
+      'Account locked after 5 attempts. Please contact the Coordination Manager!',
+  'Ce que vous connaissez': 'What you know',
+  'La date de naissance': 'The date of birth',
+  'L’âge en années': 'The age in years',
+  'L’âge en mois (moins de 5 ans)': 'The age in months (under 5 years)',
+  'Âge en années': 'Age in years',
+  'Âge en mois': 'Age in months',
+  'Écrivez l’âge en chiffres.': 'Write the age in digits.',
+  'À partir de 5 ans, choisissez les années.':
+      'From 5 years old, choose years.',
+  'L’âge ne peut pas dépasser 120 ans.':
+      'The age cannot be more than 120 years.',
+  'Date de l’ordonnance': 'Prescription date',
+  'Attention : cette ordonnance a plus de 3 mois.':
+      'Warning: this prescription is more than 3 months old.',
+  'Compléter une fiche': 'Complete a record',
+  'Compléter': 'Complete',
+  'À compléter': 'To complete',
+  'Fiche du patient complétée.': 'Patient record completed.',
+  '(environ)': '(approx.)',
+  '{} ans': '{} years',
+  'Complément': 'Completion',
+  'Indiquez la date de naissance ou l’âge.':
+      'Enter the date of birth or the age.',
+  'Il reste {} en stock dans ce lot. Sortez d’abord les boîtes, ou corrigez la quantité.':
+      '{} left in stock in this batch. Take the boxes out first, or correct the quantity.',
+  'C’est déjà la quantité en stock.': 'This is already the quantity in stock.',
+  'Des boîtes de ce lot sont réservées : la quantité ne peut pas descendre en dessous.':
+      'Boxes of this batch are reserved: the quantity cannot go below that.',
+  'Quantité corrigée. L’ancien mouvement reste visible dans le registre.':
+      'Quantity corrected. The old movement stays visible in the register.',
+  'Corriger la quantité': 'Correct the quantity',
+  'Motif de la correction': 'Reason for the correction',
+  'Bonne quantité': 'Correct quantity',
+  'Action impossible pour le moment.': 'Action not possible for now.',
   'Compte temporairement verrouillé. Réessayez plus tard.':
       'Account temporarily locked. Try again later.',
   'Comptes actifs visibles': 'Visible active accounts',

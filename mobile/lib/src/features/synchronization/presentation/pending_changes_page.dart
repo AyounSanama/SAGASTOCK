@@ -259,6 +259,7 @@ String operationTitle(OfflineOperation operation) {
               'start' => 'Démarrage',
               'count' => 'Comptage',
               'return' => 'Retour',
+              'complete' => 'Complément',
               'decision' => 'Décision',
               'prepare' => 'Préparation',
               'release' => 'Libération',
@@ -289,7 +290,7 @@ String operationTitle(OfflineOperation operation) {
     // Le volet clinique range patients, ordonnances et remises ensemble :
     // l'adresse d'envoi dit de quoi il s'agit (avant : « clinical »).
     'clinical' => switch (operation.endpoint.split('/').last) {
-      'patients' => 'Patient',
+      'patients' || 'complete' => 'Patient',
       'prescriptions' => 'Ordonnance',
       _ => 'Dispensation',
     },

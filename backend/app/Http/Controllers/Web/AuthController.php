@@ -11,6 +11,7 @@ use App\Models\Permission;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\GovernanceService;
+use App\Services\LoginGuardService;
 use App\Services\UserScopeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,7 +32,7 @@ class AuthController extends Controller
         private UserScopeService $scopes,
         private GovernanceService $governance,
         private AccountCountryService $countries,
-        private \App\Services\LoginGuardService $guard,
+        private LoginGuardService $guard,
     ) {}
 
     /** Montre la page de connexion. */
@@ -51,17 +52,17 @@ class AuthController extends Controller
 
         $data = $request->validate(['login' => ['required', 'string', 'max:190'], 'password' => ['required']]);
         $user = User::where('email', mb_strtolower(trim($data['login'])))->orWhere('username', mb_strtolower(trim($data['login'])))->first();
-        if ($user?->locked_until?->isFuture()) {
-            return back()->withErrors(['login' => 'Compte temporairement verrouillé. Réessayez plus tard.'])->onlyInput('login');
-        }
-        if ($user?->locked_until?->isPast()) {
-            $user->update(['failed_login_attempts' => 0, 'locked_until' => null]);
-            $user->refresh();
+        if ($user && $this->guard->isLocked($user)) {
+            return back()->withErrors(['login' => LoginGuardService::LOCKED_MESSAGE])->onlyInput('login');
         }
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             if ($user) {
-                $this->guard->recordFailure($user);
+                $locked = $this->guard->recordFailure($user);
                 $this->audit->record($request, 'auth.login_failed', $user);
+                // La cinquième erreur : on dit tout de suite que le compte est bloqué.
+                if ($locked) {
+                    return back()->withErrors(['login' => LoginGuardService::LOCKED_MESSAGE])->onlyInput('login');
+                }
             } else {
                 // Personne ne porte ce nom. On ne recopie pas ce qui a été tapé : c'est parfois un mot de passe.
                 $this->audit->record($request, 'auth.unknown_login', null);

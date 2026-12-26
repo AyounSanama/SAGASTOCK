@@ -91,6 +91,9 @@ class ReceiptRefusalTest extends TestCase
         [, , $site] = $this->place('A');
         $author = $this->user('site_admin', 'site', $site->id);
         $chief = $this->user('site_admin', 'site', $site->id);
+        $agent = $this->user('site_user', 'site', $site->id);
+        [, , $elsewhere] = $this->place('B');
+        $stranger = $this->user('site_user', 'site', $elsewhere->id);
         $receipt = $this->receipt($site, $author, 10, 'REC-1');
 
         // Sans vrai motif : refusé par le serveur, et la réception reste un brouillon.
@@ -107,7 +110,9 @@ class ReceiptRefusalTest extends TestCase
         $this->assertSame(0, StockMovement::count());
         $this->assertNotNull($receipt->fresh()->refused_at);
         $this->assertDatabaseHas('audit_logs', ['event' => 'receipt.refused', 'auditable_id' => $receipt->id, 'user_id' => $chief->id]);
-        // La personne qui l'a saisie est prévenue. Pas les autres, et jamais de « nouveau produit ».
+        // La personne qui l'a saisie et les Agents de la FOSA sont prévenus. Jamais une autre FOSA, et jamais de « nouveau produit ».
+        $this->assertSame($this->bell($author), $this->bell($agent));
+        $this->assertSame([], $this->bell($stranger));
         $this->assertSame(['Réception refusée | La réception REC-1 a été refusée. Ouvrez-la pour lire le motif. | /receipts'], $this->bell($author));
         $this->assertSame([], $this->bell($chief));
 

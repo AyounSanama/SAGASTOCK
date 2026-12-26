@@ -104,7 +104,8 @@ class StockNewsTest extends TestCase
         $this->assertSame(['Réception validée | La réception REC-1 a crédité le stock. | /receipts'], $this->bell($author));
         $text = 'Nouveau produit disponible | CSI A : la réception REC-1 ajoute un produit au stock.';
         $this->assertSame(["$text | /stocks"], $this->bell($chief));
-        $this->assertSame(["$text | /stocks"], $this->bell($agent));
+        // L'Agent sait que la réception est validée : un seul message, pas deux.
+        $this->assertSame(['Réception validée | La réception REC-1 a crédité le stock. | /receipts'], $this->bell($agent));
         // L'Admin Projet n'a pas la page Stock : son message ouvre ses rapports.
         $this->assertSame(["$text | /reports"], $this->bell($admin));
         foreach ($silent as $person) {
@@ -116,7 +117,8 @@ class StockNewsTest extends TestCase
         // Tout a été refusé : rien de nouveau dans le stock.
         Sanctum::actingAs($author);
         $this->postJson("$url/{$this->receipt($site, $author, 0, 'REC-2')->id}/validate")->assertOk();
-        $this->assertCount(1, $this->bell($agent));
+        $this->assertCount(2, $this->bell($agent));
+        $this->assertCount(1, $this->bell($chief));
     }
 
     public function test_the_site_receipt_tells_them_too(): void

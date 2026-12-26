@@ -19,6 +19,7 @@ use App\Services\SiteProductScope;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
 use App\Support\FormFields;
+use App\Support\PatientIdentity;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -144,6 +145,37 @@ class DispensationController extends Controller
         }
         $patient->update($data);
         $this->audit->record($request, 'patient.updated', $patient, $old, $patient->fresh()->toArray());
+        return response()->json(['patient' => $patient]);
+    }
+
+    /**
+     * Complète une ancienne fiche : le sexe et l’âge qui manquent.
+     *
+     * Adresse : POST /organizations/{organization}/patients/complete.
+     * Qui : Admin FOSA (droit « patients.manage »).
+     * Téléphone : liste des patients, bouton « Compléter ».
+     * Site : page « Dispensation », bouton « Compléter une fiche ».
+     * Change : le sexe et la date de naissance, seulement s’ils manquent. C’est noté au journal.
+     * Protection : on ne voit que les patients de ses FOSA, sinon « introuvable ». Une valeur déjà écrite n’est
+     *   jamais remplacée.
+     */
+    public function completePatient(Request $request, Organization $organization): JsonResponse
+    {
+        $this->access($request, $organization, 'patients.manage');
+        $id = $request->validate(['patient_id' => ['required', 'uuid']])['patient_id'];
+        $patient = $this->patientQuery($request, $organization)->findOrFail($id);
+        PatientIdentity::prepare($request);
+        $data = PatientIdentity::clean($request->validate(PatientIdentity::rules($request, $patient, complete: true), ['date_of_birth.required' => PatientIdentity::AGE_MESSAGE]));
+        $old = $patient->toArray();
+        if ($patient->date_of_birth === null) {
+            $patient->fill(['date_of_birth' => $data['date_of_birth'], 'date_of_birth_estimated' => $data['date_of_birth_estimated']]);
+        }
+        if (in_array($patient->sex, [null, '', 'unknown'], true)) {
+            $patient->sex = $data['sex'];
+        }
+        $patient->save();
+        $this->audit->record($request, 'patient.updated', $patient, $old, $patient->fresh()->toArray());
+
         return response()->json(['patient' => $patient]);
     }
 
@@ -729,7 +761,9 @@ class DispensationController extends Controller
             $patient?->phone,
         )]);
 
-        return $request->validate([
+        PatientIdentity::prepare($request);
+
+        return PatientIdentity::clean($request->validate([
             'id' => ['nullable', 'uuid', Rule::unique('patients')->ignore($patient?->id)],
             'client_reference' => ['nullable', 'uuid', Rule::unique('patients')->ignore($patient?->id)],
             'site_id' => ['nullable', 'uuid'],
@@ -741,15 +775,14 @@ class DispensationController extends Controller
             ],
             'first_name' => FormFields::name(120),
             'last_name' => FormFields::name(120),
-            'date_of_birth' => FormFields::pastDate('nullable', '1900-01-01'),
-            'sex' => ['nullable', Rule::in(['female', 'male', 'other', 'unknown'])],
+            ...PatientIdentity::rules($request, $patient),
             'phone' => FormFields::phone($patient?->phone),
             'external_identifier' => ['nullable', 'string', 'max:120'],
             'address' => ['nullable', 'string', 'max:1000'],
             'allergies' => ['nullable', 'string', 'max:2000'],
             'clinical_notes' => ['nullable', 'string', 'max:3000'],
             'is_active' => ['sometimes', 'boolean'],
-        ]);
+        ], ['date_of_birth.required' => PatientIdentity::AGE_MESSAGE]));
     }
 
     /** Les patients que la personne a le droit de voir. */

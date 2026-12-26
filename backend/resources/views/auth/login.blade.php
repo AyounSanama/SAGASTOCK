@@ -4,7 +4,7 @@
 <html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 <head>
     {{-- On accepte tous les caractères, comme é, à et ç. --}}
-    <meta charset="utf-8"><x-no-browser-translation />
+    <meta charset="utf-8"><x-no-browser-translation /><x-app-icon />
     {{-- La page s'adapte à la taille de l'écran, même sur un téléphone. --}}
     <meta name="viewport" content="width=device-width,initial-scale=1">
     {{-- Le nom écrit sur l'onglet du navigateur. --}}
@@ -15,6 +15,8 @@
     @include('components.assets')
     {{-- Microsoft Edge ajoute tout seul un "œil" qui montre le mot de passe : on le cache. --}}
     <style>#password::-ms-reveal{display:none}</style>
+    {{-- Le message est déjà écrit en haut de la carte : on ne le répète pas sous la case. --}}
+    <style>#login-error{display:none}</style>
 </head>
 <body class="auth-page">
 {{-- La carte blanche au milieu de l'écran. --}}

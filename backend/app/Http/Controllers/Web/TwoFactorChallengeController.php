@@ -43,10 +43,10 @@ class TwoFactorChallengeController extends Controller
         if (! $guard->codeIsValid($user, $data['code'])) {
             $audit->record($request, 'auth.two_factor_failed', $user);
             // Trop d'erreurs : la porte est fermée, on recommence depuis le début.
-            if ($user->locked_until?->isFuture()) {
+            if ($guard->isLocked($user)) {
                 $request->session()->forget(self::SESSION_KEY);
 
-                return redirect()->route('login')->withErrors(['login' => 'Compte temporairement verrouillé. Réessayez plus tard.']);
+                return redirect()->route('login')->withErrors(['login' => LoginGuardService::LOCKED_MESSAGE]);
             }
 
             return back()->withErrors(['code' => 'Code incorrect ou déjà utilisé.']);

@@ -5,10 +5,10 @@
 <!DOCTYPE html>
 <html lang="fr" translate="no" class="notranslate">
 <head>
-<meta charset="utf-8"><x-no-browser-translation />
+<meta charset="utf-8"><x-no-browser-translation /><x-app-icon />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ $filename }}</title>
-<link rel="icon" href="{{ asset('images/pharmacare-logo-rapport.png') }}">
+
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500;600&display=swap">
 <style>
 body{margin:0;background:#F7F8F5;font-family:Inter,system-ui,sans-serif;color:#1F2937}

@@ -15,7 +15,9 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/access/application_access.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/stock_service.dart';
+import 'batches_page.dart' show confirmBatchArchive, openBatchForm;
 import 'quarantines.dart';
+import 'stock_line_actions.dart';
 import 'stock_movement_form.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
@@ -24,7 +26,10 @@ import '../../../core/localization/app_texts.dart';
 
 /// La page du stock.
 class StocksPage extends StatefulWidget {
-  const StocksPage({super.key});
+  const StocksPage({this.service, super.key});
+
+  /// Donné seulement par les tests.
+  final StockService? service;
 
   @override
   State<StocksPage> createState() => _StocksPageState();
@@ -32,7 +37,7 @@ class StocksPage extends StatefulWidget {
 
 /// Ce que « StocksPage » retient pendant qu'on s'en sert.
 class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
-  final _service = StockService();
+  late final StockService _service = widget.service ?? StockService();
   final _search = TextEditingController();
   List<Map<String, dynamic>> _organizations = [];
   List<Map<String, dynamic>> _balances = [];
@@ -85,6 +90,118 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
 
   /// Dit si la personne peut corriger le stock.
   bool get _canAdjust => ApplicationAccess.allows(_user, 'stocks.adjust');
+
+  /// Dit si la personne peut modifier et archiver un lot.
+  bool get _canEditBatch => ApplicationAccess.allows(_user, 'batches.manage');
+
+  /// Dit si la personne peut corriger une quantité, comme sur le site.
+  bool get _canCorrect =>
+      _canAdjust && ApplicationAccess.allows(_user, 'stocks.manage');
+
+  /// Montre un petit message en bas.
+  void _say(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(tr(text))));
+  }
+
+  /// La phrase du serveur, ou une phrase simple.
+  String _refusal(Object error) =>
+      (error is DioException ? stockServerError(error.response?.data) : null) ??
+      'Action impossible pour le moment.';
+
+  /// Fait ce que la personne a choisi dans le menu d'une ligne.
+  Future<void> _lineAction(Map<String, dynamic> line, StockLineAction action) =>
+      switch (action) {
+        StockLineAction.edit => _editBatch(line),
+        StockLineAction.correct => _correct(line),
+        StockLineAction.archive => _archiveBatch(line),
+      };
+
+  /// Modifie le lot de cette ligne.
+  Future<void> _editBatch(Map<String, dynamic> line) async {
+    final organizationId = _organizationId!, batchId = '${line['batch_id']}';
+    try {
+      final sent = await openBatchForm(
+        context,
+        service: _service,
+        organizationId: organizationId,
+        batch: {
+          ...?(line['batch'] as Map?)?.cast<String, dynamic>(),
+          'product': line['product'],
+        },
+      );
+      if (sent == null) return;
+      if (!sent) await _service.showEditedBatch(organizationId, batchId);
+      _say(
+        sent
+            ? 'Lot mis à jour.'
+            : 'Lot enregistré, en attente de synchronisation.',
+      );
+    } catch (error) {
+      _say(_refusal(error));
+      return;
+    }
+    await _loadStocks();
+  }
+
+  /// Écrit la bonne quantité, avec un motif.
+  Future<void> _correct(Map<String, dynamic> line) async {
+    var sent = true;
+    final saved = await showAppFormSheet<bool>(
+      context: context,
+      title: 'Corriger la quantité',
+      description:
+          '${line['product']?['name'] ?? ''} · ${batchName(line['batch'])} · ${_quantityText(line['theoretical_quantity'])}',
+      builder: (_) => StockCorrectionForm(
+        balance: line,
+        refusal: _refusal,
+        onSubmit: (quantity, reason) async {
+          sent = await _service.correctQuantity(
+            _organizationId!,
+            balance: line,
+            quantity: quantity,
+            reason: reason,
+          );
+        },
+      ),
+    );
+    if (saved != true) return;
+    _say(
+      sent
+          ? 'Quantité corrigée. L’ancien mouvement reste visible dans le registre.'
+          : 'Enregistré sur le téléphone, sera synchronisé.',
+    );
+    await _loadStocks();
+  }
+
+  /// Range le lot aux archives, seulement s'il est vide.
+  Future<void> _archiveBatch(Map<String, dynamic> line) async {
+    final left = double.tryParse('${line['theoretical_quantity']}') ?? 0;
+    if (left > 0) {
+      showRefusal(
+        context,
+        'Il reste ${frenchQuantity(left)} en stock dans ce lot. Sortez d’abord les boîtes, ou corrigez la quantité.',
+      );
+      return;
+    }
+    if (!await confirmBatchArchive(context)) return;
+    final organizationId = _organizationId!, batchId = '${line['batch_id']}';
+    try {
+      final sent = await _service.archiveBatch(organizationId, batchId);
+      if (!sent) await _service.hideArchivedBatch(organizationId, batchId);
+      _say(
+        sent
+            ? 'Lot archivé.'
+            : 'Action enregistrée, en attente de synchronisation.',
+      );
+    } catch (error) {
+      if (mounted) showRefusal(context, _refusal(error));
+      return;
+    }
+    await _loadStocks();
+  }
 
   /// Corrige une erreur, après confirmation.
   Future<void> _compensate(Map<String, dynamic> movement) => _withReason(
@@ -599,34 +716,12 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                 )
               else
                 for (final balance in visibleBalances)
-                  Card(
-                    // Un peu d'air entre deux cartes.
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.medication_outlined),
-                      ),
-                      title: Text(
-                        '${balance['product']?['name'] ?? 'Produit'}',
-                      ),
-                      subtitle: Text(
-                        '${balance['site']?['name'] ?? 'Site'} · Lot ${batchName(balance['batch'])}\n'
-                        'Expiration : ${frenchDateText(balance['batch']?['expires_on'])}',
-                      ),
-                      isThreeLine: true,
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            _quantityText(balance['available_quantity']),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 17,
-                            ),
-                          ),
-                          const Text('disponible'),
-                        ],
-                      ),
+                  _StockLine(
+                    balance: balance,
+                    menu: StockLineMenu(
+                      canEdit: _canEditBatch,
+                      canCorrect: _canCorrect,
+                      onSelected: (action) => _lineAction(balance, action),
                     ),
                   ),
               const SizedBox(height: 20),
@@ -718,6 +813,67 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                   ),
                 ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Une ligne de stock : le médicament, ce qui reste et le menu en haut ; le lot
+/// en dessous, sur toute la largeur.
+class _StockLine extends StatelessWidget {
+  const _StockLine({required this.balance, required this.menu});
+
+  final Map<String, dynamic> balance;
+  final Widget menu;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = Theme.of(context).textTheme;
+    return Card(
+      // Un peu d'air entre deux cartes.
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const CircleAvatar(child: Icon(Icons.medication_outlined)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    '${balance['product']?['name'] ?? 'Produit'}',
+                    style: texts.titleMedium,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  children: [
+                    Text(
+                      _quantityText(balance['available_quantity']),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 17,
+                      ),
+                    ),
+                    Text('disponible', style: texts.bodySmall),
+                  ],
+                ),
+                menu,
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              [
+                '${balance['site']?['name'] ?? 'Site'} · Lot ${batchName(balance['batch'])}\n'
+                    'Expiration : ${frenchDateText(balance['batch']?['expires_on'])}',
+                if (balance['waiting'] == true) tr('En attente d’envoi'),
+              ].join('\n'),
+              style: texts.bodyMedium,
+            ),
           ],
         ),
       ),

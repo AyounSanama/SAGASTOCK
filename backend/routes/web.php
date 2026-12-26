@@ -36,11 +36,11 @@ Route::get('/', function () {
 Route::get('/langue/en', \App\Http\Controllers\Web\EnglishTextsController::class)->withoutMiddleware('web')->name('language.en');
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'create'])->name('login');
-    // S-09 : 6 essais par minute et par adresse IP (en plus du verrou par compte).
-    Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:6,1')->name('login.store');
-    // La deuxième porte : le code du téléphone (6 essais par minute).
+    // S-09 : 60 essais par minute pour un même réseau (en plus du verrou par compte, après 5 erreurs).
+    Route::post('/login', [AuthController::class, 'store'])->middleware('throttle:login')->name('login.store');
+    // La deuxième porte : le code du téléphone (mêmes 5 erreurs, même limite par réseau).
     Route::get('/two-factor-challenge', [\App\Http\Controllers\Web\TwoFactorChallengeController::class, 'create'])->name('two-factor.challenge');
-    Route::post('/two-factor-challenge', [\App\Http\Controllers\Web\TwoFactorChallengeController::class, 'store'])->middleware('throttle:6,1')->name('two-factor.verify');
+    Route::post('/two-factor-challenge', [\App\Http\Controllers\Web\TwoFactorChallengeController::class, 'store'])->middleware('throttle:login')->name('two-factor.verify');
     Route::get('/forgot-password', [PasswordResetController::class, 'request'])->name('password.request');
     Route::post('/forgot-password', [PasswordResetController::class, 'email'])->name('password.email');
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');
@@ -268,12 +268,14 @@ Route::middleware('auth')->group(function () {
     Route::get('/organizations/{organization}/stocks/movements/create', [StockController::class, 'createMovement'])->name('organizations.stocks.movements.create');
     Route::post('/organizations/{organization}/stocks/movements', [StockController::class, 'storeMovement'])->name('organizations.stocks.movements.store');
     Route::post('/organizations/{organization}/stocks/movements/{movement}/compensate', [StockController::class, 'compensate'])->name('organizations.stocks.movements.compensate');
+    Route::post('/organizations/{organization}/stocks/balances/{balance}/correct', [StockController::class, 'correct'])->name('organizations.stocks.balances.correct');
     Route::post('/organizations/{organization}/stocks/transfers', [StockController::class, 'storeTransfer'])->name('organizations.stocks.transfers.store');
     Route::post('/organizations/{organization}/stocks/transfers/{transfer}/dispatch', [StockController::class, 'dispatchTransfer'])->name('organizations.stocks.transfers.dispatch');
     Route::post('/organizations/{organization}/stocks/transfers/{transfer}/receive', [StockController::class, 'receiveTransfer'])->name('organizations.stocks.transfers.receive');
     Route::post('/organizations/{organization}/stocks/holds', [StockController::class, 'storeHold'])->name('organizations.stocks.holds.store');
     Route::post('/organizations/{organization}/stocks/holds/{hold}/release', [StockController::class, 'releaseHold'])->name('organizations.stocks.holds.release');
     Route::post('/organizations/{organization}/patients', [DispensationController::class, 'storePatient'])->name('organizations.patients.store');
+    Route::post('/organizations/{organization}/patients/complete', [DispensationController::class, 'completePatient'])->name('organizations.patients.complete');
     Route::post('/organizations/{organization}/prescriptions', [DispensationController::class, 'storePrescription'])->name('organizations.prescriptions.store');
     Route::post('/organizations/{organization}/prescriptions/{prescription}/validate', [DispensationController::class, 'validatePrescription'])->name('organizations.prescriptions.validate');
     Route::post('/organizations/{organization}/dispensations', [DispensationController::class, 'storeDispensation'])->name('organizations.dispensations.store');

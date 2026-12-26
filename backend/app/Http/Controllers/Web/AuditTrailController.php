@@ -29,7 +29,7 @@ class AuditTrailController extends Controller
         $tab = $filters['tab'] ?? 'all';
         unset($filters['tab']);
         // Les comptes que cette personne peut voir et dont la porte est fermée, ou qui sont désactivés.
-        $blocked = LoginGuardService::lockedOrDisabledCoordination($scopes->users($request->user(), User::query()))->with('roles', 'organization:id,name')->orderBy('name')->get();
+        $blocked = LoginGuardService::withLockTime(LoginGuardService::lockedOrDisabledCoordination($scopes->users($request->user(), User::query()))->select('users.*'))->with('roles', 'organization:id,name')->orderBy('name')->get();
         $alerts = $suspicious->alerts($request->user());
 
         return view('security.audit', [

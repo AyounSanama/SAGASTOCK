@@ -32,4 +32,19 @@ class BrowserTranslationTest extends TestCase
         $this->assertStringContainsString('translate="no"', $html);
         $this->assertSame(1, substr_count($html, '<meta name="google" content="notranslate">'));
     }
+
+    /** Chaque page complète porte le logo PharmaCare sur son onglet, et les images existent. */
+    public function test_every_full_page_has_the_application_icon(): void
+    {
+        foreach (File::allFiles(resource_path('views')) as $page) {
+            if (str_contains($page->getContents(), '<html')) {
+                $this->assertStringContainsString('<x-app-icon />', $page->getContents(), $page->getFilename());
+            }
+        }
+        $this->get('/login')->assertOk()->assertSee('images/icone-32.png', false);
+        foreach ([32, 180, 192] as $size) {
+            $this->assertSame([$size, $size], array_slice(getimagesize(public_path("images/icone-$size.png")), 0, 2));
+        }
+        $this->assertGreaterThan(0, filesize(public_path('favicon.ico')));
+    }
 }

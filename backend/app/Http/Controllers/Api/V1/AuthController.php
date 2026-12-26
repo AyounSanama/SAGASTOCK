@@ -42,7 +42,8 @@ class AuthController extends Controller
      * Téléphone : page « Connexion », bouton « Se connecter ».
      * Site : même contrôle sur la page « Connexion ».
      * Change : une clé d’entrée (jeton) est donnée à ce téléphone pour 30 jours. L’entrée est notée au journal.
-     * Protection : 6 essais par minute. Trop d’erreurs bloquent le compte. Le même message sort si le nom ou le
+     * Protection : 5 erreurs bloquent le compte, jusqu’à ce qu’un responsable le débloque. 60 essais par minute
+     *   pour un même réseau, contre les robots. Le même message sort si le nom ou le
      *   mot de passe est faux. Code en plus si la double authentification est allumée. Un appareil révoqué ne
      *   rentre plus.
      */
@@ -65,17 +66,17 @@ class AuthController extends Controller
         $user = User::where('email', mb_strtolower(trim($login)))
             ->orWhere('username', mb_strtolower(trim($login)))
             ->first();
-        if ($user?->locked_until?->isFuture()) {
-            throw ValidationException::withMessages(['login' => ['Compte temporairement verrouillé. Réessayez plus tard.']]);
-        }
-        if ($user?->locked_until?->isPast()) {
-            $user->update(['failed_login_attempts' => 0, 'locked_until' => null]);
-            $user->refresh();
+        if ($user && $this->guard->isLocked($user)) {
+            throw ValidationException::withMessages(['login' => [LoginGuardService::LOCKED_MESSAGE]]);
         }
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             if ($user) {
-                $this->guard->recordFailure($user);
+                $locked = $this->guard->recordFailure($user);
                 $this->audit->record($request, 'auth.login_failed', $user);
+                // La cinquième erreur : on dit tout de suite que le compte est bloqué.
+                if ($locked) {
+                    throw ValidationException::withMessages(['login' => [LoginGuardService::LOCKED_MESSAGE]]);
+                }
             } else {
                 // Personne ne porte ce nom. On ne recopie pas ce qui a été tapé : c'est parfois un mot de passe.
                 $this->audit->record($request, 'auth.unknown_login', null);
@@ -108,7 +109,7 @@ class AuthController extends Controller
             }
             if (! $this->guard->codeIsValid($user, $data['two_factor_code'])) {
                 $this->audit->record($request, 'auth.two_factor_failed', $user);
-                throw ValidationException::withMessages(['two_factor_code' => ['Code incorrect ou déjà utilisé.']]);
+                throw ValidationException::withMessages(['two_factor_code' => [$this->guard->isLocked($user) ? LoginGuardService::LOCKED_MESSAGE : 'Code incorrect ou déjà utilisé.']]);
             }
         }
         // Un appareil ne doit jamais conserver simultanément les jetons de

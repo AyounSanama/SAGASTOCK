@@ -58,6 +58,89 @@ class StockService {
         'offline_stock_balances_$organizationId',
       );
 
+  /// Change une ligne du stock gardé sur le téléphone, en attendant le réseau.
+  /// Rendre « nul » enlève la ligne.
+  Future<void> _changeKeptBalance(
+    String organizationId,
+    bool Function(Map<String, dynamic> line) isIt,
+    Map<String, dynamic>? Function(Map<String, dynamic> line) change,
+  ) async {
+    final collection = 'offline_stock_balances_$organizationId';
+    final lines = await _repository.localList(
+      collection: collection,
+      organizationId: organizationId,
+    );
+    await _repository.cacheList(
+      collection: collection,
+      organizationId: organizationId,
+      values: [for (final line in lines) ?(isIt(line) ? change(line) : line)],
+    );
+  }
+
+  /// Met la bonne quantité sur une ligne de stock : un mouvement est ajouté
+  /// pour la différence. Rend faux si cela attend le réseau : la ligne montre
+  /// déjà la nouvelle quantité.
+  Future<bool> correctQuantity(
+    String organizationId, {
+    required Map<String, dynamic> balance,
+    required double quantity,
+    required String reason,
+  }) async {
+    double read(String name) => double.tryParse('${balance[name] ?? ''}') ?? 0;
+    // Quatre chiffres après la virgule, comme le serveur.
+    final gap = double.parse(
+      (quantity - read('theoretical_quantity')).toStringAsFixed(4),
+    );
+    final sent = await createMovement(
+      organizationId,
+      siteId: '${balance['site_id']}',
+      batchId: '${balance['batch_id']}',
+      movementType: gap > 0 ? 'adjustment_in' : 'adjustment_out',
+      quantity: gap.abs(),
+      reason: reason,
+    );
+    if (!sent) {
+      await _changeKeptBalance(
+        organizationId,
+        (line) => line['id'] == balance['id'],
+        (line) => {
+          ...line,
+          'theoretical_quantity': quantity.toStringAsFixed(4),
+          'available_quantity': (quantity - read('reserved_quantity'))
+              .toStringAsFixed(4),
+          'waiting': true,
+        },
+      );
+    }
+    return sent;
+  }
+
+  /// Le lot a été modifié sans Internet : ses lignes de stock le montrent.
+  Future<void> showEditedBatch(String organizationId, String batchId) async {
+    final edited = (await _repository.localList(
+      collection: batchListKey(organizationId),
+      organizationId: organizationId,
+    )).where((batch) => '${batch['id']}' == batchId).firstOrNull;
+    if (edited == null) return;
+    await _changeKeptBalance(
+      organizationId,
+      (line) => '${line['batch_id']}' == batchId,
+      (line) => {
+        ...line,
+        'batch': {...?line['batch'] as Map?, ...edited},
+        'waiting': true,
+      },
+    );
+  }
+
+  /// Le lot a été archivé sans Internet : ses lignes vides quittent la liste.
+  Future<void> hideArchivedBatch(String organizationId, String batchId) =>
+      _changeKeptBalance(
+        organizationId,
+        (line) => '${line['batch_id']}' == batchId,
+        (_) => null,
+      );
+
   /// Les entrées et les sorties.
   Future<List<Map<String, dynamic>>> movements(String organizationId) async {
     return _cachedList(

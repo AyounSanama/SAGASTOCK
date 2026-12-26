@@ -8,6 +8,7 @@ use App\Models\Organization;
 use App\Models\OrganizationEffectiveConfiguration;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\Backup\BackupStatus;
 use App\Services\DashboardService;
 use App\Services\GovernanceService;
 use App\Services\StockAnalysisService;
@@ -49,6 +50,8 @@ class DashboardController extends Controller
                     'compliance' => $configurationTotal > 0 ? (int) round(($syncedTotal / $configurationTotal) * 100) : 0,
                 ],
                 'interventions' => $interventions,
+                // La date des dernières sauvegardes, et les alertes.
+                'backups' => app(BackupStatus::class)->forSago(),
             ]);
         }
         // AM-172 : tableau de bord de la Coordination (maquette Coordination 07).

@@ -13,6 +13,7 @@ import 'dart:typed_data';
 import '../../../core/files/photo_vault.dart';
 import '../../../core/access/application_access.dart';
 import '../../../core/access/session_scope.dart';
+import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
@@ -22,6 +23,8 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../data/clinical_supply_service.dart';
 import '../data/dispensation_draft.dart';
+import '../data/patient_identity.dart';
+import 'patient_identity_fields.dart';
 import '../../stocks/presentation/stocks_page.dart' show frenchQuantity;
 import '../../auth/data/auth_service.dart';
 import '../../../core/widgets/app_select_field.dart';
@@ -37,7 +40,7 @@ class ClinicalSupplyPage extends StatefulWidget {
 
 /// Ce que « ClinicalSupplyPage » retient pendant qu'on s'en sert.
 class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, RefreshAfterSync {
   final service = ClinicalSupplyService();
   late final TabController tabs;
   List<Map<String, dynamic>> patients = [],
@@ -62,6 +65,8 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     tabs.addListener(() {
       if (!tabs.indexIsChanging && mounted) setState(() {});
     });
+    // Ce qui attendait est parti : la page se met à jour, sans roue qui tourne.
+    refreshAfterSync(service.waiting(), () => _load(spinner: false));
     _init();
   }
 
@@ -102,9 +107,9 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
   }
 
   /// Charge ce que l'écran doit montrer.
-  Future<void> _load() async {
+  Future<void> _load({bool spinner = true}) async {
     if (organizationId == null) return;
-    if (mounted) setState(() => loading = true);
+    if (mounted && spinner) setState(() => loading = true);
     try {
       final v = await Future.wait([
         service.patients(organizationId!),
@@ -219,6 +224,66 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
         serverError = 'Enregistrement impossible. Réessayez.';
       }
     }
+  }
+
+  /// Complète une ancienne fiche : le sexe et l'âge qui manquent.
+  Future<void> completePatient(Map<String, dynamic> patient) async {
+    Map<String, dynamic>? previous;
+    String? serverError;
+    while (true) {
+      if (!mounted || organizationId == null) return;
+      final typed = previous, errorText = serverError;
+      final data = await showAppFormSheet<Map<String, dynamic>>(
+        context: context,
+        title: 'Compléter une fiche',
+        description: '${patient['last_name']} ${patient['first_name']}',
+        builder: (_) => CompletePatientForm(
+          patient: patient,
+          initial: typed,
+          serverError: errorText,
+        ),
+      );
+      if (data == null) return;
+      try {
+        final synced = await service.completePatient(
+          organizationId!,
+          '${patient['id']}',
+          data,
+        );
+        message(
+          synced
+              ? 'Fiche du patient complétée.'
+              : 'Action conservée hors connexion et à synchroniser.',
+        );
+        await _load();
+        return;
+      } on DioException catch (e) {
+        previous = data;
+        serverError = apiErrorText(e);
+      }
+    }
+  }
+
+  /// La deuxième ligne d'un patient : son sexe, son âge et son code.
+  String patientLine(Map<String, dynamic> p) {
+    final incomplete = PatientIdentity.isIncomplete(p);
+    final sex = switch (p['sex']) {
+      'female' => 'Féminin',
+      'male' => 'Masculin',
+      _ => 'Autre',
+    };
+    return [
+      '${p['code']}',
+      if (incomplete)
+        tr('À compléter')
+      else
+        '${tr(sex)}, ${tr(PatientIdentity.ageText(p['date_of_birth']))}'
+            '${p['date_of_birth_estimated'] == true ? ' ${tr('(environ)')}' : ''}',
+      if (p['offline_pending'] == true)
+        tr('En attente d’envoi')
+      else
+        '${p['phone'] ?? tr('Sans téléphone')}',
+    ].join(' · ');
   }
 
   /// Ouvre le formulaire d'une ordonnance.
@@ -388,11 +453,13 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                     '${p['last_name']} ${p['first_name']}',
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
-                  subtitle: Text(
-                    p['offline_pending'] == true
-                        ? '${p['code']} · En attente d’envoi'
-                        : '${p['code']} · ${p['phone'] ?? 'Sans téléphone'}',
-                  ),
+                  subtitle: Text(patientLine(p)),
+                  trailing: PatientIdentity.isIncomplete(p) && _canAdd(0)
+                      ? AppButton.text(
+                          label: 'Compléter',
+                          onPressed: () => completePatient(p),
+                        )
+                      : null,
                 ),
               );
             },
@@ -1376,9 +1443,8 @@ class _PatientFormState extends State<PatientForm> {
       first = TextEditingController(text: _text('first_name')),
       last = TextEditingController(text: _text('last_name')),
       phone = TextEditingController(text: _text('phone')),
-      birth = TextEditingController(text: _text('date_of_birth')),
       allergies = TextEditingController(text: _text('allergies'));
-  late String? sex = _text('sex');
+  late final identity = PatientIdentityAnswer(_start);
 
   /// Lit une valeur déjà écrite, ou rien.
   String? _text(String name) => _start[name] == null ? null : '${_start[name]}';
@@ -1394,8 +1460,7 @@ class _PatientFormState extends State<PatientForm> {
           'first_name': AccountFields.tidy(first.text),
           'last_name': AccountFields.tidy(last.text),
           'phone': ?AccountFields.tidyOrNull(phone.text),
-          if (birth.text.isNotEmpty) 'date_of_birth': birth.text,
-          if (sex != null) 'sex': sex,
+          ...identity.toJson(),
           'allergies': ?AccountFields.tidyOrNull(allergies.text),
         });
       }
@@ -1404,26 +1469,7 @@ class _PatientFormState extends State<PatientForm> {
       field(code, 'Code patient', check: FormFields.code),
       field(last, 'Nom', check: _personName),
       field(first, 'Prénom', check: _personName),
-      AppSelectField<String>(
-        initialValue: sex,
-        decoration: const InputDecoration(labelText: 'Sexe'),
-        items: const [
-          DropdownMenuItem(value: 'female', child: Text('Féminin')),
-          DropdownMenuItem(value: 'male', child: Text('Masculin')),
-          DropdownMenuItem(value: 'other', child: Text('Autre')),
-        ],
-        onChanged: (v) => sex = v,
-      ),
-      // La date de naissance se choisit au calendrier (avant : à taper en
-      // « AAAA-MM-JJ », une erreur faisait perdre la saisie ; vu le 22/12/2026).
-      AppDateField(
-        label: 'Date de naissance',
-        value: birth.text,
-        firstDate: DateTime(1900),
-        lastDate: DateTime.now(),
-        initialPickerDate: DateTime(DateTime.now().year - 30),
-        onChanged: (v) => birth.text = v,
-      ),
+      PatientIdentityFields(answer: identity),
       field(
         phone,
         'Téléphone',
@@ -1433,6 +1479,45 @@ class _PatientFormState extends State<PatientForm> {
       ),
       field(allergies, 'Allergies connues', required: false),
     ],
+  );
+}
+
+/// Compléter une ancienne fiche : seulement le sexe et l'âge.
+class CompletePatientForm extends StatefulWidget {
+  const CompletePatientForm({
+    required this.patient,
+    this.initial,
+    this.serverError,
+    super.key,
+  });
+
+  final Map<String, dynamic> patient;
+
+  /// Ce que la personne avait déjà écrit.
+  final Map<String, dynamic>? initial;
+  final String? serverError;
+
+  @override
+  State<CompletePatientForm> createState() => _CompletePatientFormState();
+}
+
+/// Ce que « CompletePatientForm » retient pendant qu'on s'en sert.
+class _CompletePatientFormState extends State<CompletePatientForm> {
+  final _key = GlobalKey<FormState>();
+  late final _identity = PatientIdentityAnswer(
+    widget.initial ?? widget.patient,
+  );
+
+  @override
+  Widget build(BuildContext context) => FormBody(
+    keyForm: _key,
+    message: widget.serverError,
+    onSave: () {
+      if (_key.currentState!.validate()) {
+        Navigator.pop(context, _identity.toJson());
+      }
+    },
+    children: [PatientIdentityFields(answer: _identity)],
   );
 }
 
@@ -1480,6 +1565,11 @@ class _PrescriptionFormState extends State<PrescriptionForm> {
       dosage = TextEditingController(text: _text(_line, 'dosage')),
       frequency = TextEditingController(text: _text(_line, 'frequency')),
       duration = TextEditingController(text: _text(_line, 'duration'));
+
+  /// La date écrite sur l'ordonnance : aujourd'hui, ou un jour passé.
+  late String written =
+      _text(_start, 'prescribed_on') ?? isoDateText(DateTime.now());
+
   late String? patient = _text(_start, 'patient_id'),
       site = _text(_start, 'site_id'),
       product = _text(_line, 'product_id');
@@ -1493,7 +1583,7 @@ class _PrescriptionFormState extends State<PrescriptionForm> {
           'patient_id': patient,
           'site_id': site,
           'reference': AccountFields.tidy(ref.text),
-          'prescribed_on': DateTime.now().toIso8601String().substring(0, 10),
+          'prescribed_on': written,
           'prescriber_name': AccountFields.tidy(doctor.text),
           'items': [
             {
@@ -1524,6 +1614,24 @@ class _PrescriptionFormState extends State<PrescriptionForm> {
         (v) => '${v['name']}',
       ),
       field(ref, 'Référence', check: (v) => FormFields.label(v, max: 80)),
+      AppDateField(
+        label: 'Date de l’ordonnance',
+        value: written,
+        firstDate: DateTime(2000),
+        lastDate: DateTime.now(),
+        required: true,
+        onChanged: (v) => setState(() => written = v),
+      ),
+      // Une vieille ordonnance est acceptée, mais on le fait remarquer.
+      if (PatientIdentity.isOldPrescription(written))
+        Text(
+          tr('Attention : cette ordonnance a plus de 3 mois.'),
+          key: const ValueKey('old-prescription'),
+          style: TextStyle(
+            color: AppColors.warningText,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       field(
         doctor,
         'Prescripteur',
@@ -1748,6 +1856,7 @@ Widget field(
           ? tr('Champ obligatoire.')
           : null,
 );
+
 /// Une liste où l’on choisit une seule réponse.
 Widget drop(
   String label,

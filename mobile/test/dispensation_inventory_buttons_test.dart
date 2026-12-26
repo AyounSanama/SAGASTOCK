@@ -170,6 +170,16 @@ void main() {
         find.widgetWithText(TextFormField, 'Prénom'),
         'Alice',
       );
+      for (final (list, answer) in [
+        ('Sexe', 'Féminin'),
+        ('La date de naissance', 'L’âge en années'),
+      ]) {
+        await tester.tap(find.text(list).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(answer).last);
+        await tester.pumpAndSettle();
+      }
+      await tester.enterText(find.byKey(const ValueKey('patient-age')), '30');
       await tester.ensureVisible(find.text('Enregistrer'));
       await tester.tap(find.text('Enregistrer'));
       await tester.pumpAndSettle();

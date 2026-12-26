@@ -7,6 +7,7 @@ use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProductStandardMapping;
 use App\Models\Project;
+use App\Models\StandardList;
 use App\Models\StandardListVersion;
 use Illuminate\Support\Collection;
 
@@ -98,6 +99,25 @@ class StandardListGenerationService
 
         return ! $same($published->target_population_ids, $current['target_population_ids'])
             || (empty($published->laboratory_exam_ids) && ! $same($published->pathology_ids, $current['pathology_ids']));
+    }
+
+    /**
+     * Où en est la liste d'un projet : « draft » (un brouillon attend), « outdated » (la configuration a changé),
+     * « current » (à jour), « none » (sans liste) ou « unconfigured » (projet pas encore configuré).
+     */
+    public function stateOf(Project $project, ?StandardList $list): string
+    {
+        $versions = $list?->versions->sortByDesc('version_number');
+        // Un brouillon plus vieux que la version en vigueur n'attend plus personne.
+        if ($versions?->first()?->status === 'draft') {
+            return 'draft';
+        }
+        $published = $versions?->firstWhere('status', 'published');
+        if ($published) {
+            return $this->needsRegeneration($project, $published) ? 'outdated' : 'current';
+        }
+
+        return $this->configuration->choices($project) === [] ? 'unconfigured' : 'none';
     }
 
     /** La photo des réglages, gardée avec chaque version (vide si le projet n'est pas réglé). */

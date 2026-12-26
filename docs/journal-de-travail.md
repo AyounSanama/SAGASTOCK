@@ -1998,3 +1998,144 @@ Demandé par le porteur (« Non masque cela pour le moment »). **En service. Pa
 ## 26/12/2026 : envoi sur GitHub
 
 Demandé par le porteur. Lots C1, C2, R1, A1 à A6, E1 à E5, corrections de l’anglais et kits masqués : tout est dans le même envoi (les mentions « pas encore sur Git » plus haut datent d’avant). Vérifié avant : aucun mot de passe, aucune clé, aucune base, aucun vrai patient.
+
+## 26/12/2026 : décisions du porteur pour la V1
+
+- Commandes et transferts entre sites : **dans la V1**.
+- Retirer un article pour une seule FOSA, et accepter un article hors liste : **oui**.
+- Âge et sexe du patient : **obligatoires**. Ordonnance avec une date passée : **acceptée**.
+- Corriger un inventaire refusé au lieu de le refaire : **oui**. Retour de médicaments sur le téléphone : **oui**.
+- E-mails et rapports : ils **restent en français**.
+- Connexion : autant de personnes d'une FOSA qu'on veut en même temps. Par compte, 5 essais ; au-delà le compte est bloqué, et l'Admin Coordination le débloque dans ses Paramètres.
+- Copie 2 des sauvegardes : **OneDrive**.
+
+Chaque décision sera un lot à part, lancé par le porteur.
+
+## 26/12/2026 : lot S1, les sauvegardes automatiques
+
+**En service. Validé par le porteur le 26/12/2026. Pas sur Git.** Il a écrit son mot de passe ; première vraie copie le 26/12/2026 à 01:33, rouverte sans erreur (14 comptes), identique dans les deux dossiers.
+
+**FAIT**
+- Une nouvelle pièce Docker, `sauvegarde` : elle regarde toutes les 10 minutes si la dernière copie a plus de 4 heures. Sinon elle vérifie que la copie 2 est bien là.
+- Dans la copie : la base, les photos d'ordonnances et les logos, dans un seul fichier chiffré. Il est rouvert et contrôlé tout de suite.
+- Copie 1 : `C:\Users\ayoun\PharmaCare-Sauvegardes`. Copie 2 : `C:\Users\ayoun\OneDrive\PharmaCare-Sauvegardes`.
+- Rangement : tout 2 jours, une par jour 30 jours, une par mois 12 mois. Les copies « manuelle » et « avant-restauration » restent toujours, et la toute dernière aussi.
+- Sago voit les deux dates et les alertes en rouge sur son tableau de bord.
+- Trois commandes, à lancer dans le dossier du projet :
+  - liste : `docker compose exec sauvegarde php artisan pharmacare:restaurer`
+  - copie à la main : `docker compose exec sauvegarde php artisan pharmacare:sauvegarder --manuelle`
+  - remise en place : `docker compose exec sauvegarde php artisan pharmacare:restaurer NOM-DU-FICHIER` (il faut écrire RESTAURER ; `--verifier` contrôle sans rien changer).
+
+**TESTS** : 634 du serveur, dont 12 nouveaux. Essai réel sur une base d'essai : copie, dégâts volontaires, restauration ; la base revenue a la même empreinte qu'avant.
+
+**PAS TESTÉ** : l'arrivée du fichier sur le site OneDrive (PharmaCare voit le dossier, pas l'envoi) ; la carte de Sago à l'écran.
+
+**À SAVOIR**
+- Une restauration efface du site ce qui a été saisi après la copie. Ce qu'un téléphone avait déjà envoyé après cette copie n'est pas renvoyé tout seul.
+- Le mot de passe doit aussi être gardé ailleurs que sur cet ordinateur. Sans lui, OneDrive ne sert à rien.
+- Une copie faite avec un ancien mot de passe s'ouvre avec l'ancien (`--autre-mot-de-passe`).
+
+## 26/12/2026 : nouvelle présentation des listes standard
+
+Maquettes acceptées par le porteur (« Oui, code les deux »). **En service. Validé par le porteur le 26/12/2026. Pas essayé à l'écran par Claude. Pas sur Git.**
+
+**FAIT**
+- Page de la Coordination : quatre compteurs qui filtrent, une recherche, un état clair par projet (brouillon à valider, à mettre à jour, sans liste, à jour) et un bouton qui dit l'action. Les projets à traiter passent en premier.
+- Page d'un projet : l'état et les produits en vigueur d'abord, avec recherche et filtre par niveau de soins. La préparation s'ouvre par « Préparer une version ». Un brouillon montre les produits ajoutés et retirés avant la validation. L'origine et l'historique sont repliés.
+- La FOSA et l'Agent voient seulement la liste publiée. Les droits et les règles de validation n'ont pas changé.
+- Corrigé au passage : enregistrer sans cocher de produit menait à une page d'erreur ; on revient maintenant sur la page avec le message.
+
+**TESTS** : 638 du serveur, dont 4 nouveaux. Vraies pages lues sans rien modifier, avec un compte Coordination qui prépare et un qui lit.
+
+**PAS TESTÉ** : à l'écran (clics, recherche, mode sombre, petit écran, anglais). Demander l'accord du porteur avant.
+
+**VALIDÉ** : les formulaires du site (« Les formulaires déjà sont bon je valide »).
+
+**TABLEAU DE BORD DE LA COORDINATION** : maquette montrée le 26/12/2026, non retenue. Le porteur garde la page actuelle ; rien n'a été codé. Il n'a pas donné son accord pour un essai des listes standard à l'écran.
+
+## 26/12/2026 : lot connexion, le compte bloqué après 5 erreurs
+
+Lancé par le porteur (« Oui, lance-le »). **En service sur le site, installé sur le téléphone du porteur. Essayé à l'écran. Validé par le porteur le 26/12/2026. Pas sur Git.** Remplace l'ancienne règle « bloqué 15 minutes ».
+
+**RÈGLES**
+- 5 erreurs de mot de passe ou de code, sur le site ou le téléphone, bloquent le compte. Il ne se rouvre plus tout seul. Une bonne connexion remet le compteur à zéro.
+- L'Admin Coordination voit ses comptes bloqués dans ses Paramètres et les débloque en éteignant l'interrupteur, après une confirmation. La lecture seule voit la liste, sans interrupteur.
+- Un compte Coordination est débloqué par Sago (journal d'audit), ou par une autre Coordination de la même mission.
+- Sago bloqué : `docker compose exec application php artisan pharmacare:debloquer IDENTIFIANT`. La commande marche pour tout compte et s'écrit au journal.
+- Limite par réseau : 60 essais par minute au lieu de 6, pour le mot de passe et pour le code. « Mot de passe oublié » garde 6 par minute.
+
+**FAIT**
+- Le compteur est tenu par la base : deux essais au même instant comptent pour deux.
+- Le message dit quoi faire, sans dire le rôle du compte.
+- Téléphone : la même carte dans les Paramètres de la Coordination. Sans Internet, le déblocage attend le réseau.
+
+**TESTS** : 646 du serveur (8 nouveaux), 399 du téléphone (6 nouveaux). Vraie page des Paramètres lue sans rien modifier.
+
+**ESSAIS À L'ÉCRAN** (26/12/2026, avec l'accord du porteur, sur la copie d'essai)
+- Site : 5 erreurs, bon mot de passe refusé, déblocage par la Coordination puis par Sago, lecture seule, anglais, sombre, petit écran.
+- Téléphone : message de blocage, « Annuler », déblocage sans Internet (parti tout seul au retour du réseau), reconnexion de l'Agent, lecture seule.
+- Trois défauts trouvés et corrigés : message affiché deux fois sur la page de connexion ; date collée au nom ; carte du téléphone qui restait sur « En attente d'envoi » après l'envoi.
+
+**PAS TESTÉ À L'ÉCRAN** : carte du téléphone en anglais et en sombre ; blocage par un mauvais code à 6 chiffres (testé automatiquement).
+
+**À SAVOIR** : une personne déjà connectée reste connectée si son compte est bloqué. Quelqu'un peut bloquer un collègue exprès, avec 5 mauvais mots de passe ; le journal garde l'heure.
+
+## 26/12/2026 : lot patient et ordonnance, et deux demandes courtes
+
+Lancé par le porteur (« Oui, lance-le »). **En service sur le site, installé sur le téléphone du porteur. Essayé à l'écran. Validé par le porteur le 26/12/2026. Pas sur Git.** Sauvegarde manuelle vérifiée avant de changer la base.
+
+**DEMANDES COURTES**
+- Message du compte bloqué, choisi par le porteur : « Compte bloqué après 5 tentatives. Veuillez contacter le Responsable de la Coordination ! » (deux fautes de frappe corrigées).
+- Entrée en stock validée ou refusée : tous les Agents de la FOSA qui voient les réceptions sont prévenus, pas seulement celui qui a saisi. **Cause** : le 26/12 à 13:01, l'entrée refusée avait été saisie par le Responsable lui-même, donc l'Agent ne recevait rien. Un Agent reçoit « Réception validée » à la place de « Nouveau produit disponible », pas les deux.
+
+**RÈGLES DU PATIENT** (proposées puis acceptées)
+- Sexe obligatoire : Féminin ou Masculin. « Autre » et « Non précisé » ne sont plus proposés ; une ancienne fiche garde sa valeur.
+- Date de naissance, ou âge en années (0 à 120), ou en mois (0 à 59). Un âge donne une date marquée « environ » (colonne `date_of_birth_estimated`).
+- Une fiche déjà en attente sur un téléphone, sans âge ni sexe, est acceptée puis marquée « À compléter ». Le bouton « Compléter » remplit seulement ce qui manque.
+- Ordonnance : la date se choisit aussi sur le téléphone (avant : toujours aujourd'hui). Passée : acceptée. Plus de 3 mois : avertissement. Future : refusée.
+
+**TESTS** : 652 du serveur (6 nouveaux), 405 du téléphone (6 nouveaux). Vraie page « Dispensation » lue sans rien modifier : aucune fiche à compléter.
+
+**ESSAIS À L'ÉCRAN** (26/12/2026, accord du porteur, copie d'essai)
+- Site : refus sans sexe ou sans âge, âge de 8 mois, ancienne fiche complétée, ordonnance passée, de plus de 3 mois et future, entrée validée et refusée avec la cloche de l'Agent, anglais, sombre, petit écran.
+- Téléphone : patient créé et ancienne fiche complétée sans Internet (arrivés en 20 secondes au retour du réseau), ordonnance du 15/08 avec l'avertissement, entrée validée et refusée, cloche de l'Agent.
+
+**PAS TESTÉ À L'ÉCRAN** : le téléphone en anglais et en sombre ; une fiche créée avec l'ancienne version (testée automatiquement).
+
+**DEMANDE NOTÉE** : le Responsable FOSA doit pouvoir modifier ou archiver dans « Stock de médicaments ». Règles à accepter avant de coder, car le registre des mouvements est immuable (docs 02, 03, 17 et 19).
+
+## 26/12/2026 : lot stock, modifier, corriger et archiver ligne par ligne
+
+Demandé deux fois par le porteur (« Il faut donner la possibilité au Responsable FOSA… », puis « c'est toujours la même chose »). **En service sur le site, installé sur le téléphone du porteur. Essayé à l'écran. Validé par le porteur le 26/12/2026. Pas sur Git.**
+
+**RÈGLES** (proposées par Claude, à juger par le porteur)
+- Dans « Stock de médicaments », un menu à trois points par ligne, pour le Responsable FOSA. L'Agent ne l'a pas.
+- Modifier le lot : la même fenêtre et les mêmes protections que « Gérer les lots ». Un lot partagé avec une autre FOSA est refusé.
+- Corriger la quantité : la bonne quantité et un motif. Un mouvement est ajouté pour la différence ; l'ancien reste (registre immuable). Refusé si la quantité a changé entre-temps, si des boîtes sont réservées, ou pendant un inventaire.
+- Archiver : seulement un lot vide ; sinon le message dit combien il reste. Le lot quitte la liste et se restaure dans « Gérer les lots ».
+- Téléphone : pareil. Sans Internet, la ligne change tout de suite, marquée « En attente d'envoi ».
+
+**CORRIGÉ AU PASSAGE**
+- Les lots archivés étaient cachés au Responsable FOSA dans « Gérer les lots » : il ne pouvait pas les restaurer sur le site.
+- Téléphone, page Dispensation : « action(s) en attente » ne reste plus affiché après l'envoi.
+
+**TESTS** : 658 du serveur (6 nouveaux), 409 du téléphone (4 nouveaux). Vraie page lue sans rien modifier : 3 lignes, 3 menus pour chaque Responsable, aucun pour l'Agent.
+
+**ESSAIS À L'ÉCRAN, SITE** (26/12/2026, accord du porteur, copie d'essai) : quantité corrigée de 12 420 à 12 400, lot renommé, lot partagé refusé, lot plein refusé à l'archivage, lot vidé puis archivé et restauré, anglais, sombre, petit écran. Tout est bon.
+
+**ESSAIS À L'ÉCRAN, TÉLÉPHONE** : lot plein refusé ; sans Internet, quantité corrigée, lot renommé et lot vide archivé (les trois arrivés en 20 secondes au retour du réseau) ; lot restauré ; Agent sans menu ; message « action(s) en attente » qui disparaît seul. Un défaut trouvé et corrigé : le texte de chaque ligne était écrasé par le menu, il prend maintenant toute la largeur.
+
+**PAS TESTÉ À L'ÉCRAN** : le téléphone en anglais et en sombre.
+
+## 26/12/2026 : le logo PharmaCare en icône
+
+Demandé par le porteur. **En service sur le site. Validé le 26/12/2026. Pas sur Git.**
+
+- Téléphone Android : l'icône était déjà le logo, sur fond blanc (charte). Rien à changer.
+- Site : `favicon.ico` était vide et les pages n'annonçaient aucune icône. Le logo est maintenant sur l'onglet des 18 pages complètes (`components/app-icon.blade.php`), et sur l'écran d'accueil si on y range le site.
+- iPhone : icônes refaites depuis le logo, sans les coins un peu roses. Pas essayé : il n'y a pas d'iPhone ici.
+- Un contrôle automatique vérifie que chaque nouvelle page porte l'icône.
+
+## 26/12/2026 : deuxième envoi sur GitHub
+
+Demandé par le porteur (« envoie »). Sauvegardes (S1), listes standard, connexion, patient et ordonnance, notification aux Agents, stock ligne par ligne et icône : tout est dans le même envoi (les mentions « Pas sur Git » de ces lots datent d’avant). Vérifié avant : aucun mot de passe, aucune clé, aucune base, aucun vrai patient. 659 tests du serveur et 409 du téléphone réussis.

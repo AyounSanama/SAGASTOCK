@@ -53,6 +53,7 @@ class StockController extends Controller
     {
         $this->access($request, $organization, 'stocks.view');
         $query = StockBalance::with(['site.healthFacility', 'product', 'batch'])
+            ->listed()
             ->where('organization_id', $organization->id)->whereIn('site_id', $this->siteIds($request, $organization))
             ->when($request->input('site_id'), fn ($q, $id) => $q->where('site_id', $id))
             ->when($request->input('product_id'), fn ($q, $id) => $q->where('product_id', $id))

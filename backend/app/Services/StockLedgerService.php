@@ -133,6 +133,31 @@ class StockLedgerService
         return $this->record($organization, $site, $batch, $type, $quantity, $userId, ['reason' => $reason, 'client_reference' => $clientReference]);
     }
 
+    /**
+     * Corrige la quantité d'un lot : on écrit un mouvement pour la différence, l'ancien reste.
+     * « $seen » : la quantité que la personne voyait. Si elle a changé depuis, on ne corrige pas à l'aveugle.
+     */
+    public function correctTo(StockBalance $balance, float|string $target, float|string $seen, string $reason, int $userId): StockMovement
+    {
+        return DB::transaction(function () use ($balance, $target, $seen, $reason, $userId): StockMovement {
+            $current = StockBalance::whereKey($balance->id)->lockForUpdate()->firstOrFail();
+            $refuse = fn (string $message) => throw ValidationException::withMessages(['quantity' => $message]);
+            // On compare et on soustrait avec 4 chiffres après la virgule, comme dans la base.
+            $gap = round((float) $target - (float) $current->theoretical_quantity, 4);
+            if (abs((float) $seen - (float) $current->theoretical_quantity) >= 0.0001) {
+                $refuse('La quantité a changé entre-temps. Regardez le nouveau stock, puis recommencez.');
+            }
+            if ($gap == 0.0) {
+                $refuse('C’est déjà la quantité en stock.');
+            }
+            if ((float) $target < (float) $current->reserved_quantity) {
+                $refuse('Des boîtes de ce lot sont réservées : la quantité ne peut pas descendre en dessous.');
+            }
+
+            return $this->record($current->organization, $current->site, $current->batch, $gap > 0 ? 'adjustment_in' : 'adjustment_out', abs($gap), $userId, ['reason' => $reason]);
+        });
+    }
+
     /** Corrige une erreur avec un mouvement contraire. */
     public function compensate(StockMovement $movement, string $reason, int $userId): StockMovement
     {

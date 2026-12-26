@@ -85,6 +85,9 @@ class _FakeService implements CoordinationService {
   };
 
   @override
+  Stream<int> waiting() => const Stream.empty();
+
+  @override
   Future<Map<String, dynamic>> dashboard() async => {
     'mission': {
       'id': 'm1',

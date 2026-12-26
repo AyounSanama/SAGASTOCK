@@ -263,7 +263,9 @@ class _AuditPageState extends State<AuditPage> {
     lines: [
       '${account['role'] ?? ''}',
       if (account['is_locked'] == true)
-        '${tr('Bloqué jusqu’à')} ${_when(account['locked_until'])}',
+        account['locked_since'] == null
+            ? tr('Bloqué')
+            : '${tr('Bloqué depuis le')} ${_when(account['locked_since'])}',
       if (account['is_active'] != true) tr('Désactivé'),
     ],
     account: account,

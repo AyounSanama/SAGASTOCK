@@ -61,7 +61,7 @@ class AuditController extends Controller
         UserScopeService $scopes,
     ): JsonResponse {
         $actor = $request->user();
-        $blocked = LoginGuardService::lockedOrDisabledCoordination($scopes->users($actor, User::query()))
+        $blocked = LoginGuardService::withLockTime(LoginGuardService::lockedOrDisabledCoordination($scopes->users($actor, User::query()))->select('users.*'))
             ->with('roles')
             ->orderBy('name')
             ->get();
@@ -82,7 +82,8 @@ class AuditController extends Controller
             ...$user->only(['id', 'name', 'username', 'is_active']),
             'role' => $user->roles->first()?->name,
             'is_locked' => $user->locked_until?->isFuture() ?? false,
-            'locked_until' => $user->locked_until?->toIso8601String(),
+            // Le blocage n'a plus de fin : on donne le moment où il a commencé.
+            'locked_since' => $user->locked_since?->toIso8601String(),
             'status' => CoordinationService::accountStatus($user)['label'],
             'can_act' => $actor->can('setActive', $user),
         ];

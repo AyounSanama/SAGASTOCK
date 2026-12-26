@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -23,6 +24,13 @@ class StockBalance extends Model
     protected function casts(): array
     {
         return ['theoretical_quantity' => 'decimal:4', 'physical_quantity' => 'decimal:4', 'reserved_quantity' => 'decimal:4', 'last_movement_at' => 'datetime'];
+    }
+
+    /** Les lignes à montrer : un lot vide rangé aux archives n'est plus dans la liste. */
+    public function scopeListed(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $line) => $line->where('theoretical_quantity', '!=', 0)
+            ->orWhereHas('batch', fn (Builder $batch) => $batch->whereNull('batches.deleted_at')));
     }
 
     /** Ce qu’on peut vraiment utiliser : le stock moins ce qui est bloqué. */

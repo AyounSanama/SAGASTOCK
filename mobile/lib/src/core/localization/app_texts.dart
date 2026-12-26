@@ -182,7 +182,7 @@ const _english = <String, String>{
   'Bloqués ou désactivés': 'Locked or disabled',
   'Désactivé': 'Disabled',
   'Aucun compte bloqué': 'No locked account',
-  'Bloqué jusqu’à': 'Locked until',
+  'Bloqué depuis le': 'Locked since',
   'Action enregistrée.': 'Action saved.',
   'Action enregistrée, en attente de synchronisation.':
       'Action saved, waiting for synchronization.',

@@ -36,11 +36,30 @@ class ClinicalSupplyService {
     final known = await _list(endpoint, 'offline_patients_$id');
     final waiting = await _operations.pendingPayloads(endpoint: endpoint);
     final knownCodes = {for (final p in known) '${p['code']}'};
+    // Les fiches complétées sans Internet montrent déjà leur sexe et leur âge.
+    final completed = {
+      for (final row in await _operations.pendingPayloads(
+        endpoint: '$endpoint/complete',
+      ))
+        '${row['patient_id']}': row,
+    };
+    Map<String, dynamic> withAnswer(Map<String, dynamic> p) {
+      final answer = completed['${p['id']}'];
+      if (answer == null) return p;
+      return {
+        ...p,
+        'sex': answer['sex'],
+        'date_of_birth': answer['date_of_birth'],
+        'date_of_birth_estimated': answer['date_of_birth_estimated'] == true,
+        'offline_pending': true,
+      };
+    }
+
     return [
       for (final p in waiting)
         if (!knownCodes.contains('${p['code']}'))
-          {...p, 'offline_pending': true, 'is_active': true},
-      ...known,
+          withAnswer({...p, 'offline_pending': true, 'is_active': true}),
+      for (final p in known) withAnswer(p),
     ];
   }
 
@@ -73,6 +92,16 @@ class ClinicalSupplyService {
     data['client_reference'] ??= data['id'];
     return _sendOrQueue('/organizations/$id/patients', data);
   }
+
+  /// Complète une ancienne fiche : le sexe et l'âge.
+  Future<bool> completePatient(
+    String id,
+    String patientId,
+    Map<String, dynamic> data,
+  ) => _sendOrQueue('/organizations/$id/patients/complete', {
+    'patient_id': patientId,
+    ...data,
+  });
 
   /// Crée une ordonnance.
   Future<bool> createPrescription(String id, Map<String, dynamic> data) {
@@ -118,6 +147,9 @@ class ClinicalSupplyService {
       ).firstMatch(path)?.group(1),
     );
   }
+
+  /// Suit ce qui attend l'envoi, pour recharger la page quand c'est parti.
+  Stream<int> waiting() => _repository.pendingCount();
 
   /// Combien d'actions attendent d'être envoyées.
   Future<int> pendingCount() =>

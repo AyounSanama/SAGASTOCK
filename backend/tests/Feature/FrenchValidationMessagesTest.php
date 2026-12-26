@@ -79,7 +79,7 @@ class FrenchValidationMessagesTest extends TestCase
         Sanctum::actingAs($user);
 
         $url = "/api/v1/organizations/{$organization->id}/patients";
-        $patient = ['code' => 'P001', 'first_name' => 'Marie', 'last_name' => 'Test', 'sex' => 'female'];
+        $patient = ['code' => 'P001', 'first_name' => 'Marie', 'last_name' => 'Test', 'sex' => 'female', 'date_of_birth' => '1990-01-01'];
         $this->postJson($url, $patient)->assertCreated();
 
         $response = $this->postJson($url, $patient)->assertStatus(422)->assertJsonValidationErrors('code');

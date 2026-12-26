@@ -47,7 +47,7 @@ class DispensationManagementTest extends TestCase
 
     private function patient(array $c): array
     {
-        return $this->postJson("/api/v1/organizations/{$c['organization']->id}/patients", ['code' => 'P001', 'first_name' => 'Marie', 'last_name' => 'Test', 'sex' => 'female', 'allergies' => 'Pénicilline'])->assertCreated()->json('patient');
+        return $this->postJson("/api/v1/organizations/{$c['organization']->id}/patients", ['code' => 'P001', 'first_name' => 'Marie', 'last_name' => 'Test', 'sex' => 'female', 'date_of_birth' => '1990-01-01', 'allergies' => 'Pénicilline'])->assertCreated()->json('patient');
     }
 
     private function prescription(array $c, array $patient, string $reference = 'ORD001', float $quantity = 8): array
@@ -167,7 +167,7 @@ class DispensationManagementTest extends TestCase
         $this->postJson("/api/v1/organizations/{$c['organization']->id}/patients", [
             'code' => 'P-HORS-SCOPE',
             'first_name' => 'Patient',
-            'last_name' => 'Interdit',
+            'last_name' => 'Interdit', 'sex' => 'female', 'date_of_birth' => '1990-01-01',
             'site_id' => $otherSite->id,
         ])->assertNotFound();
     }
@@ -183,7 +183,7 @@ class DispensationManagementTest extends TestCase
             'site_id' => $c['site']->id,
             'code' => 'P-OFFLINE',
             'first_name' => 'Patient',
-            'last_name' => 'Hors Ligne',
+            'last_name' => 'Hors Ligne', 'sex' => 'female', 'date_of_birth' => '1990-01-01',
         ])->assertCreated()->assertJsonPath('patient.id', $offlineId);
 
         $this->assertDatabaseHas('patients', [

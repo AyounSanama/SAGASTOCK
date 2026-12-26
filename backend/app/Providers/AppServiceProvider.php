@@ -54,6 +54,10 @@ class AppServiceProvider extends ServiceProvider
             });
         });
 
+        // Connexion : toute une FOSA partage le même réseau, donc la limite est large (60 par minute).
+        // Elle arrête un robot. Chaque compte a sa propre protection : 5 erreurs, puis bloqué.
+        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(60)->by($request->path().'|'.$request->ip()));
+
         // Création de comptes : 20 par minute et 200 par heure pour une même personne (lot F2).
         // Le téléphone garde l'envoi en attente et réessaie tout seul.
         RateLimiter::for('accounts', fn (Request $request) => [

@@ -462,6 +462,9 @@ void main() {
           'accounts': [
             {'id': 'a1', 'status': 'Bloqué'},
           ],
+          'blocked': [
+            {'id': 'a1', 'name': 'Essai'},
+          ],
         },
       );
       final service = CoordinationService(
@@ -476,6 +479,8 @@ void main() {
       expect(facility['validation_status'], 'validated');
       expect(facility['_sync_status'], 'pending');
       expect(((overview['accounts'] as List).single as Map)['status'], 'Actif');
+      final blocked = (overview['blocked'] as List).single as Map;
+      expect(blocked['_sync_status'], 'pending');
       final operations = await queued();
       expect(operationTitle(operations.first), 'Validation — FOSA');
       expect(operationTitle(operations.last), 'Déblocage — Compte');

@@ -9,6 +9,7 @@ use App\Models\Project;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\CoordinationService;
 use App\Services\DelegatedRightsService;
 use App\Services\GovernanceService;
 use App\Services\TwoFactorService;
@@ -204,6 +205,9 @@ class SettingsController extends Controller
             'recoveryCodes' => $recoveryCodes,
             'application' => $this->settings->all(),
             'rights' => $this->rightsPanel($request),
+            // Seulement pour la Coordination : les comptes bloqués après 5 erreurs.
+            'blockedAccounts' => $this->governance->roleCode($user) === GovernanceService::COORDINATION_ADMIN
+                ? app(CoordinationService::class)->blockedAccounts($user) : null,
             'isSago' => $this->governance->roleCode($user) === GovernanceService::SAGO_ADMIN,
         ]);
     }

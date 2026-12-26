@@ -59,6 +59,9 @@ class CoordinationService {
     endpoint: '/coordination/overview',
   );
 
+  /// Combien de changements attendent le réseau.
+  Stream<int> waiting() => _repository.pendingCount();
+
   /// Tableau de bord (maquette 08), gardé sur le téléphone pour le hors ligne.
   Future<Map<String, dynamic>> dashboard() => _repository.document(
     collection: 'coordination_dashboard',
@@ -106,7 +109,16 @@ class CoordinationService {
   /// Rouvrir la porte à une personne bloquée après 5 erreurs de connexion.
   Future<bool> unlockAccount(String userId) => _post(
     '/coordination/accounts/$userId/unlock',
-    change: _account(userId, {'status': 'Actif'}),
+    // Deux endroits à changer : « Ma Coordination » et la carte des Paramètres.
+    change: (overview) => _changeRow(
+      _changeRow(overview, 'accounts', userId, {
+        'status': 'Actif',
+        'is_locked': false,
+      }),
+      'blocked',
+      userId,
+      const {},
+    ),
   );
 
   /// Prépare le changement d'une FOSA dans la copie du téléphone.

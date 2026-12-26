@@ -73,11 +73,12 @@ class OperationalNotifier
         });
     }
 
-    /** Une réception est validée : on prévient celui qui l'a saisie, puis toute la FOSA et son Admin Projet. */
+    /** Une réception est validée : on prévient celui qui l'a saisie et les Agents, puis le reste de la FOSA et son Admin Projet. */
     public function receiptValidated(Receipt $receipt): void
     {
         $this->safely(function () use ($receipt): void {
-            $this->send($this->people([$receipt->created_by]), [
+            $told = $this->receiptReaders($receipt, $receipt->validated_by);
+            $this->send($told, [
                 'title' => 'Réception validée',
                 'message' => "La réception {$receipt->reference} a crédité le stock.",
                 'category' => 'receipt',
@@ -90,7 +91,7 @@ class OperationalNotifier
                 return;
             }
             $added = $products > 1 ? "$products produits" : 'un produit';
-            foreach ($this->stockReaders($receipt->site, [$receipt->created_by, $receipt->validated_by]) as $user) {
+            foreach ($this->stockReaders($receipt->site, [...$told->pluck('id'), $receipt->created_by, $receipt->validated_by]) as $user) {
                 $this->send(collect([$user]), [
                     'title' => self::NEW_STOCK,
                     'message' => "{$this->place($receipt->site)} : la réception {$receipt->reference} ajoute $added au stock.",
@@ -102,10 +103,10 @@ class OperationalNotifier
         });
     }
 
-    /** Une réception est refusée : on prévient celui qui l'a saisie. Le motif se lit sur la réception. */
+    /** Une réception est refusée : on prévient celui qui l'a saisie et les Agents. Le motif se lit sur la réception. */
     public function receiptRefused(Receipt $receipt): void
     {
-        $this->safely(fn () => $this->send($this->people([$receipt->created_by]), [
+        $this->safely(fn () => $this->send($this->receiptReaders($receipt, $receipt->refused_by), [
             'title' => 'Réception refusée',
             'message' => "La réception {$receipt->reference} a été refusée. Ouvrez-la pour lire le motif.",
             'category' => 'receipt',
@@ -184,6 +185,15 @@ class OperationalNotifier
             ->filter(fn (User $user) => $user->hasPermission('stocks.view'))
             ->merge($this->projectAdmins($site, 'stocks.view'))
             ->unique('id')->whereNotIn('id', array_filter($except))->values();
+    }
+
+    /** Celui qui a saisi la réception et tous les Agents de la FOSA qui la voient, sauf celui qui vient de répondre. */
+    private function receiptReaders(Receipt $receipt, int|string|null $decider): Collection
+    {
+        $agents = $this->candidates('site', collect([$receipt->site_id]))
+            ->filter(fn (User $user) => $this->governance->roleCode($user) === GovernanceService::SITE_USER && $user->hasPermission('receipts.view') && $user->id !== $decider);
+
+        return $this->people([$receipt->created_by])->merge($agents)->unique('id')->values();
     }
 
     /** La page qui montre ce stock : l'Admin Projet n'a pas la page Stock, il lit ses rapports. */

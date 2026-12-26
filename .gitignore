@@ -47,3 +47,7 @@ Thumbs.db
 # Fichiers créés tout seuls par les outils
 **/psysh_history
 mobile/android/build/
+
+# Les sauvegardes : elles contiennent des patients, elles ne vont jamais sur Git
+/sauvegardes/
+*.sauvegarde

@@ -2,7 +2,7 @@
 <!doctype html>
 <html lang="{{ app()->getLocale() }}" translate="no" class="notranslate">
 <head>
-    <meta charset="utf-8"><x-no-browser-translation /><meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta charset="utf-8"><x-no-browser-translation /><x-app-icon /><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Créer un utilisateur · PharmaCare</title>
     <style>
         :root{--o:var(--pc-color-primary-strong);--s:var(--pc-color-primary-soft);--d:var(--pc-color-text);--danger:var(--pc-status-danger-text)}*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:var(--s);color:var(--d)}
