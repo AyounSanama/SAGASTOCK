@@ -48,6 +48,10 @@
 	@couleurs path /build/assets/*
 	header @couleurs Cache-Control "public, max-age=31536000, immutable"
 
+	# Les images du site sont gardées un jour : les pages s'ouvrent plus vite.
+	@images path /images/* /favicon.ico
+	header @images Cache-Control "public, max-age=86400"
+
 	# Tout le reste : un fichier public, sinon le cerveau répond.
 	handle {
 		root * /srv

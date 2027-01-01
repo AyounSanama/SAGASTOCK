@@ -2317,3 +2317,17 @@ Trois défauts trouvés et corrigés : « 16385.0000 » s'écrit maintenant « 1
 **RESTE** : les droits d'administration pour installer (sudo demande un mot de passe), et l'envoi du code sur Git.
 
 **ENVOI SUR GIT (01/01/2027, demandé par le porteur)** : tout le travail validé depuis le dernier envoi, avec le lot M1. Avant l'envoi : 689 tests du serveur passés, aucun secret, aucune base, aucun nom de patient. Le porteur installe PharmaCare lui-même avec `docs/25-mise-en-ligne.md`.
+
+**EN LIGNE (01/01/2027, 22 h 20 UTC)** : le porteur a installé PharmaCare lui-même. Adresse : https://app.pharma-cares.com. Base neuve : un seul compte, aucun patient.
+- Contrôlé et bon : pages, vrai certificat HTTPS (jusqu'au 01/04/2027, renouvelé tout seul), HTTP envoyé vers HTTPS, fichiers cachés refusés, portes fermées sauf 22, 80 et 443, les 13 réglages de production, première sauvegarde lisible et complète, connexion à la boîte e-mail, vraies adresses Internet des visiteurs.
+- Pas encore essayé : la connexion d'un compte, un vrai e-mail reçu, chaque rôle, une restauration sur ce serveur, la copie des sauvegardes hors du VPS.
+- À enlever à la fin du lot M2 : le droit d'administration temporaire.
+
+## 02/01/2027 : erreurs vues sur le site en ligne
+
+**Demandé par le porteur (« tu corriges tout »), avec une photo du tableau de bord Sago sur téléphone.**
+
+- Cherché : journaux du serveur (aucune erreur), toutes les pages sans numéro ouvertes par l'Admin Sago en lecture seule (aucune ne plante), code du serveur comparé au dépôt (521 fichiers, aucune différence).
+- Corrigé sur l'ordinateur, **pas encore en ligne** : carte « Sauvegardes », le texte touchait les bords ; logo de 950 Ko réduit à 114 Ko ; images gardées un jour par le navigateur.
+- Pas un défaut : les messages rouges sur la copie 2. Ils disent vrai, aucune copie n'existe hors du VPS. À construire, avec l'accord du porteur.
+- Vu : un vrai e-mail « mot de passe oublié » a servi à changer le mot de passe. L'envoi d'e-mails marche.
