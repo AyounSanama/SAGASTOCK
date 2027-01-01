@@ -2,13 +2,13 @@ import 'package:dio/dio.dart';
 import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/widgets/app_password_field.dart';
+import '../../../core/widgets/app_pagination.dart';
+import '../../../core/widgets/password_notice.dart';
 import '../../../core/access/application_access.dart';
 import '../../../core/connectivity/connectivity_service.dart';
 import '../../../core/localization/app_texts.dart';
 import '../../../core/network/form_error.dart';
 import '../../../core/security/account_fields.dart';
-import '../../../core/security/password_policy.dart';
 import '../../../core/sync/refresh_after_sync.dart';
 import '../../users/data/user_service.dart';
 import '../../users/presentation/coordination_account_sheet.dart';
@@ -161,11 +161,11 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
       return;
     }
     final editing = project != null;
-    // Règle H-2 : sans internet, pas de mot de passe à taper pour le premier
-    // Admin Projet ; l'application le fabrique et le montre une seule fois.
+    // Avec internet, le mot de passe du premier Admin Projet part par e-mail.
+    // Sans internet, l'application le fabrique et le montre une fois (H-2).
     final offline = !editing && !await ConnectivityService().hasNetwork;
     if (!mounted) return;
-    String? handedPassword;
+    String? handedPassword, serverMessage;
     var handedName = '';
     final key = GlobalKey<FormState>();
     final code = TextEditingController(text: '${project?['code'] ?? ''}');
@@ -193,7 +193,6 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
     final adminEmail = TextEditingController();
     final adminPhone = TextEditingController();
     final adminUsername = TextEditingController();
-    final adminPassword = TextEditingController();
     final donors = _withOwn(_setup['donors'], project?['donors']);
     final programs = _withOwn(_setup['programs'], project?['programs']);
     final selectedDonors = ((project?['donors'] as List?) ?? const [])
@@ -268,7 +267,6 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
         adminEmail,
         adminPhone,
         adminUsername,
-        adminPassword,
       ])
         controller.text,
       missionId,
@@ -636,35 +634,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                           : AccountFields.username(value, required: false),
                     ),
                     const SizedBox(height: 12),
-                    if (!offline)
-                      AppPasswordField(
-                        label: 'Mot de passe',
-                        controller: adminPassword,
-                        helperText: PasswordPolicy.helperText,
-                        validator: (value) => adminEmail.text.trim().isEmpty
-                            ? null
-                            : PasswordPolicy.validate(value),
-                      ),
-                    const SizedBox(height: 14),
-                    Card(
-                      color: AppTheme.orange.withValues(alpha: .06),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.info_outline_rounded),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                offline
-                                    ? 'Sans internet : l’application fabriquera le mot de passe et vous le montrera une seule fois. Remettez-le en main propre.'
-                                    : 'Le mot de passe part directement au serveur ; il n’est jamais gardé sur le téléphone.',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+                    PasswordNotice(mailed: !offline),
                   ],
                   // Près des boutons : pourquoi l'envoi est refusé (les champs en
                   // rouge peuvent être loin plus haut ; vu au téléphone le 22/12/2026).
@@ -764,7 +734,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                                             adminPhone: adminPhone.text.trim(),
                                             adminUsername: adminUsername.text
                                                 .trim(),
-                                            adminPassword: adminPassword.text,
+                                            online: !offline,
                                             orderPeriodMonths:
                                                 orderPeriodMonths,
                                             deliveryLeadTimeMonths:
@@ -775,6 +745,7 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                                           );
                                       synced = creation.synced;
                                       handedPassword = creation.handedPassword;
+                                      serverMessage = creation.message;
                                       handedName =
                                           '${adminFirstName.text.trim()} ${adminLastName.text.trim()}';
                                     }
@@ -802,15 +773,6 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                                                 ),
                                         ),
                                       ),
-                                    );
-                                  } on OfflineActionException catch (error) {
-                                    // Sans Internet avec un mot de passe tapé.
-                                    if (!sheetContext.mounted) return;
-                                    setSheetState(() => saving = false);
-                                    ScaffoldMessenger.of(
-                                      sheetContext,
-                                    ).showSnackBar(
-                                      SnackBar(content: Text(error.message)),
                                     );
                                   } catch (_) {
                                     // Toute autre panne : le bouton revient.
@@ -854,7 +816,6 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
     adminEmail.dispose();
     adminPhone.dispose();
     adminUsername.dispose();
-    adminPassword.dispose();
     if (result == null || !mounted) return;
     final password = handedPassword;
     if (password != null) {
@@ -875,7 +836,8 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
               ? 'Projet enregistré hors connexion. Synchronisation en attente.'
               : editing
               ? 'Projet modifié avec succès.'
-              : 'Projet créé avec succès.',
+              // La phrase du serveur dit si l'e-mail est parti.
+              : ['Projet créé avec succès.', ?serverMessage].join(' '),
         ),
       ),
     );
@@ -1265,8 +1227,10 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                   : null,
             )
           else
-            ..._projects.map(
-              (project) => Padding(
+            AppPagedList(
+              name: 'projects-${_search.text}-$_archived-$_status-$_missionId',
+              items: _projects,
+              builder: (project) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Card(
                   child: ListTile(
@@ -1466,8 +1430,11 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                     : null,
               )
             else
-              ..._projects.map(
-                (project) => Padding(
+              AppPagedList(
+                name:
+                    'projects-${_search.text}-$_archived-$_status-$_missionId',
+                items: _projects,
+                builder: (project) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Card(
                     child: ListTile(

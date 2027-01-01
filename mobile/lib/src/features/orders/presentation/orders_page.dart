@@ -8,6 +8,7 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../data/order_service.dart';
 import '../../../core/access/application_access.dart';
 import '../../auth/data/auth_service.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/localization/app_texts.dart';
 
@@ -202,30 +203,34 @@ class _OrdersPageState extends State<OrdersPage> {
                     },
                   ),
                 const SizedBox(height: 18),
-                ...orders.map((order) {
-                  final status = '${order['status']}',
-                      site = order['requesting_site'] as Map?;
-                  return Card(
-                    // Un peu d'air entre deux cartes.
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.shopping_cart_outlined),
+                AppPagedList(
+                  name: 'orders-$organizationId',
+                  items: orders,
+                  builder: (order) {
+                    final status = '${order['status']}',
+                        site = order['requesting_site'] as Map?;
+                    return Card(
+                      // Un peu d'air entre deux cartes.
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.shopping_cart_outlined),
+                        ),
+                        title: Text('${order['reference']}'),
+                        subtitle: Text(
+                          '${site?['name'] ?? 'Site'} · ${_label(status)}',
+                        ),
+                        trailing: status == 'draft'
+                            ? IconButton(
+                                icon: const Icon(Icons.send_outlined),
+                                tooltip: tr('Envoyer pour approbation'),
+                                onPressed: () => _submit(order),
+                              )
+                            : null,
                       ),
-                      title: Text('${order['reference']}'),
-                      subtitle: Text(
-                        '${site?['name'] ?? 'Site'} · ${_label(status)}',
-                      ),
-                      trailing: status == 'draft'
-                          ? IconButton(
-                              icon: const Icon(Icons.send_outlined),
-                              tooltip: tr('Envoyer pour approbation'),
-                              onPressed: () => _submit(order),
-                            )
-                          : null,
-                    ),
-                  );
-                }),
+                    );
+                  },
+                ),
                 if (orders.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(40),

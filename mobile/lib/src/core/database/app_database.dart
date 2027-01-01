@@ -593,18 +593,6 @@ class AppDatabase extends _$AppDatabase {
             ..orderBy([(row) => OrderingTerm.asc(row.createdAt)]))
           .watch();
 
-  /// Suit le nombre d'actions refusées par le serveur, « À corriger » (H-3).
-  Stream<int> watchBlockedOperationCount(String ownerUserId) {
-    final count = offlineOperations.operationId.count();
-    final query = selectOnly(offlineOperations)
-      ..addColumns([count])
-      ..where(
-        offlineOperations.ownerUserId.equals(ownerUserId) &
-            offlineOperations.status.isIn(const ['failed', 'conflict']),
-      );
-    return query.watchSingle().map((row) => row.read(count) ?? 0);
-  }
-
   /// Remet une action dans la file, avec ses informations corrigées si on
   /// les donne (H-3 : par exemple un code déjà pris remplacé par un autre).
   Future<void> retryOperation(

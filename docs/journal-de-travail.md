@@ -2139,3 +2139,181 @@ Demandé par le porteur. **En service sur le site. Validé le 26/12/2026. Pas su
 ## 26/12/2026 : deuxième envoi sur GitHub
 
 Demandé par le porteur (« envoie »). Sauvegardes (S1), listes standard, connexion, patient et ordonnance, notification aux Agents, stock ligne par ligne et icône : tout est dans le même envoi (les mentions « Pas sur Git » de ces lots datent d’avant). Vérifié avant : aucun mot de passe, aucune clé, aucune base, aucun vrai patient. 659 tests du serveur et 409 du téléphone réussis.
+
+## 26/12/2026 : lot inventaire refusé, corriger au lieu de recommencer
+
+Lancé par le porteur (« Oui, lance-le »). **En service sur le site, installé sur le téléphone du porteur. Essayé à l'écran. Validé par le porteur le 28/12/2026. Pas sur Git.** Sauvegarde manuelle vérifiée avant de changer la base.
+
+**RÈGLES**
+- La FOSA voit le motif et un bouton « Corriger ». Le comptage se rouvre avec les quantités déjà écrites, et le stock est de nouveau gelé.
+- Un lot dont le stock a bougé depuis le refus, ou un nouveau lot, est marqué « À recompter » et vidé : on ne peut pas renvoyer sans le recompter. Un lot vide et archivé quitte la feuille.
+- Chaque comptage refusé reste lisible : date, personne, motif, quantités. L'Admin Projet et la Coordination le voient aussi.
+- Refusé si un autre inventaire est ouvert. Seul le dernier inventaire d'un site se corrige.
+- Sans Internet : le téléphone rouvre tout de suite. S'il a compté sur un ancien chiffre, le serveur ne garde pas ce lot : il reste à recompter.
+- Le message au valideur dit « a corrigé l'inventaire ».
+
+**AUSSI** : un nouvel inventaire ne demande plus de compter les lots vides archivés. Sur le téléphone, la page se met à jour seule après l'envoi, et le message du bas ne cache plus « Suivant ».
+
+**TESTS** : 665 du serveur (6 nouveaux), 415 du téléphone (6 nouveaux). Vraie page lue sans rien modifier : 1 inventaire, validé, donc pas de bouton « Corriger » aujourd'hui.
+
+**ESSAIS À L'ÉCRAN, SITE** (accord du porteur, copie d'essai) : inventaire refusé, 10 boîtes sorties, « Corriger », un seul lot à recompter, renvoi impossible sans lui, message « a corrigé l'inventaire » reçu par l'Admin Projet, validation, stock juste (16 390 et 12 380). Agent sans bouton, anglais, sombre, petit écran. Un défaut trouvé et corrigé : les vieux inventaires refusés gardaient un bouton « Corriger ».
+
+**ESSAIS À L'ÉCRAN, TÉLÉPHONE** (28/12/2026) : un lot à recompter, renvoi impossible sans lui, inventaire renvoyé. Sans Internet, pendant que 10 boîtes sortaient sur le serveur : les bons chiffres sont gardés, celui devenu faux est refusé, seul ce lot est à recompter. Agent sans bouton.
+Trois défauts trouvés et corrigés : « 16385.0000 » s'écrit maintenant « 16385 » ; les lots à recompter passent en premier ; « 1 à corriger » disparaît quand l'inventaire est renvoyé.
+
+**PAS TESTÉ À L'ÉCRAN** : le téléphone en anglais et en sombre.
+
+## 28/12/2026 : lot retour de médicaments
+
+**En service sur le site, installé sur le téléphone du porteur. Essayé à l'écran. Validé par le porteur le 29/12/2026. Pas sur Git.**
+
+**CE QUI CHANGE** : le Responsable FOSA et l'Agent peuvent reprendre des boîtes depuis le téléphone (bouton « Retour de boîtes » sur la remise). Avant, c'était possible seulement sur le site.
+**ÉTAT DES BOÎTES** (téléphone et site) : bon état, elles reviennent dans le stock ; abîmées ou douteuses, elles vont en quarantaine et le Responsable est prévenu. C'est lui qui décide ensuite.
+**RÈGLES** : pas plus que ce qui a été remis, motif obligatoire, refusé pendant un inventaire. La même demande reçue deux fois ne compte qu'une fois.
+**SANS INTERNET** : le retour attend le réseau et la remise l'affiche tout de suite.
+**ANCIENNE VERSION DU TÉLÉPHONE** : elle ne dit pas l'état, donc les boîtes reviennent dans le stock, comme avant.
+**NOM DU BOUTON** : pas « Retour » tout court, car ce mot veut déjà dire « revenir en arrière » dans l'application.
+**BASE** : aucun changement.
+
+**TESTS AUTOMATIQUES** : 670 du serveur (5 nouveaux), 419 du téléphone (4 nouveaux), tous réussis.
+**ESSAIS À L'ÉCRAN** (29/12/2026, copie d'essai) :
+- Site : 31 boîtes sur 30 refusé, état obligatoire, 3 en bon état (stock +3), 2 abîmées (stock inchangé, quarantaine), Responsable prévenu, libération (stock +2). Anglais, sombre et petit écran.
+- Téléphone, Agent : cases vides, quantité trop grande, boîtes abîmées, refus pendant un inventaire avec la saisie gardée. Sans Internet : la remise passe à « Retour partiel » puis « Retournée », et tout arrive au serveur environ 10 secondes après le retour du réseau. Responsable : message et bouton. Anglais et sombre.
+
+**DÉFAUTS TROUVÉS ET CORRIGÉS** : le bouton « + » cachait « Retour de boîtes » ; le numéro du lot était coupé (il est maintenant en premier, avec l'origine si deux lots ont le même numéro) ; l'état choisi était coupé (le texte est plus court, et la suite s'écrit sous la case) ; « En attente » n'était pas aligné ; la phrase du site était trop compliquée.
+
+**PAS TESTÉ À L'ÉCRAN** : libérer la quarantaine depuis le téléphone après un retour ; un retour fait sans Internet que le serveur refuse ensuite.
+
+## 29/12/2026 : lot article retiré pour une seule FOSA
+
+**En service sur le site. Pas encore essayé à l'écran, pas installé sur le téléphone, pas validé. Pas sur Git.**
+
+**CE QUI CHANGE** : dans la Liste standard d'un projet, partie « Par FOSA », la Coordination décoche les articles qu'une FOSA ne doit pas utiliser. Les autres FOSA ne changent pas.
+**RÈGLES** : motif obligatoire, noté au journal d'audit. La FOSA ne reçoit plus l'article (réception et entrée de stock refusées, avec la raison). S'il en reste, elle le donne jusqu'à la dernière boîte. La Coordination peut le remettre. Le choix reste quand la liste du projet est refaite.
+**QUI** : la Coordination change ; l'Admin Projet et la FOSA lisent. Le Responsable FOSA et l'Admin Projet reçoivent un message.
+**SANS INTERNET** : le choix fait sur le téléphone attend le réseau et s'affiche tout de suite avec « En attente ».
+**BASE** : une nouvelle table, facility_product_exclusions. Sauvegarde vérifiée juste avant (pharmacare-20261229-155120-manuelle).
+**TESTS AUTOMATIQUES** : 676 du serveur (6 nouveaux), suite complète du téléphone (4 nouveaux), tous réussis.
+**PAS TESTÉ À L'ÉCRAN** : tout le lot, site et téléphone.
+
+## 29/12/2026 : demande du porteur, cinq points
+
+1. Pagination, sur le site et le téléphone. 2. Mot de passe généré tout seul à la création d'un compte, à changer à la première connexion. 3. Boutons de la recherche des analyses à aligner (Coordination). 4. Prix d'achat et de vente gardés pour chaque achat (inflation). 5. Référence du bailleur dans une liste déroulante (« Associations au projet »).
+
+**DÉCISION** : d'abord le site, points 1, 2, 3 et 5. **Le point 4 est laissé de côté.** Le téléphone viendra après.
+
+## 29/12/2026 : demande du porteur, points 1, 2, 3 et 5 sur le site
+
+**En service sur le site et essayés à l'écran (copie d'essai). Validés par le porteur le 29/12/2026. Pas sur Git. Le téléphone viendra après.**
+
+1. **PAGES** : les longues listes sont coupées par 20 (« Page 1 sur 3 »), avec les mêmes flèches partout. Patients, ordonnances, remises, inventaires, commandes et mouvements : coupés par le serveur. Les autres listes : par la page elle-même, à partir de 26 lignes. Une recherche cherche dans toute la liste. Les mouvements de stock ne s'arrêtent plus aux 50 derniers. Un rapport reste entier.
+2. **MOT DE PASSE** : le serveur le fabrique (12 signes) et l'envoie par e-mail avec l'identifiant. Celui qui crée le compte ne le voit jamais. La personne doit le changer à sa première connexion. Si l'e-mail ne part pas, le compte reste créé et le site dit d'utiliser « Mot de passe oublié ». Les cases « mot de passe » ont disparu des formulaires. Le choix « invitation » de SAGO aussi.
+3. **ANALYSES** : cases de même taille, sur les mêmes lignes, bouton aligné.
+5. **RÉFÉRENCE DU BAILLEUR** : liste des références du bailleur choisi (son code, celles déjà utilisées), plus « Autre référence… » pour en écrire une nouvelle.
+
+**CORRIGÉ EN PASSANT** : le bas des e-mails était en anglais ; un compte Coordination en lecture était annoncé comme « administrateur projet ».
+**TESTS AUTOMATIQUES** : 683 du serveur, tous réussis (7 nouveaux).
+**ESSAIS À L'ÉCRAN** : 5 comptes créés (page des projets, création d'un projet, Ma Coordination, Projet, SAGO), 1 connexion complète avec le mot de passe reçu, changement obligatoire ; référence choisie dans la liste et nouvelle référence ; pages des bailleurs, patients et mouvements ; analyses ordinateur et petit écran ; anglais et sombre.
+**ARTICLE RETIRÉ POUR UNE FOSA** : essayé aussi sur le site (retirer, avis à la FOSA, plus d'entrée en stock possible, toujours donnable, remettre). Reste le téléphone.
+**PAS TESTÉ À L'ÉCRAN** : un vrai e-mail envoyé par Gmail ; l'ancien assistant de configuration ; les pages des commandes et des inventaires (pas assez de lignes).
+**À SAVOIR** : le lien de l'e-mail ouvre l'adresse du site. Tant que le site n'est que sur cet ordinateur, il ne s'ouvre pas ailleurs.
+
+## 29/12/2026 : nouvelle présentation des Listes standard (Coordination)
+
+**Maquette acceptée par le porteur, codée, en service et essayée à l'écran sur la copie d'essai. Validée par le porteur le 29/12/2026. Pas sur Git.**
+
+**POURQUOI** : les quatre blocs de tri étaient marron, avec un texte gris illisible. Une règle générale peint en marron tout bouton sans nom reconnu.
+**CE QUI CHANGE** : une phrase dit combien de projets ont une liste ; la recherche et les petits filtres sont sur la même ligne ; les projets sont rangés par état (À revoir, Sans liste, À jour) ; seule l'action urgente a un bouton marron.
+**CORRIGÉ AUSSI** : les filtres par niveau de soins, dans la page d'une liste, avaient le même défaut.
+**RIEN NE CHANGE** : les pages ouvertes par les boutons et les droits. La FOSA de plusieurs projets voit les mêmes cartes, sans filtres.
+**TESTS AUTOMATIQUES** : 684 du serveur, dont 1 nouveau. Un ancien test avait échoué (page sans projet) : corrigé, puis relancé avec succès.
+
+## 29/12/2026 : chercher dès la première lettre
+
+**Demande du porteur : chaque recherche montre un résultat dès la première lettre. En service sur le site, essayé sur la copie d'essai. Validé par le porteur le 29/12/2026 pour le site. Le téléphone reste à faire. Pas sur Git.**
+
+**AVANT** : les propositions attendaient trois lettres.
+**MAINTENANT** : une lettre suffit. Les noms qui commencent par cette lettre passent en premier, puis ceux dont un mot commence ainsi, puis les autres. Huit propositions au plus.
+**OÙ** : les barres de recherche, et les listes à choisir de plus de huit lignes. Les listes plus courtes s'ouvrent en entier, comme avant.
+**AJOUTÉ** : les deux recherches des Analyses proposent aussi des produits et des lots. Le droit de lire les Analyses suffit, car elles montrent déjà ces noms.
+**CORRIGÉ** : la ligne vide « Choisir… » ne sort plus dans les résultats ; une erreur cachée sur la page d'un projet sans liste publiée.
+**ESSAYÉ À L'ÉCRAN** : Coordination, Projet, FOSA et SAGO ; pour les Listes standard, aussi le mode sombre, l'anglais et le petit écran.
+**LIMITE** : pour les propositions du serveur, « e » ne trouve pas « é ». C'était déjà ainsi.
+
+## 29/12/2026 : commentaires vérifiés et code inutile enlevé
+
+**Demande du porteur. Rien ne change à l'écran. Pas sur Git.**
+
+**COMMENTAIRES** : contrôle du code pas encore sur Git, serveur et téléphone. Chaque classe et chaque fonction du serveur a sa phrase simple.
+**ENLEVÉ DU SERVEUR** : une vieille page de création de FOSA (`structures/create`) que rien n'ouvrait, trois fonctions et une aide de test jamais appelées, 11 imports inutiles, 19 textes anglais dont la phrase française n'existe plus.
+**ENLEVÉ DU TÉLÉPHONE** : un vieux fichier de vocabulaire, trois fonctions jamais appelées, sept couleurs ou tailles inutilisées.
+**GARDÉ EXPRÈS** : les kits (masqués pour le moment), et `revokeDevice` sur le téléphone (couper un appareil) : c'est une fonction de sécurité sans bouton.
+**TESTS** : 684 du serveur et 423 du téléphone, tous passés. La nouvelle application n'est pas installée sur le téléphone.
+
+## 29/12/2026 : téléphone, recherche, longues listes et comptes
+
+**Codé, tests automatiques passés. Partie serveur en service. Application fabriquée, PAS installée, PAS essayée sur le téléphone. Pas validé, pas sur Git.**
+
+**RECHERCHE** : des résultats dès la première lettre, même sans réseau. Les noms qui commencent par cette lettre passent en premier. Le journal d'audit attend une petite pause avant de demander au serveur.
+**LONGUES LISTES** : au-delà de 25 lignes, des pages de 20, comme sur le site (`AppPagedList`). Une autre recherche repart à la page 1. Ne sont pas coupés : les lignes d'un comptage et les cases à cocher d'une FOSA. Le journal d'audit garde « Voir plus ».
+**COMPTES** : plus de mot de passe à écrire. Avec Internet, le serveur le fabrique et l'envoie par e-mail (compte, premier Admin Projet, organisation). Sans Internet, ou si le serveur ne répond pas, règle H-2 : fabriqué sur le téléphone, montré une seule fois. Une organisation créée sans Internet reçoit l'e-mail à la synchronisation.
+**ANCIENNE APPLICATION** : si elle envoie un mot de passe tapé, il est toujours accepté.
+**MESSAGERIE** : le serveur abandonne une connexion bloquée après 10 secondes au lieu d'attendre longtemps.
+**BAILLEUR** : rien à coder. Le téléphone choisit déjà les codes du bailleur dans une liste, et il n'a pas le formulaire « Associations au projet ».
+**ENLEVÉ** : le mode « Invitation », les cases de mot de passe, leurs messages et leurs textes anglais.
+**TESTS** : 425 du téléphone ; serveur, toute la suite, un échec (phrases sans anglais) corrigé puis relancé avec succès. 4 nouveaux tests du serveur.
+**RESTE** : maquette des Listes standard à accepter, puis essai sur le téléphone, avec « Article retiré pour une seule FOSA ».
+
+## 29/12/2026 : téléphone, Listes standard rangées par état
+
+**Maquette acceptée par le porteur, codée, tests automatiques passés. Partie serveur en service. Application fabriquée, PAS installée, PAS essayée sur le téléphone. Pas sur Git.**
+
+**ÉCRAN** (Coordination, onglet « Listes ») : une phrase dit combien de projets ont une liste ; recherche, filtres (Tous, À revoir, Sans liste, À jour), puis les projets rangés par état. Le bouton dit l'action : Valider, Mettre à jour, Préparer, Configurer ou Ouvrir.
+**VALIDER** : on voit d'abord les produits, et ce qui est ajouté ou retiré. Avant, « Publier » mettait en service tout de suite, sans rien montrer.
+**GARDÉ** dans le menu à trois points : Par FOSA, Modifier, Archiver. « Listes archivées », en bas, permet de restaurer.
+**ENLEVÉ** : « Ajouter une liste » (on prépare depuis le projet) et le filtre « Hors service » de cet onglet, que rien ne remplissait.
+**SANS INTERNET** : l'écran s'ouvre s'il a été lu une fois. Une liste dont l'envoi attend le dit.
+**SERVEUR** : nouvelle adresse en lecture seule `GET /api/v1/standard-lists`, ouverte à la Coordination et à l'Admin Projet, pour leurs projets seulement ; refusée aux FOSA. L'état est calculé une seule fois, dans `StandardListOverview`, pour le site et le téléphone.
+**TESTS** : 429 du téléphone et 689 du serveur, tous passés.
+
+### Essai sur le téléphone, le 29/12/2026 (copie d'essai, fausses données)
+
+**LISTES STANDARD, essayé en Coordination** : filtres, recherche par nom et par code dès la première lettre, Ouvrir, Par FOSA, Modifier, Préparer, Configurer, Archiver, Restaurer, Valider (première version, puis version 2 avec le produit retiré affiché). Sans Internet : la validation attend, l'écran le dit, puis elle part seule 7 secondes après le retour du réseau. Vérifié aussi dans la base de la copie.
+**« METTRE À JOUR »** : enregistré, le projet passe à « Brouillon à valider ». **Lecture seule** : seulement « Ouvrir » et « Par FOSA ».
+**CORRIGÉ après l'essai** : le filtre et la recherche restent après un rechargement ; un message confirme le brouillon enregistré ; plus de titre « Examens de laboratoire » tout seul ; plus de « 0 produit » pour un brouillon jamais validé ; la case de recherche est lue à part par un lecteur d'écran. 429 tests repassés.
+
+**RECHERCHE ET PAGES, essayé** : produits (47, trois pages), projets, patients, choix d'un projet dans un formulaire : résultats dès la première lettre. Corrigé : quatre recherches ne trouvaient pas un mot écrit sans accent (articles d'une FOSA, stocks, sites, pays). Seule la première a été revue sur le téléphone.
+**COMPTES, essayé** : Coordination vers Admin Projet et Admin Projet vers Admin FOSA, avec et sans Internet. Sans Internet, un mot de passe s'affiche une fois, à remettre en main propre ; il ouvre bien le compte et doit être changé. Corrigé, pas revu sur le téléphone : un rôle s'affichait deux fois.
+**ARTICLE RETIRÉ POUR UNE FOSA, essayé** : retrait avec motif obligatoire ; la FOSA voit l'article à part ; la réception ne le propose plus ; l'autre FOSA garde toute la liste ; article remis sans Internet, parti seul ensuite.
+**PAS ESSAYÉ** : donner sur le téléphone le stock restant d'un article retiré (la photo de l'ordonnance est obligatoire, je n'ouvre pas l'appareil photo) ; la réception d'un vrai e-mail ; le changement de mot de passe à la première connexion depuis le téléphone.
+**FIN** : 429 tests passés, version installée sur le téléphone, copie d'essai remise comme avant, porte du Wi-Fi rouverte.
+
+**VALIDÉ par le porteur le 29/12/2026** : lots du téléphone (Listes standard, recherche, longues listes, comptes) et « Article retiré pour une seule FOSA ». Les trois points « pas essayé » restent à vérifier. Pas encore sur Git.
+
+## 01/01/2027 : lot M1, préparer l'installation du serveur
+
+**Demandé par le porteur (« Oui, lance M1 »). Fait et essayé dans une copie séparée, effacée ensuite. Rien n'est installé sur le VPS. Validé par le porteur le 01/01/2027. Pas encore sur Git.**
+
+**FICHIERS** : dossier `docker/production` (recette, plan, portier HTTPS, réglages, préparatifs) et guide `docs/25-mise-en-ligne.md`. L'installation de l'ordinateur de travail ne change pas.
+**CHOIX** : portier Caddy, qui obtient et renouvelle le HTTPS tout seul. Code mis dans les pièces et non modifiable par le site. Portes 80 et 443 seulement. Le portier ne voit jamais les photos d'ordonnances. La mémoire et les sauvegardes n'ont aucun accès à Internet.
+**MISE À JOUR** : si la base doit changer, une sauvegarde est faite d'abord. Sans mot de passe de sauvegarde ou sans dossier ouvert, tout s'arrête avec une phrase claire.
+**ESSAYÉ** : base neuve (un seul compte, aucune donnée), pages, HTTP envoyé vers HTTPS, connexion de l'Admin Sago, fichiers cachés refusés, redémarrage complet, mise à jour avec sauvegarde, vraie restauration (site fermé pendant l'échange). Contrôle de production : tout est bon, sauf une adresse d'essai en `.test`, normale dans la copie. 20 tests du serveur sur les textes et les sauvegardes, passés ; la suite complète n'a pas été relancée (seuls des textes ont changé).
+**CORRIGÉ** : le code secret du lien « mot de passe oublié » n'est pas noté dans le journal des visites ; trois messages parlaient de `backend/.env`, ils disent « le fichier .env ».
+**REMPLACÉ** : `backend/.env.production.example` par `docker/production/env.modele`.
+**PAS ESSAYÉ** : le vrai certificat HTTPS, un vrai e-mail depuis le serveur, la vraie adresse Internet des visiteurs, l'installation sur Linux. Ce sera le lot M2.
+**À DÉCIDER** : où garder la copie des sauvegardes hors du VPS. Les polices viennent de Google : à héberger avec le site si on veut éviter cet appel.
+**DÉCISION DU PORTEUR (01/01/2027)** : le serveur reste en Inde (Mumbai), chez Hostinger. Paris était conseillé (plus rapide, règles européennes). À faire vérifier avant les vrais patients : la loi camerounaise permet-elle de garder ces données hors du pays ?
+
+## 01/01/2027 : lot M2, le VPS (commencé, en attente)
+
+**Lancé par le porteur (« Oui, lance M2 »).** PharmaCare n'est pas installé.
+
+- Fait : clé SSH à part, `pharmacare_vps`, sur l'ordinateur du porteur, et ajoutée à `root` sur le VPS. Pare-feu Hostinger « pharmacare » écrit (portes 22, 80, 443), **pas encore activé**.
+- Bloqué : le serveur reconnaît la clé, puis refuse `root`. Il n'acceptait déjà que les clés avant ce lot : il semble avoir été protégé par quelqu'un d'autre. Après plusieurs essais, la porte 22 ne répond plus.
+- Docker a été installé depuis Hostinger le 01/01/2027 à 21 h 00 UTC, pas pendant ce lot.
+- Attendu du porteur : qui a réglé le serveur, et avec quel nom d'utilisateur y entrer.
+
+**SUITE (01/01/2027)** : le porteur a réglé lui-même la sécurité du VPS (clés seulement, `root` interdit, UFW, Fail2ban, mises à jour automatiques). Contrôlé, rien n'est défait. Entrée réussie avec son utilisateur et la clé `pharmacare_vps`. Pare-feu Hostinger « pharmacare » activé : 22, 80, 443. Docker 29 et Compose 5 présents. Serveur : 2 processeurs, 8 Go, 96 Go, Ubuntu 26.04.
+**RESTE** : les droits d'administration pour installer (sudo demande un mot de passe), et l'envoi du code sur Git.
+
+**ENVOI SUR GIT (01/01/2027, demandé par le porteur)** : tout le travail validé depuis le dernier envoi, avec le lot M1. Avant l'envoi : 689 tests du serveur passés, aucun secret, aucune base, aucun nom de patient. Le porteur installe PharmaCare lui-même avec `docs/25-mise-en-ligne.md`.

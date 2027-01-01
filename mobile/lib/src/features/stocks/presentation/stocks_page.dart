@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../../../core/text/plain_text.dart';
 import '../../../core/localization/material.dart';
 import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
@@ -10,6 +11,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/refusal_message.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/access/application_access.dart';
@@ -503,24 +505,15 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
 
   @override
   Widget build(BuildContext context) {
-    final query = _search.text.trim().toLowerCase();
-    final visibleBalances = query.isEmpty
-        ? _balances
-        : _balances
-              .where(
-                (row) =>
-                    '${row['product']?['name']}'.toLowerCase().contains(
-                      query,
-                    ) ||
-                    '${row['product']?['code']}'.toLowerCase().contains(
-                      query,
-                    ) ||
-                    '${row['batch']?['batch_number']}'.toLowerCase().contains(
-                      query,
-                    ) ||
-                    '${row['site']?['name']}'.toLowerCase().contains(query),
-              )
-              .toList();
+    // Sans accents, dans l'ordre donné par le serveur.
+    final visibleBalances = _balances
+        .where(
+          (row) => containsWords(
+            '${row['product']?['name']} ${row['product']?['code']} ${row['batch']?['batch_number']} ${row['site']?['name']}',
+            _search.text,
+          ),
+        )
+        .toList();
     final fefo =
         visibleBalances.where((row) {
           final available =
@@ -715,8 +708,10 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                   ),
                 )
               else
-                for (final balance in visibleBalances)
-                  _StockLine(
+                AppPagedList(
+                  name: 'stock-$_organizationId-${_search.text}',
+                  items: visibleBalances,
+                  builder: (balance) => _StockLine(
                     balance: balance,
                     menu: StockLineMenu(
                       canEdit: _canEditBatch,
@@ -724,6 +719,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                       onSelected: (action) => _lineAction(balance, action),
                     ),
                   ),
+                ),
               const SizedBox(height: 20),
               Text(
                 'Quarantaines et destructions',

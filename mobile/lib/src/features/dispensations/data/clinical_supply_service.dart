@@ -5,6 +5,7 @@ import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
 import '../../../core/data/local_first_repository.dart';
+import 'dispensation_return.dart';
 
 /// Les patients, les ordonnances et les remises de médicaments.
 class ClinicalSupplyService {
@@ -70,11 +71,25 @@ class ClinicalSupplyService {
   /// Les remises de médicaments.
   Future<List<Map<String, dynamic>>> dispensations(String id) async {
     await sync();
-    return _list(
+    final known = await _list(
       '/organizations/$id/dispensations',
       'offline_dispensations_$id',
     );
+    // Un retour fait sans Internet se voit tout de suite sur la remise.
+    return [
+      for (final row in known)
+        withWaitingReturns(
+          row,
+          await _operations.pendingPayloads(
+            endpoint: _returnPath(id, '${row['id']}'),
+          ),
+        ),
+    ];
   }
+
+  /// L'adresse où l'on rend les boîtes de cette remise.
+  String _returnPath(String id, String dispensationId) =>
+      '/organizations/$id/dispensations/$dispensationId/return';
 
   /// Les choix à proposer.
   Future<Map<String, List<Map<String, dynamic>>>> options(String id) async {
@@ -124,10 +139,7 @@ class ClinicalSupplyService {
     String id,
     String dispensationId,
     Map<String, dynamic> data,
-  ) => _sendOrQueue(
-    '/organizations/$id/dispensations/$dispensationId/return',
-    data,
-  );
+  ) => _sendOrQueue(_returnPath(id, dispensationId), data);
 
   /// Remet des médicaments.
   Future<bool> dispense(String id, Map<String, dynamic> data) async {

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\SaveProjectRequest;
 use App\Models\Organization;
 use App\Models\Project;
+use App\Services\AccountCredentials;
 use App\Services\AuditService;
 use App\Services\HealthFacilityConfigurationService;
 use App\Services\ProjectDashboardService;
@@ -194,6 +195,7 @@ class ProjectController extends Controller
      * Téléphone : bouton « Créer un projet ».
      * Site : bouton « Créer un projet ».
      * Change : un projet, et son Admin Projet si on l’a demandé. C’est noté au journal.
+     *   Son mot de passe part par e-mail.
      * Protection : les règles sont écrites une seule fois, dans SaveProjectRequest, pour le site et le téléphone.
      */
     public function store(SaveProjectRequest $request, Organization $organization): JsonResponse
@@ -209,7 +211,12 @@ class ProjectController extends Controller
             $project->only(['organization_id', 'mission_id', 'code', 'name', 'status', 'is_active']),
         );
 
-        return response()->json(['project' => $project, 'admin_project' => $result['admin']], 201);
+        // Le premier Admin Projet reçoit ses identifiants par e-mail, sauf si le téléphone a déjà donné un mot de passe.
+        $sent = $result['admin'] && $request->generatedPassword
+            ? app(AccountCredentials::class)->send($result['admin'], $request->generatedPassword)
+            : null;
+
+        return response()->json(['project' => $project, 'admin_project' => $result['admin'], 'message' => $sent], 201);
     }
 
     /**

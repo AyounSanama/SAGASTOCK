@@ -69,9 +69,7 @@
             <div><label>Email de connexion *</label><input name="admin_email" type="email" value="{{ old('admin_email') }}" maxlength="190" required></div>
             <div><label>Téléphone</label><input name="admin_phone" type="tel" value="{{ old('admin_phone') }}" maxlength="40"></div>
             <div><label>Identifiant *</label><input name="admin_username" value="{{ old('admin_username') }}" maxlength="80" required></div>
-            <div><label>Mode d’activation *</label><select name="activation_mode" data-activation-mode required><option value="temporary_password" @selected(old('activation_mode','temporary_password')==='temporary_password')>Mot de passe temporaire</option><option value="invitation" @selected(old('activation_mode')==='invitation')>Invitation</option></select></div>
-            <div data-password-field><label>Mot de passe temporaire *</label><input name="admin_password" type="password" minlength="8"></div>
-            <div data-password-field><label>Confirmation *</label><input name="admin_password_confirmation" type="password" minlength="8"></div>
+            <x-generated-password />
             <div><label>Statut *</label><select name="admin_status" required><option value="active" @selected(old('admin_status','active')==='active')>Actif</option><option value="inactive" @selected(old('admin_status')==='inactive')>Inactif</option></select></div>
         </div>
     </section>

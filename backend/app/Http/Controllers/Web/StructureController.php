@@ -6,11 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\SaveHealthFacilityRequest;
 use App\Models\Department;
 use App\Models\HealthFacility;
-use App\Models\Mission;
 use App\Models\ModuleActivation;
 use App\Models\Organization;
 use App\Models\Pharmacy;
-use App\Models\Project;
 use App\Models\Site;
 use App\Services\AuditService;
 use App\Services\UserScopeService;
@@ -289,19 +287,6 @@ class StructureController extends Controller
         return back()->with('status', 'Activation du module mise à jour.');
     }
 
-    /** Vérifie les informations d’une FOSA. */
-    private function facilityData(Request $request, Organization $organization, ?HealthFacility $facility=null): array
-    {
-        $data=$request->validate([
-            'mission_id'=>['nullable','uuid','exists:missions,id'],'project_ids'=>['nullable','array'],'project_ids.*'=>['uuid','exists:projects,id'],
-            'code'=>['required','alpha_dash','max:50',Rule::unique('health_facilities')->where('organization_id',$organization->id)->ignore($facility?->id)],
-            'name'=>['required','string','max:180'],'facility_type'=>['required',Rule::in(['hospital','health_center','clinic','warehouse','community','other'])],
-            'care_level'=>['nullable','string','max:50'],'email'=>['nullable','email','max:190'],'phone'=>['nullable','string','max:40'],'address'=>['nullable','string','max:1000'],'is_active'=>['nullable','boolean'],
-        ]);
-        if(!empty($data['mission_id']))abort_unless(Mission::whereKey($data['mission_id'])->where('organization_id',$organization->id)->exists(),422);
-        if(!empty($data['project_ids'])){$projectIds=collect($data['project_ids'])->unique();abort_unless(Project::whereIn('id',$projectIds)->where('organization_id',$organization->id)->count()===$projectIds->count()&&$projectIds->every(fn(string $id)=>$this->scopes->projectIds($request->user())->contains($id)),422,'Un projet sélectionné ne fait pas partie de votre périmètre.');}
-        $data['is_active']=$request->boolean('is_active',true); return $data;
-    }
     /** Vérifie les informations d’un service. */
     private function departmentData(Request $request, HealthFacility $facility, ?Department $model=null):array{$data=$request->validate(['code'=>['required','alpha_dash','max:50',Rule::unique('departments')->where('health_facility_id',$facility->id)->ignore($model?->id)],'name'=>FormFields::name(160),'department_type'=>['required',Rule::in(['clinical','pharmacy','laboratory','logistics','administration','other'])],'is_active'=>['nullable','boolean']]);$data['is_active']=$request->boolean('is_active',true);return $data;}
     /** Vérifie les informations d’une pharmacie. */

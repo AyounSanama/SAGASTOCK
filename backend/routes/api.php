@@ -193,6 +193,7 @@ Route::prefix('v1')->group(function (): void {
             Route::get('/organizations/{organization}/inventories/options', [InventoryController::class, 'options']);
             Route::post('/organizations/{organization}/inventories', [InventoryController::class, 'store']);
             Route::post('/organizations/{organization}/inventories/{inventory}/start', [InventoryController::class, 'start']);
+            Route::post('/organizations/{organization}/inventories/{inventory}/reopen', [InventoryController::class, 'reopen']);
             Route::put('/organizations/{organization}/inventories/{inventory}/count', [InventoryController::class, 'count']);
             Route::post('/organizations/{organization}/inventories/{inventory}/submit', [InventoryController::class, 'submit']);
         });
@@ -595,12 +596,17 @@ Route::prefix('v1')->group(function (): void {
         )->middleware('permission:catalog.publish');
 
         // --- Liste standard d'un projet. ---
+        Route::get('/standard-lists', [ProjectStandardListController::class, 'overview'])->middleware('permission:standard_lists.view');
         Route::get('/projects/{project}/standard-list', [ProjectStandardListController::class, 'show'])->middleware('permission:standard_lists.view');
         Route::post(
             '/projects/{project}/standard-list/generate',
             [ProjectStandardListController::class, 'generate'],
         )->middleware('permission:standard_lists.manage');
         Route::post('/projects/{project}/standard-list', [ProjectStandardListController::class, 'save'])->middleware('permission:standard_lists.manage');
+        Route::put(
+            '/projects/{project}/standard-list/facilities/{facility}',
+            [ProjectStandardListController::class, 'adjustFacility'],
+        )->middleware('permission:standard_lists.manage');
         Route::post(
             '/projects/{project}/standard-list/{list}/publish',
             [ProjectStandardListController::class, 'publish'],

@@ -8,6 +8,7 @@ use App\Support\AccountFields;
 use App\Models\Mission;
 use App\Models\Organization;
 use App\Models\Project;
+use App\Services\AccountCredentials;
 use App\Services\GovernanceService;
 use App\Services\UserScopeService;
 use App\Support\PasswordPolicy;
@@ -23,6 +24,9 @@ use Illuminate\Support\Facades\Gate;
  */
 class SaveProjectRequest extends FormRequest
 {
+    /** Le mot de passe fabriqué ici pour le premier Admin Projet : il part ensuite par e-mail. */
+    public ?string $generatedPassword = null;
+
     /** Dit si la personne a le droit d’envoyer ce formulaire. */
     public function authorize(): bool
     {
@@ -68,7 +72,14 @@ class SaveProjectRequest extends FormRequest
         } elseif (is_array($admin)) {
             // Mêmes règles que tous les autres comptes, avec le pays de la coordination choisie.
             $country = app(AccountCountryService::class)->forScope('mission', $this->input('mission_id'));
-            $this->merge(['admin' => [...$admin, ...AccountFields::clean($admin, $country)]]);
+            $admin = [...$admin, ...AccountFields::clean($admin, $country)];
+            // Le serveur fabrique le mot de passe (décision du 29/12/2026). Exceptions : un compte créé sans
+            // Internet arrive avec son empreinte, et une ancienne application envoie un mot de passe tapé.
+            if (! $this->is('api/*') || (blank($admin['password'] ?? null) && blank($admin['password_hash'] ?? null))) {
+                $admin['password'] = $admin['password_confirmation'] = $this->generatedPassword = AccountCredentials::password();
+                unset($admin['password_hash']);
+            }
+            $this->merge(['admin' => $admin]);
         }
     }
 

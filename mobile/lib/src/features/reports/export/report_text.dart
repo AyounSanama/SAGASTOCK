@@ -28,9 +28,6 @@ abstract final class ReportColors {
   /// Gris très clair : les bords des tableaux.
   static const border = 'E5E7EB';
 
-  /// Fond très clair : ancienne couleur des chiffres clés.
-  static const soft = 'F7F8F5';
-
   /// Fond bleuté très clair : panneaux des chiffres clés, ligne Total,
   /// bandeau « aucun … ».
   static const panel = 'F2F5FA';

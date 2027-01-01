@@ -1,13 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import '../../../core/text/plain_text.dart';
 import '../../../core/localization/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../../../core/widgets/app_password_field.dart';
+import '../../../core/widgets/password_notice.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/security/account_fields.dart';
-import '../../../core/security/password_policy.dart';
 import '../data/organization_service.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/localization/app_texts.dart';
@@ -53,7 +53,7 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
   final firstName = TextEditingController(), lastName = TextEditingController();
   final adminEmail = TextEditingController(),
       adminPhone = TextEditingController();
-  final username = TextEditingController(), password = TextEditingController();
+  final username = TextEditingController();
   final countrySearch = TextEditingController();
   final _picker = ImagePicker();
   XFile? logo;
@@ -62,7 +62,6 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
   int step = 0;
   bool loadingCountries = true, saving = false, multiCountry = false;
   String status = 'active', adminStatus = 'active';
-  String activationMode = 'temporary_password';
   String adminCountryId = '';
   String? error;
 
@@ -112,7 +111,6 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
       adminEmail,
       adminPhone,
       username,
-      password,
       countrySearch,
     ]) {
       controller.dispose();
@@ -141,7 +139,6 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
         adminEmail,
         adminPhone,
         username,
-        password,
       ].any((controller) => controller.text.trim().isNotEmpty) ||
       logo != null ||
       selectedCountries.isNotEmpty;
@@ -223,9 +220,6 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
             : adminPhone.text.trim(),
         'admin_username': username.text.trim(),
         'admin_status': adminStatus,
-        'activation_mode': activationMode,
-        if (activationMode == 'temporary_password')
-          'admin_password': password.text,
       }, logo: logo);
       if (!mounted) return;
       Navigator.pop(context, response);
@@ -233,9 +227,6 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
       if (mounted) {
         setState(() => error = organizationCreationErrorMessage(exception));
       }
-    } on OfflineActionException catch (exception) {
-      // Sans Internet avec un mot de passe tapé : on dit quoi faire.
-      if (mounted) setState(() => error = exception.message);
     } catch (_) {
       // Toute autre panne : on le dit, le bouton revient.
       if (mounted) {
@@ -584,12 +575,10 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
       useSafeArea: true,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, updateSheet) {
-          final query = countrySearch.text.trim().toLowerCase();
-          final visible = countries.where(
-            (country) =>
-                query.isEmpty ||
-                '${country['name']}'.toLowerCase().contains(query) ||
-                '${country['iso2']}'.toLowerCase().contains(query),
+          final visible = bestMatches(
+            countries,
+            countrySearch.text,
+            (country) => '${country['name']} ${country['iso2']}',
           );
           return FractionallySizedBox(
             heightFactor: .86,
@@ -731,29 +720,8 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
           ),
           validator: validateOrganizationAdminUsername,
         ),
-        DropdownButtonFormField(
-          initialValue: activationMode,
-          decoration: const InputDecoration(
-            labelText: 'Mode d’activation *',
-            prefixIcon: Icon(Icons.key_outlined),
-          ),
-          items: const [
-            DropdownMenuItem(
-              value: 'temporary_password',
-              child: Text('Mot de passe temporaire'),
-            ),
-            DropdownMenuItem(value: 'invitation', child: Text('Invitation')),
-          ],
-          onChanged: (value) => setState(() => activationMode = value!),
-        ),
-        if (activationMode == 'temporary_password')
-          AppPasswordField(
-            label: 'Mot de passe temporaire',
-            required: true,
-            controller: password,
-            helperText: PasswordPolicy.helperText,
-            validator: PasswordPolicy.validate,
-          ),
+        // Créée sans internet, l'e-mail part quand l'organisation arrive au serveur.
+        const PasswordNotice(mailed: true),
         DropdownButtonFormField(
           initialValue: adminStatus,
           decoration: const InputDecoration(labelText: 'Statut du compte *'),
@@ -799,12 +767,6 @@ class _OrganizationCreationPageState extends State<OrganizationCreationPage> {
         _summaryRow('Email Admin', adminEmail.text),
         _summaryRow('Téléphone Admin', adminPhone.text),
         _summaryRow('Identifiant Admin', username.text),
-        _summaryRow(
-          'Activation',
-          activationMode == 'invitation'
-              ? 'Invitation'
-              : 'Mot de passe temporaire',
-        ),
       ],
     );
   }

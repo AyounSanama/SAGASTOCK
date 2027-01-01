@@ -91,17 +91,6 @@ class ReportFileExporter
         return number_format($value, $decimals, ',', "\u{00A0}");
     }
 
-    /** Une valeur de chiffre clé, avec son unité. */
-    public static function summaryText(array $item): string
-    {
-        $unit = $item['unit'] ?? null;
-        if ($unit === 'money') {
-            return self::text($item['value'], 'money');
-        }
-
-        return self::text($item['value'], 'number').($unit ? ' '.$unit : '');
-    }
-
     /**
      * Les panneaux de chiffres clés du modèle du porteur : les chiffres qui se
      * suivent avec le même « group » vont dans le même panneau.

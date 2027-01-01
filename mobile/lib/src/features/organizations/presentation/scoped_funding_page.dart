@@ -9,6 +9,7 @@ import '../../../core/access/application_access.dart';
 import '../../auth/data/auth_service.dart';
 import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/localization/app_texts.dart';
 
@@ -426,6 +427,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
                 items: donors,
                 canManage: _canManage,
                 archived: _archived,
+                search: _search.text,
                 onAdd: () => _create(donor: true),
                 onEdit: (item) => _create(donor: true, item: item),
                 onStateChange: (item) => _changeState(item, donor: true),
@@ -437,6 +439,7 @@ class _ScopedFundingPageState extends State<ScopedFundingPage> {
                 items: programs,
                 canManage: _canManage,
                 archived: _archived,
+                search: _search.text,
                 onAdd: () => _create(donor: false),
                 onEdit: (item) => _create(donor: false, item: item),
                 onStateChange: (item) => _changeState(item, donor: false),
@@ -463,6 +466,7 @@ class _ReferenceSection extends StatelessWidget {
     required this.onStateChange,
     required this.canManage,
     required this.archived,
+    required this.search,
   });
   final String title;
   final List<Map> items;
@@ -471,6 +475,9 @@ class _ReferenceSection extends StatelessWidget {
   final ValueChanged<Map<String, dynamic>> onStateChange;
   final bool canManage;
   final bool archived;
+
+  /// Ce qu'on cherche : une autre recherche repart à la première page.
+  final String search;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -506,8 +513,10 @@ class _ReferenceSection extends StatelessWidget {
               ),
             )
           else
-            for (final raw in items)
-              ListTile(
+            AppPagedList(
+              name: '$title-$search-$archived',
+              items: items,
+              builder: (raw) => ListTile(
                 key: ValueKey(raw['id']),
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.account_balance_outlined),
@@ -534,6 +543,7 @@ class _ReferenceSection extends StatelessWidget {
                       )
                     : const Icon(Icons.chevron_right_rounded),
               ),
+            ),
         ],
       ),
     ),

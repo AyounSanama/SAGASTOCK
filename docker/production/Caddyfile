@@ -1,0 +1,87 @@
+# LES CONSIGNES DU PORTIER (Caddy). Il obtient et renouvelle le HTTPS tout seul.
+{
+	# L'adresse prévenue si le certificat a un problème.
+	email {$ACME_EMAIL}
+	# Le tableau de réglage du portier est fermé.
+	admin off
+	# Un visiteur trop lent ne bloque pas la porte.
+	servers {
+		timeouts {
+			read_body 60s
+			read_header 10s
+			idle 2m
+		}
+	}
+	{$CADDY_OPTION}
+}
+
+# Le site et l'API du téléphone. Le HTTP est envoyé tout seul vers le HTTPS.
+{$ADRESSE} {
+	# Il refuse les colis trop gros.
+	request_body {
+		max_size 12MB
+	}
+	# Les fichiers sont envoyés plus petits.
+	encode zstd gzip
+
+	# Le portier ne dit pas son nom. Ces consignes servent aussi aux images.
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	# Les fichiers PHP et les fichiers cachés (comme .env) n'existent pas pour les visiteurs.
+	@interdit path *.php */.*
+	handle @interdit {
+		respond 404
+	}
+
+	# Les logos des organisations. Un logo ne peut lancer aucun programme.
+	handle_path /storage/* {
+		root * /logos
+		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+		file_server
+	}
+
+	# Les couleurs et les boutons changent de nom à chaque version : on peut les garder longtemps.
+	@couleurs path /build/assets/*
+	header @couleurs Cache-Control "public, max-age=31536000, immutable"
+
+	# Tout le reste : un fichier public, sinon le cerveau répond.
+	handle {
+		root * /srv
+		php_fastcgi application:9000 {
+			root /var/www/html/public
+		}
+		file_server
+	}
+
+	# Le lien « mot de passe oublié » contient un code secret : il n'est jamais noté.
+	@secret path /reset-password/*
+	log_skip @secret
+
+	# Le journal des visites, sans les détails secrets.
+	log {
+		output stdout
+		format filter {
+			request>headers delete
+			request>uri query {
+				replace token MASQUE
+				replace email MASQUE
+				replace signature MASQUE
+				replace search MASQUE
+			}
+		}
+	}
+}
+
+# Une porte intérieure : Docker y demande « Est-ce que tu vas bien ? ».
+http://127.0.0.1:8080 {
+	bind 127.0.0.1
+	root * /srv
+	rewrite * /api/v1/health
+	php_fastcgi application:9000 {
+		root /var/www/html/public
+	}
+}

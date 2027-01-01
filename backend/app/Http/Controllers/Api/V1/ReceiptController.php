@@ -167,8 +167,8 @@ class ReceiptController extends Controller
                 }
                 // Une réception n'accepte que les médicaments de la Liste standard
                 // de la FOSA (décision du porteur, 22/12/2026).
-                if (! app(SiteProductScope::class)->canEnter($organization, $site->id, $batch->product_id)) {
-                    throw ValidationException::withMessages(['items' => 'Ce médicament n’est pas dans la Liste standard de cette FOSA : ajoutez-le d’abord à la Liste standard.']);
+                if ($refusal = app(SiteProductScope::class)->entryRefusal($organization, $site->id, $batch->product_id)) {
+                    throw ValidationException::withMessages(['items' => $refusal]);
                 }
                 // On vérifie les comptes : accepté + rejeté = reçu.
                 $received = (float) $row['quantity_received'];

@@ -1,11 +1,18 @@
+import 'package:dio/dio.dart';
+
 import '../../../core/localization/material.dart';
 
 import '../../../core/access/session_scope.dart';
+import '../../../core/network/form_error.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_tokens.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/catalog_service.dart';
+import '../data/facility_list.dart';
 import '../../../core/widgets/app_banner_bar.dart';
 import 'catalog_page.dart';
+import 'facility_lists_page.dart';
 
 /// Choisit la bonne page de Liste Standard selon le rôle.
 class StandardListEntryPage extends StatefulWidget {
@@ -71,8 +78,23 @@ class _StandardListEntryPageState extends State<StandardListEntryPage> {
 
 /// La Liste Standard du projet.
 class ProjectStandardListPage extends StatefulWidget {
-  const ProjectStandardListPage({required this.user, super.key});
+  const ProjectStandardListPage({
+    required this.user,
+    this.projectId,
+    this.review = false,
+    this.service,
+    super.key,
+  });
   final Map<String, dynamic> user;
+
+  /// Le projet à ouvrir. Sans lui, c'est le projet de la personne.
+  final String? projectId;
+
+  /// Vrai : la Coordination relit le brouillon avant de le valider.
+  final bool review;
+
+  /// Remplacé dans les tests.
+  final CatalogService? service;
 
   @override
   State<ProjectStandardListPage> createState() =>
@@ -81,8 +103,8 @@ class ProjectStandardListPage extends StatefulWidget {
 
 /// Ce que « ProjectStandardListPage » retient pendant qu'on s'en sert.
 class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
-  final _service = CatalogService();
-  bool _loading = true;
+  late final _service = widget.service ?? CatalogService();
+  bool _loading = true, _saving = false;
   String? _error;
   Map<String, dynamic> _data = const {};
 
@@ -101,7 +123,7 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
       });
     }
     try {
-      final projectId = SessionScope.projectId(widget.user);
+      final projectId = widget.projectId ?? SessionScope.projectId(widget.user);
       final organizationId = SessionScope.organizationId(widget.user);
       if (projectId.isEmpty || organizationId.isEmpty) {
         throw StateError('missing scope');
@@ -123,6 +145,31 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
     }
   }
 
+  /// Met le brouillon en service, puis revient à la page d'avant.
+  Future<void> _validate(Object? listId) async {
+    setState(() => _saving = true);
+    try {
+      final online = await _service.publishProjectStandardList(
+        projectId: widget.projectId!,
+        listId: '$listId',
+        organizationId: SessionScope.organizationId(widget.user),
+      );
+      if (mounted) Navigator.of(context).pop(online);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is DioException
+                ? formErrorMessage(error, fallback: 'Validation impossible.')
+                : 'Validation impossible.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final project = _data['project'] as Map?;
@@ -133,19 +180,50 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
     final published = versions
         .where((v) => '${v['status']}' == 'published')
         .firstOrNull;
-    // Seule la version publiée compte pour les FOSA : un brouillon reste caché.
-    final version = published;
+    // Seule la version publiée compte pour les FOSA : un brouillon ne se lit
+    // que pour le valider.
+    final draft = widget.review
+        ? versions.where((v) => '${v['status']}' == 'draft').firstOrNull
+        : null;
+    final version = draft ?? published;
+    final facilities = listFacilities(_data);
+    // La FOSA voit sa liste : celle du projet, moins ses articles retirés.
+    final gone =
+        !const {
+          'site_admin',
+          'site_user',
+        }.contains('${widget.user['role']}'.toLowerCase())
+        ? const <Object?>{}
+        : {
+            if (facilities.length == 1)
+              for (final item in removedItems(facilities.single))
+                item['product_id'],
+          };
     final products = (version?['products'] as List? ?? const [])
         .whereType<Map>()
+        .where((product) => !gone.contains(product['id']))
         .toList();
     return Scaffold(
       appBar: AppBannerBar(
         overline: '${project?['name'] ?? 'Mon projet'}',
         title: 'Liste standard',
-        subtitle: published == null
+        subtitle: version == null
             ? null
-            : '${products.length} produit${products.length > 1 ? 's' : ''} · version ${published['version_number']}',
+            : '${products.length} produit${products.length > 1 ? 's' : ''} · version ${version['version_number']}',
       ),
+      bottomNavigationBar: draft == null || products.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: AppButton.validate(
+                  label: 'Valider la liste',
+                  expanded: true,
+                  loading: _saving,
+                  onPressed: _saving ? null : () => _validate(list!['id']),
+                ),
+              ),
+            ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -167,12 +245,19 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
               else ...[
                 // Le nom de la liste et son état : publiée ou encore en préparation.
                 Text(
-                  published == null
+                  draft != null
+                      ? 'Brouillon à valider. Une fois validée, cette liste sert à toutes les FOSA du projet.'
+                      : published == null
                       ? 'En préparation par la Coordination : rien n’est encore en vigueur.'
                       : '${list['name'] ?? 'Liste standard'} — en vigueur pour les FOSA du projet.',
                   style: TextStyle(color: AppTheme.muted),
                 ),
                 const SizedBox(height: 12),
+                if (draft != null && published != null)
+                  _Changes(before: published, after: draft),
+                for (final facility in facilities)
+                  if (removedItems(facility).isNotEmpty)
+                    RemovedItemsCard(facility: facility),
                 if (products.isEmpty)
                   const _Message(
                     message: 'Cette liste standard ne contient aucun produit.',
@@ -205,6 +290,60 @@ class _ProjectStandardListPageState extends State<ProjectStandardListPage> {
                   ),
               ],
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Ce que le brouillon change par rapport à la liste en vigueur.
+class _Changes extends StatelessWidget {
+  const _Changes({required this.before, required this.after});
+  final Map before, after;
+
+  /// Les produits d'une version : leur numéro et leur nom.
+  static Map<String, String> _names(Map version) => {
+    for (final product
+        in (version['products'] as List? ?? const []).whereType<Map>())
+      '${product['id']}': '${product['name'] ?? product['designation'] ?? ''}',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final old = _names(before), next = _names(after);
+    final added = [
+      for (final entry in next.entries)
+        if (!old.containsKey(entry.key)) entry.value,
+    ];
+    final removed = [
+      for (final entry in old.entries)
+        if (!next.containsKey(entry.key)) entry.value,
+    ];
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Changements depuis la version ${before['version_number']}',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            if (added.isEmpty && removed.isEmpty)
+              const Text('Les produits sont les mêmes.'),
+            if (added.isNotEmpty)
+              Text(
+                'Ajoutés : ${added.join(', ')}',
+                style: TextStyle(color: AppColors.successText),
+              ),
+            if (removed.isNotEmpty)
+              Text(
+                'Retirés : ${removed.join(', ')}',
+                style: TextStyle(color: AppColors.dangerText),
+              ),
           ],
         ),
       ),

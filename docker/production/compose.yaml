@@ -1,0 +1,146 @@
+# ============================================================
+# PHARMACARE SUR INTERNET. Rien à voir avec le plan de l'ordinateur
+# de travail (compose.yaml, à la racine). Le guide : docs/25-mise-en-ligne.md
+# ============================================================
+name: pharmacare-ligne
+
+# Réglages communs, recopiés dans chaque pièce.
+x-commun: &commun
+  restart: unless-stopped
+  # Un programme ne peut pas devenir plus puissant.
+  security_opt: ["no-new-privileges:true"]
+  # On enlève tous les pouvoirs spéciaux.
+  cap_drop: ["ALL"]
+  # La pièce est en lecture seule, sauf ses placards.
+  read_only: true
+  # Le journal ne remplit pas le disque : 5 fichiers de 10 Mo.
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+# Ce que partagent les trois pièces PHP.
+x-php: &php
+  <<: *commun
+  image: pharmacare-ligne-php
+  # Les réglages et les secrets, sur le serveur seulement.
+  env_file: .env
+  # Les placards de travail, vidés à chaque démarrage.
+  tmpfs:
+    - /tmp
+    - /var/www/html/storage:uid=33,gid=33,mode=0750
+    - /var/www/html/bootstrap/cache:uid=33,gid=33,mode=0750
+  volumes:
+    # Le coffre de la base de données.
+    - donnees:/data
+    # Les photos d'ordonnances. Le portier ne les voit jamais.
+    - prives:/var/www/html/storage/app/private
+    # Les logos.
+    - logos:/var/www/html/storage/app/public
+    # Les copies chiffrées, dans un dossier du serveur.
+    - ./sauvegardes:/sauvegardes
+
+services:
+
+  # ---- PRÉPARER : crée ou met à jour la base, puis s'arrête. ----
+  preparer:
+    <<: *php
+    build:
+      context: ../..
+      dockerfile: docker/production/Dockerfile
+      target: application
+    restart: "no"
+    command: ["sh", "/outils/preparer.sh"]
+    networks: [interne]
+    depends_on:
+      memoire: { condition: service_healthy }
+
+  # ---- APPLICATION : le cerveau. ----
+  application:
+    <<: *php
+    # Déjà fabriquée par « preparer ».
+    pull_policy: never
+    networks:
+      # Il parle à la mémoire, et au portier.
+      - interne
+      # Par ici, il envoie aussi les e-mails.
+      - facade
+    depends_on:
+      preparer: { condition: service_completed_successfully }
+      memoire: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+
+  # ---- SAUVEGARDE : une copie chiffrée toutes les 4 heures. ----
+  sauvegarde:
+    <<: *php
+    pull_policy: never
+    init: true
+    command: ["sh", "-c", "mkdir -p storage/framework/views storage/logs && exec sh /outils/sauvegarder.sh"]
+    networks: [interne]
+    depends_on:
+      preparer: { condition: service_completed_successfully }
+      memoire: { condition: service_healthy }
+
+  # ---- MÉMOIRE : les petites notes rapides (Redis). ----
+  memoire:
+    <<: *commun
+    image: redis:8-alpine
+    user: redis
+    # Rien n'est écrit sur le disque. Au plus 256 Mo.
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    tmpfs: [/data]
+    # Aucune sortie vers Internet.
+    networks: [interne]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      start_period: 10s
+      start_interval: 1s
+
+  # ---- PORTIER : la seule entrée. ----
+  portier:
+    <<: *commun
+    image: pharmacare-ligne-portier
+    build:
+      context: ../..
+      dockerfile: docker/production/Dockerfile
+      target: portier
+    # Il a seulement le droit d'ouvrir les portes 80 et 443.
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      ADRESSE: "${ADRESSE:?écrivez ADRESSE dans le fichier .env}"
+      ACME_EMAIL: "${ACME_EMAIL:?écrivez ACME_EMAIL dans le fichier .env}"
+      # Vide sur Internet. « local_certs » pour un essai sur un ordinateur.
+      CADDY_OPTION: "${CADDY_OPTION:-}"
+    ports:
+      - "${PORTE_HTTP:-80}:80"
+      - "${PORTE_HTTPS:-443}:443"
+    volumes:
+      - logos:/logos:ro
+      # Les certificats HTTPS : à garder, sinon on les redemande à chaque fois.
+      - certificats:/data
+    tmpfs: [/config]
+    networks: [facade]
+    depends_on:
+      application: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      start_period: 60s
+      start_interval: 2s
+
+networks:
+  # Le chemin entre le portier et le cerveau.
+  facade:
+  # Un chemin fermé : on n'en sort pas vers Internet.
+  interne:
+    internal: true
+
+volumes:
+  donnees:
+  prives:
+  logos:
+  certificats:

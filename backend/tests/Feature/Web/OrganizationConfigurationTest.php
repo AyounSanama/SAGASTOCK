@@ -73,7 +73,7 @@ class OrganizationConfigurationTest extends TestCase
             ->assertRedirect(route('configuration.organization'))
             ->assertSessionHasErrors([
                 'name', 'geographic_access_type', 'country_ids', 'code',
-                'status', 'admin_first_name', 'admin_last_name', 'admin_email', 'admin_username', 'activation_mode', 'admin_status',
+                'status', 'admin_first_name', 'admin_last_name', 'admin_email', 'admin_username', 'admin_status',
             ]);
 
         $this->assertDatabaseCount('organizations', 0);

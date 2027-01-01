@@ -58,6 +58,10 @@ abstract final class AppConfig {
   static Duration receiveTimeoutFor(String environment) =>
       Duration(seconds: environment == 'production' ? 12 : 60);
 
+  /// Le temps donné au serveur quand il crée un compte et envoie son e-mail.
+  /// Couper trop tôt ferait croire que le compte n'existe pas.
+  static const mailTimeout = Duration(seconds: 60);
+
   /// L'adresse du serveur, choisie seulement au moment de fabriquer l'application.
   static String get apiBaseUrl {
     final configured = (_overrideBaseUrl.isNotEmpty

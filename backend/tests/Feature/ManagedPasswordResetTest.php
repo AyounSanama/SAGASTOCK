@@ -8,7 +8,6 @@ use App\Models\Mission;
 use App\Models\Organization;
 use App\Models\Project;
 use App\Models\Role;
-use App\Models\Site;
 use App\Models\User;
 use App\Services\HealthFacilityConfigurationService;
 use Database\Seeders\DatabaseSeeder;

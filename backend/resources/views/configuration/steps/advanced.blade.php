@@ -165,7 +165,7 @@
           <label class="field">Prénom <b>*</b><input name="first_name" value="{{ old('first_name') }}" required></label><label class="field">Nom <b>*</b><input name="last_name" value="{{ old('last_name') }}" required></label>
           <label class="field">Adresse e-mail <b>*</b><input type="email" name="email" value="{{ old('email') }}" required></label><label class="field">Téléphone<input name="phone" value="{{ old('phone') }}"></label>
           <label class="field">Identifiant <b>*</b><input name="username" value="{{ old('username') }}" required></label><label class="field">Rôle <b>*</b><select name="role_id" required><option value="">Sélectionner</option>@foreach($roles as $item)<option value="{{ $item->id }}">{{ $item->name }}</option>@endforeach</select></label>
-          <label class="field">Mot de passe temporaire <b>*</b><input type="password" name="password" required></label><label class="field">Confirmation <b>*</b><input type="password" name="password_confirmation" required></label>
+          <x-generated-password />
         </div>
         <div class="form-sheet-actions"><button class="button secondary" type="button" data-sheet-close="configuration-user-create-sheet">Annuler</button><button class="button primary" type="submit">Créer le compte</button></div>
       </form>

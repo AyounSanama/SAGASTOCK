@@ -17,6 +17,9 @@ class _FakeUsers implements UserService {
   @override
   Future<List<Map<String, dynamic>>> assignableRoles() async => roles;
 
+  /// Vrai : le serveur ne répond pas.
+  bool unreachable = false;
+
   /// Ce que l'écran a envoyé.
   Map<String, dynamic>? sent;
 
@@ -32,7 +35,13 @@ class _FakeUsers implements UserService {
   @override
   Future<Map<String, dynamic>> create(Map<String, dynamic> data) async {
     sent = data;
-    return data;
+    if (unreachable) {
+      throw DioException(requestOptions: RequestOptions(path: '/users'));
+    }
+    return {
+      'message':
+          'Compte créé avec succès. Ses identifiants sont partis par e-mail à awa.essai@pharmacare.test.',
+    };
   }
 
   @override
@@ -92,7 +101,7 @@ void main() {
           );
     });
 
-    testWidgets('avec internet, le mot de passe est obligatoire et envoyé', (
+    testWidgets('avec internet, le mot de passe part par e-mail', (
       tester,
     ) async {
       network = 'wifi';
@@ -107,6 +116,7 @@ void main() {
       );
       await tester.tap(find.text('Ouvrir'));
       await tester.pumpAndSettle();
+      expect(find.text('Mot de passe généré automatiquement'), findsOne);
       Future<void> write(int index, String value) =>
           tester.enterText(find.byType(TextFormField).at(index), value);
       // Prénom, nom, e-mail, (téléphone, adresse), identifiant.
@@ -116,21 +126,44 @@ void main() {
       await write(5, 'awa.essai');
       await tester.tap(find.text('Créer le compte'));
       await tester.pumpAndSettle();
-      expect(users.sent, isNull);
-
-      await write(6, 'Premier-Acces#26');
-      await write(7, 'Autre-Acces#26');
-      await tester.tap(find.text('Créer le compte'));
-      await tester.pumpAndSettle();
-      expect(find.text('Les mots de passe diffèrent'), findsOne);
-      expect(users.sent, isNull);
-
-      await write(7, 'Premier-Acces#26');
-      await tester.tap(find.text('Créer le compte'));
-      await tester.pumpAndSettle();
-      expect(users.sent?['password'], 'Premier-Acces#26');
+      // Aucun mot de passe à écrire, aucun mot de passe envoyé.
+      expect(users.sent?.keys.where((key) => key.contains('pass')), [
+        'must_change_password',
+      ]);
       expect(users.sent?['scope_id'], 'p9');
       expect(find.text('Mot de passe à remettre'), findsNothing);
+      expect(
+        find.textContaining('partis par e-mail à awa.essai@pharmacare.test'),
+        findsOne,
+      );
+    });
+
+    testWidgets('si le serveur ne répond pas, le mot de passe est montré ici', (
+      tester,
+    ) async {
+      network = 'wifi';
+      tester.view.physicalSize = const Size(400, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final users = _FakeUsers(const [
+        {'id': 1, 'code': 'project_admin', 'name': 'Admin Projet'},
+      ])..unreachable = true;
+      await tester.pumpWidget(
+        _host(users, forProject: {'id': 'p9', 'name': 'Neuf', 'code': 'PN'}),
+      );
+      await tester.tap(find.text('Ouvrir'));
+      await tester.pumpAndSettle();
+      for (final (index, value) in [
+        (0, 'Awa'),
+        (1, 'Essai'),
+        (2, 'awa.essai@pharmacare.test'),
+        (5, 'awa.essai'),
+      ]) {
+        await tester.enterText(find.byType(TextFormField).at(index), value);
+      }
+      await tester.tap(find.text('Créer le compte'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Essai#2026'), findsOne);
     });
 
     testWidgets('depuis un projet, le rôle et le projet sont déjà choisis', (

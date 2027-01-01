@@ -3,6 +3,7 @@ import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/dashboard_parts.dart' show dashboardStamp;
 import '../data/notification_service.dart';
 
@@ -144,8 +145,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       ],
                     ),
                   ),
-                for (final item in _items)
-                  Card(
+                AppPagedList(
+                  name: 'notifications',
+                  items: _items,
+                  builder: (item) => Card(
                     // Un peu d'air entre deux cartes.
                     margin: const EdgeInsets.only(bottom: 10),
                     color: item['read'] == true
@@ -172,6 +175,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       onTap: () => _read(item),
                     ),
                   ),
+                ),
               ],
             ),
     ),

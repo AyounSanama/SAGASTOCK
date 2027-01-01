@@ -547,7 +547,7 @@
             @endforeach
         </section>
 
-        <div style="margin-top:20px">{{ $organizations->withQueryString()->links() }}</div>
+        <div style="margin-top:20px"><x-app-pagination :paginator="$organizations->withQueryString()" /></div>
     @endif
 
     @if ($archivedOrganizations->isNotEmpty())

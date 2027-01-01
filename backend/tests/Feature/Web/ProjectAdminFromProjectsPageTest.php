@@ -81,19 +81,17 @@ class ProjectAdminFromProjectsPageTest extends TestCase
 
         $admin = User::where('email', 'awa.essai@pharmacare.test')->firstOrFail();
         $this->assertTrue($admin->must_change_password);
-        $this->assertTrue(Hash::check(self::PASSWORD, $admin->password));
+        // Le mot de passe écrit par quelqu'un d'autre est ignoré : le serveur le fabrique (29/12/2026).
+        $this->assertFalse(Hash::check(self::PASSWORD, $admin->password));
         $this->assertDatabaseHas('role_user', ['user_id' => $admin->id, 'scope_type' => 'project', 'scope_id' => $this->project->id]);
         $this->assertDatabaseHas('audit_logs', ['event' => 'user.created', 'auditable_id' => (string) $admin->id]);
         $this->get(route('modules.projects'))->assertSee('Awa Essai')->assertDontSee('Non affecté');
     }
 
-    public function test_the_password_is_mandatory_and_the_email_must_be_free(): void
+    public function test_the_email_must_be_free(): void
     {
         $this->actingAs($this->account('coordination_admin', 'mission', $this->mission->id));
-        $this->from(route('modules.projects'))
-            ->post(route('users.store'), $this->form(['password' => '', 'password_confirmation' => '']))
-            ->assertSessionHasErrors('password');
-        $this->post(route('users.store'), $this->form())->assertSessionHasNoErrors();
+        $this->from(route('modules.projects'))->post(route('users.store'), $this->form())->assertSessionHasNoErrors();
         $this->post(route('users.store'), $this->form(['username' => 'autre.nom']))->assertSessionHasErrors('email');
         // L'erreur est écrite dans la fenêtre, pas seulement derrière elle.
         $sheet = explode('id="project-admin-sheet"', $this->get(route('modules.projects'))->getContent(), 2)[1];

@@ -9,7 +9,9 @@ use App\Models\Organization;
 use App\Models\Site;
 use App\Services\Reports\ReportFileExporter;
 use App\Services\Reports\SingleReportService;
+use App\Services\InventoryCorrectionService;
 use App\Services\UserScopeService;
+use App\Support\ListPages;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -26,7 +28,7 @@ class InventoryController extends Controller
     ) {}
 
     /** Montre les inventaires. */
-    public function index(Request $request): View
+    public function index(Request $request, InventoryCorrectionService $corrections): View
     {
         abort_unless($request->user()->hasPermission('inventories.view'), 403);
         $organizations = $this->scopes->organizations($request->user())->orderBy('name')->get();
@@ -38,7 +40,7 @@ class InventoryController extends Controller
         $siteIds = $this->scopes->sites($request->user())
             ->where('organization_id', $organization->id)->pluck('id');
         $sites = Site::with('healthFacility:id,name')->whereIn('id', $siteIds)->orderBy('name')->get();
-        $inventories = Inventory::with(['site.healthFacility', 'lines.product', 'lines.batch'])
+        $inventories = Inventory::with(['site.healthFacility', 'lines.product', 'lines.batch', 'refusals.refuser:id,name'])
             ->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
             ->latest('period_date')->get();
 
@@ -47,7 +49,9 @@ class InventoryController extends Controller
         $canManage = $request->user()->hasPermission('inventories.manage')
             && ! in_array(app(\App\Services\GovernanceService::class)->roleCode($request->user()), [\App\Services\GovernanceService::PROJECT_ADMIN, \App\Services\GovernanceService::COORDINATION_ADMIN], true);
 
-        return view('inventories.index', compact('organizations', 'organization', 'sites', 'inventories', 'canManage'));
+        $rows = ListPages::of($inventories, 'inventaires');
+
+        return view('inventories.index', compact('organizations', 'organization', 'sites', 'inventories', 'rows', 'canManage', 'corrections'));
     }
 
     /** Crée un inventaire, après avoir vérifié les informations. */
@@ -62,6 +66,15 @@ class InventoryController extends Controller
     {
         $this->api->start($request, $organization, $inventory);
         return back()->with('status', 'Stock gelé et feuille de comptage générée.');
+    }
+
+    /** Rouvre un inventaire refusé, pour le corriger sans tout recompter. */
+    public function reopen(Request $request, Organization $organization, Inventory $inventory, InventoryCorrectionService $corrections): RedirectResponse
+    {
+        $this->api->reopen($request, $organization, $inventory, $corrections);
+        return back()->with('status', $inventory->lines()->where('needs_recount', true)->exists()
+            ? 'Inventaire rouvert. Le stock a bougé : recomptez les lots marqués « À recompter ».'
+            : 'Inventaire rouvert. Corrigez ce qui est faux, puis soumettez-le.');
     }
 
     /** Enregistre les quantités comptées. */

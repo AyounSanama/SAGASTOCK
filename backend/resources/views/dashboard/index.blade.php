@@ -99,20 +99,6 @@
             font-size: 14px
         }
 
-        .password {
-            position: relative
-        }
-
-        .password button {
-            position: absolute;
-            right: 4px;
-            top: 4px;
-            width: 42px;
-            padding: 8px;
-            background: transparent;
-            color: var(--pc-color-text-muted)
-        }
-
         .filters {
             display: grid;
             grid-template-columns: 2fr 1fr 1fr auto;
@@ -261,7 +247,7 @@
                         @endforelse
                     </tbody>
                 </table>
-            </div>{{ $users->links() }}
+            </div><x-app-pagination :paginator="$users" />
         </section>
         @if ($canCreateUsers)
             <style>
@@ -301,25 +287,6 @@
                     border-radius: 10px;
                     background: var(--pc-color-surface);
                     font: inherit
-                }
-
-                .password-wrap {
-                    position: relative
-                }
-
-                .password-wrap input {
-                    padding-right: 52px !important
-                }
-
-                .password-toggle {
-                    position: absolute;
-                    right: 5px;
-                    bottom: 5px;
-                    width: 39px;
-                    height: 39px;
-                    padding: 0 !important;
-                    background: transparent !important;
-                    color: var(--pc-color-text) !important
                 }
 
                 .field-hint {
@@ -372,19 +339,7 @@
                                     autocomplete="username" placeholder="ex. jdupont" required><small
                                     class="field-hint">Lettres, chiffres, points, tirets et traits de soulignement.</small></label>
                             <div></div>
-                            <label>Mot de passe<div class="password-wrap"><input id="sheet-password" name="password"
-                                        type="password" autocomplete="new-password"><button class="password-toggle"
-                                        type="button" data-password-toggle="sheet-password"
-                                        aria-label="Afficher le mot de passe">◉</button></div></label>
-                            <label>Confirmer le mot de passe<div class="password-wrap"><input
-                                        id="sheet-password-confirmation" name="password_confirmation" type="password"
-                                        autocomplete="new-password"><button class="password-toggle" type="button"
-                                        data-password-toggle="sheet-password-confirmation"
-                                        aria-label="Afficher le mot de passe">◉</button></div></label>
-                            <p class="field-hint full">Laissez les mots de passe vides pour générer automatiquement un
-                                mot de passe temporaire sécurisé. Un mot de passe personnalisé doit avoir au moins 8
-                                caractères avec majuscule, minuscule, chiffre et symbole.</p>
-                            <p class="field-hint full">La personne changera son mot de passe à sa première connexion.</p>
+                            <x-generated-password />
                         </div>
                     </section>
                     <section class="user-form-section">
@@ -431,14 +386,6 @@
                 </form>
             </x-form-sheet>
             <script nonce="{{ Vite::cspNonce() }}">
-                document.querySelectorAll('[data-password-toggle]').forEach(button => button.addEventListener('click', () => {
-                    const field = document.getElementById(button.dataset.passwordToggle);
-                    const visible = field.type === 'text';
-                    field.type = visible ? 'password' : 'text';
-                    button.textContent = visible ? '◉' : '●';
-                    button.setAttribute('aria-label', visible ? 'Afficher le mot de passe' : 'Masquer le mot de passe');
-                    field.focus()
-                }));
                 // Vrai quand la personne connectée est Admin Projet.
                 const creatorIsProjectAdmin = @json(app(\App\Services\GovernanceService::class)->roleCode(auth()->user()) === \App\Services\GovernanceService::PROJECT_ADMIN);
                 const role = document.getElementById('create-role');

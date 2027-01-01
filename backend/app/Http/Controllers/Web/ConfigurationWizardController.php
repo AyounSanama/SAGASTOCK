@@ -17,6 +17,7 @@ use App\Models\SetupProgress;
 use App\Models\Site;
 use App\Models\StandardList;
 use App\Models\User;
+use App\Services\AccountCredentials;
 use App\Services\AuditService;
 use App\Services\ConfigurationWorkflowService;
 use App\Services\GovernanceService;
@@ -26,7 +27,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use App\Support\PasswordPolicy;
 use Illuminate\View\View;
 
 /** L'assistant de configuration du site, étape par étape. */
@@ -217,21 +217,22 @@ class ConfigurationWizardController extends Controller
             'username'=>AccountFields::username(),
             'email'=>AccountFields::email(), 'phone'=>AccountFields::phone(),
             'role_id'=>['required','integer','exists:roles,id'],
-            'password'=>['required','confirmed',PasswordPolicy::rule()],
         ]);
         $role = $this->scopes->assignableRoles($request->user())->findOrFail($data['role_id']);
         [$scopeType,$scopeId] = $this->scopeForRole($role, $organization);
         abort_unless($this->governance->canAssign($request->user(), $role, $scopeType, $scopeId), 403);
+        $password = AccountCredentials::password();
         $user = User::create([
             'organization_id'=>$organization->id, 'first_name'=>$data['first_name'], 'last_name'=>$data['last_name'],
             'name'=>trim($data['first_name'].' '.$data['last_name']), 'username'=>strtolower($data['username']),
-            'email'=>strtolower($data['email']), 'phone'=>$data['phone'] ?? null, 'password'=>$data['password'],
+            'email'=>strtolower($data['email']), 'phone'=>$data['phone'] ?? null, 'password'=>$password,
             'is_active'=>true, 'must_change_password'=>true,
         ]);
         $user->roles()->attach($role, ['scope_type'=>$scopeType,'scope_id'=>$scopeId]);
         $this->audit->record($request, 'configuration.user.created', $user);
+        $sent = app(AccountCredentials::class)->send($user, $password);
         return redirect()->route('configuration.step', $this->workflows->requestParameters($request, $progress, ['step'=>'users-access']))
-            ->with('success', 'Utilisateur créé avec succès');
+            ->with('success', "L’utilisateur {$user->name} a été créé avec succès. {$sent}");
     }
 
     /** Reprend un compte déjà créé. */
@@ -466,12 +467,15 @@ class ConfigurationWizardController extends Controller
         AccountFields::prepare($r, app(AccountCountryService::class)->forOrganization($o));
         $d = $r->validate([
             'name' => AccountFields::name(160), 'email' => AccountFields::email(),
-            'phone' => AccountFields::phone(), 'password' => ['required', 'confirmed', PasswordPolicy::rule()],
+            'phone' => AccountFields::phone(),
             'role_id' => ['required', 'integer', 'exists:roles,id'],
         ]);
         unset($d['role_id']); $d += ['organization_id' => $o->id, 'is_active' => true, 'must_change_password' => true];
-        $user = User::create($d);
+        $password = AccountCredentials::password();
+        $user = User::create([...$d, 'password' => $password]);
         $user->roles()->attach($role, ['scope_type' => $scope[0], 'scope_id' => $scope[1]]);
+        // Seulement quand tout est enregistré : sinon l'e-mail parlerait d'un compte qui n'existe pas.
+        DB::afterCommit(fn () => app(AccountCredentials::class)->send($user, $password));
         $this->workflows->remember($progress, 'user_id', $user->id);
         return $user;
     }

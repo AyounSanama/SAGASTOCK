@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Dispensation;
 use App\Models\HealthFacility;
 use App\Models\Inventory;
 use App\Models\Receipt;
@@ -47,7 +48,10 @@ class OperationalNotifier
             }
             $this->send($people->reject(fn (User $user) => $user->is($actor)), [
                 'title' => 'Inventaire à valider',
-                'message' => "$facility a envoyé l’inventaire {$inventory->reference}. Il attend votre réponse.",
+                // Déjà refusé une fois : on dit que c'est une correction.
+                'message' => $inventory->refusals()->exists()
+                    ? "$facility a corrigé l’inventaire {$inventory->reference}. Il attend votre réponse."
+                    : "$facility a envoyé l’inventaire {$inventory->reference}. Il attend votre réponse.",
                 'category' => 'inventory',
                 'action_path' => '/inventories',
                 'subject_id' => $inventory->id,
@@ -113,6 +117,41 @@ class OperationalNotifier
             'action_path' => '/receipts',
             'subject_id' => $receipt->id,
         ]));
+    }
+
+    /** La Coordination a changé la liste d'une FOSA : son Responsable et l'Admin Projet le savent. */
+    public function facilityListChanged(HealthFacility $facility, User $actor, int $removed, int $restored, string $reason): void
+    {
+        $this->safely(function () use ($facility, $actor, $removed, $restored, $reason): void {
+            $people = $this->candidates('site', $facility->sites()->pluck('id'))
+                ->filter(fn (User $user) => $this->governance->roleCode($user) === GovernanceService::SITE_ADMIN);
+            foreach ($facility->sites as $site) {
+                $people = $people->merge($this->projectAdmins($site, 'standard_lists.view'));
+            }
+            $this->send($people->unique('id')->reject(fn (User $user) => $user->id === $actor->id), [
+                'title' => 'Liste standard d’une FOSA modifiée',
+                'message' => "{$facility->name} : {$removed} article(s) retiré(s), {$restored} remis. Motif : {$reason}",
+                'category' => 'standard_list',
+                'action_path' => '/standard-lists',
+                'subject_id' => $facility->id,
+            ]);
+        });
+    }
+
+    /** Des boîtes rendues sont douteuses : le Responsable décide si elles peuvent resservir. */
+    public function returnIsolated(Dispensation $dispensation, User $actor): void
+    {
+        $this->safely(function () use ($dispensation, $actor): void {
+            $chiefs = $this->candidates('site', collect([$dispensation->site_id]))
+                ->filter(fn (User $user) => $user->id !== $actor->id && $user->hasPermission('stocks.adjust'));
+            $this->send($chiefs, [
+                'title' => 'Boîtes rendues en quarantaine',
+                'message' => "{$this->place($dispensation->site)} : des boîtes rendues sont en quarantaine. Regardez si elles peuvent resservir.",
+                'category' => 'stock',
+                'action_path' => '/stocks',
+                'subject_id' => $dispensation->id,
+            ]);
+        });
     }
 
     /**

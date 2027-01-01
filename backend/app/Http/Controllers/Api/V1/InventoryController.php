@@ -8,6 +8,7 @@ use App\Models\Organization;
 use App\Models\Site;
 use App\Models\StockBalance;
 use App\Services\AuditService;
+use App\Services\InventoryCorrectionService;
 use App\Services\OperationalNotifier;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
@@ -40,13 +41,15 @@ class InventoryController extends Controller
      * Change : rien, on lit seulement.
      * Protection : on ne voit que les inventaires de ses sites.
      */
-    public function index(Request $request, Organization $organization): JsonResponse
+    public function index(Request $request, Organization $organization, InventoryCorrectionService $corrections): JsonResponse
     {
         $this->access($request, $organization, 'inventories.view');
         return response()->json(Inventory::with([
             'site.healthFacility',
             'lines.product',
             'lines.batch',
+            // Les comptages refusés, et qui a refusé.
+            'refusals.refuser:id,name',
         ])->where('organization_id', $organization->id)
             ->whereIn(
                 'site_id',
@@ -54,7 +57,9 @@ class InventoryController extends Controller
             )->when(
                 $request->input('status'),
                 fn ($q, $v) => $q->where('status', $v),
-            )->latest('period_date')->paginate(30));
+            )->latest('period_date')->paginate(30)
+            // « can_correct » dit au téléphone s'il montre le bouton « Corriger ».
+            ->through(fn (Inventory $inventory) => $inventory->setAttribute('can_correct', $corrections->canCorrect($inventory))));
     }
 
     /**
@@ -146,7 +151,7 @@ class InventoryController extends Controller
         abort_unless($inventory->status === 'draft', 422, 'Cet inventaire ne peut plus être démarré.');
         DB::transaction(function () use ($inventory, $request) {
             // On photographie le stock : une ligne à compter pour chaque lot.
-            $balances = StockBalance::with('batch')
+            $balances = StockBalance::listed()->with('batch')
                 ->where('organization_id', $inventory->organization_id)
                 ->where('site_id', $inventory->site_id)
                 ->get();
@@ -163,6 +168,28 @@ class InventoryController extends Controller
         });
         $this->audit->record($request, 'inventory.started', $inventory, [], ['lines' => $inventory->lines()->count()]);
         return response()->json(['inventory' => $inventory->fresh(['site', 'lines.product', 'lines.batch'])]);
+    }
+
+    /**
+     * Rouvre un inventaire refusé, pour le corriger sans tout recompter.
+     *
+     * Adresse : POST /organizations/{organization}/inventories/{inventory}/reopen.
+     * Qui : Admin FOSA (droit « inventories.manage »).
+     * Téléphone : page « Inventaires », bouton « Corriger ».
+     * Site : page « Inventaires », bouton « Corriger ».
+     * Change : le comptage se rouvre avec les quantités déjà écrites, et le stock est de nouveau gelé. Le comptage
+     *   refusé et son motif restent dans l’historique. C’est noté au journal.
+     * Protection : seulement un inventaire refusé d’un site de la personne, s’il n’y en a pas un autre ouvert ou
+     *   plus récent. Un lot dont le stock a bougé est à recompter.
+     */
+    public function reopen(Request $request, Organization $organization, Inventory $inventory, InventoryCorrectionService $corrections): JsonResponse
+    {
+        $this->manage($request, $organization, $inventory);
+        $corrections->reopen($inventory);
+        $inventory = $inventory->fresh(['site', 'lines.product', 'lines.batch', 'refusals.refuser:id,name']);
+        $this->audit->record($request, 'inventory.reopened', $inventory, [], ['to_recount' => $inventory->lines->where('needs_recount', true)->count()]);
+
+        return response()->json(['inventory' => $inventory]);
     }
 
     /**
@@ -185,10 +212,16 @@ class InventoryController extends Controller
             'lines.*.id' => ['required', 'uuid'],
             'lines.*.physical_quantity' => FormFields::number(zero: true),
             'lines.*.justification' => ['nullable', 'string', 'max:2000'],
+            // La quantité que la personne voyait en comptant (téléphone, sans Internet).
+            'lines.*.theoretical_seen' => ['nullable', 'numeric'],
         ]);
         DB::transaction(function () use ($data, $inventory, $request) {
             foreach ($data['lines'] as $row) {
                 $line = $inventory->lines()->findOrFail($row['id']);
+                // Le stock a bougé entre-temps : ce chiffre n'est plus juste, le lot reste à recompter.
+                if (isset($row['theoretical_seen']) && abs((float) $row['theoretical_seen'] - (float) $line->theoretical_quantity) > .0001) {
+                    continue;
+                }
                 // L’écart = ce qu’on a compté moins ce que PharmaCare croyait.
                 $physical = (float) $row['physical_quantity'];
                 $variance = $physical - (float) $line->theoretical_quantity;
@@ -202,6 +235,7 @@ class InventoryController extends Controller
                     'justification' => $row['justification'] ?? null,
                     'counted_by' => $request->user()->id,
                     'counted_at' => now(),
+                    'needs_recount' => false,
                 ]);
             }
         });
@@ -236,6 +270,8 @@ class InventoryController extends Controller
             'status' => 'submitted',
             'submitted_by' => $request->user()->id,
             'submitted_at' => now(),
+            // Le motif de l'ancien refus reste dans l'historique.
+            'rejection_reason' => null,
             'theoretical_value' => $totals->theoretical_value ?? 0,
             'physical_value' => $totals->physical_value ?? 0,
             'variance_value' => $totals->variance_value ?? 0,

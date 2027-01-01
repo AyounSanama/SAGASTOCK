@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../core/localization/material.dart';
 
 import '../../../core/localization/app_texts.dart';
@@ -41,10 +43,19 @@ class _AuditPageState extends State<AuditPage> {
   /// Un numéro par demande : une vieille réponse en retard est ignorée.
   int _request = 0;
 
+  /// La petite pause pendant qu'on écrit.
+  Timer? _pause;
+
   @override
   void initState() {
     super.initState();
     _load(reset: true);
+  }
+
+  @override
+  void dispose() {
+    _pause?.cancel();
+    super.dispose();
   }
 
   /// Charge ce que l'écran doit montrer.
@@ -111,13 +122,16 @@ class _AuditPageState extends State<AuditPage> {
     await _load(reset: true);
   }
 
-  /// Comme partout : la recherche commence à trois caractères.
+  /// Comme partout : la recherche commence à la première lettre. Une petite
+  /// pause évite de demander au serveur à chaque lettre.
   void _onSearch(String value) {
-    final text = value.trim();
-    final next = text.length >= 3 ? text : '';
-    if (next == _search) return;
-    _search = next;
-    _load(reset: true);
+    _pause?.cancel();
+    _pause = Timer(const Duration(milliseconds: 400), () {
+      final next = value.trim();
+      if (next == _search) return;
+      _search = next;
+      _load(reset: true);
+    });
   }
 
   /// Écrit une date facile à lire.

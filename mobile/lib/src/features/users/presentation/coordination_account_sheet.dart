@@ -8,8 +8,7 @@ import '../../../core/security/account_fields.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
-import '../../../core/widgets/app_password_field.dart';
-import '../../../core/security/password_policy.dart';
+import '../../../core/widgets/password_notice.dart';
 import '../../../core/network/form_error.dart';
 import '../../organizations/data/organization_service.dart';
 import '../data/user_service.dart';
@@ -19,9 +18,9 @@ import '../../../core/widgets/app_select_field.dart';
 /// Configuration Mission, rubrique Comptes : depuis « Ma Coordination »,
 /// l'Admin Coordination crée un Admin Projet (projet choisi dans la liste des
 /// projets de la coordination) ou un Admin Coordination en lecture seule.
-/// Même formulaire et mêmes règles que le Web : avec internet, on choisit le
-/// mot de passe (sinon personne ne le connaîtrait). Sans internet, règle H-2 :
-/// le mot de passe est fabriqué ici et montré une seule fois.
+/// Même formulaire et mêmes règles que le Web : avec internet, le serveur
+/// fabrique le mot de passe et l'envoie par e-mail à la personne. Sans
+/// internet, règle H-2 : il est fabriqué ici et montré une seule fois.
 /// Avec [forProject] (bouton « Créer un Admin Projet » d'un projet), le rôle et
 /// le projet sont déjà choisis.
 Future<bool> openCoordinationAccountSheet(
@@ -74,7 +73,7 @@ Future<bool> openCoordinationAccountSheet(
     return false;
   }
 
-  // Avec internet, on demande le mot de passe ; sans, il sera fabriqué ici.
+  // Avec internet, le mot de passe part par e-mail ; sans, il est fabriqué ici.
   final online =
       ServerStatus.shared.isOnline != false &&
       await ConnectivityService().hasNetwork;
@@ -87,8 +86,6 @@ Future<bool> openCoordinationAccountSheet(
   final phone = TextEditingController();
   final address = TextEditingController();
   final username = TextEditingController();
-  final password = TextEditingController();
-  final confirmation = TextEditingController();
   var roleId = roles.firstWhere(
     (role) => role['code'] == 'project_admin',
     orElse: () => roles.first,
@@ -100,6 +97,8 @@ Future<bool> openCoordinationAccountSheet(
   // Rempli seulement sans internet : le mot de passe à remettre en main propre.
   HandedAccount? handed;
   var handedName = '';
+  // La phrase du serveur : « Ses identifiants sont partis par e-mail… ».
+  String? serverMessage;
 
   /// Dit si quelque chose a été écrit ou choisi dans le formulaire.
   bool isDirty() =>
@@ -110,8 +109,6 @@ Future<bool> openCoordinationAccountSheet(
         phone,
         address,
         username,
-        password,
-        confirmation,
       ].any((controller) => controller.text.trim().isNotEmpty) ||
       projectId != givenProject;
 
@@ -160,16 +157,10 @@ Future<bool> openCoordinationAccountSheet(
               );
             }
 
-            // Pas de mot de passe choisi : on le fabrique, jamais de compte
-            // avec un mot de passe que personne ne connaît.
-            if (password.text.isNotEmpty &&
-                await ConnectivityService().hasNetwork) {
+            if (online && await ConnectivityService().hasNetwork) {
               try {
-                await userService.create({
-                  ...data,
-                  'password': password.text,
-                  'password_confirmation': confirmation.text,
-                });
+                final answer = await userService.create(data);
+                serverMessage = answer['message'] as String?;
               } on DioException catch (exception) {
                 // Le téléphone se croit en ligne mais le serveur ne répond
                 // pas : on fait comme sans internet (règle H-2).
@@ -263,27 +254,7 @@ Future<bool> openCoordinationAccountSheet(
                           'Identifiant *',
                           validator: AccountFields.username,
                         ),
-                        if (online) ...[
-                          AppPasswordField(
-                            controller: password,
-                            label: 'Mot de passe *',
-                            validator: PasswordPolicy.validate,
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          AppPasswordField(
-                            controller: confirmation,
-                            label: 'Confirmation *',
-                            validator: (value) => value == password.text
-                                ? null
-                                : tr('Les mots de passe diffèrent'),
-                          ),
-                        ] else
-                          Text(
-                            'Sans internet, le mot de passe est fabriqué ici et montré une seule fois.',
-                            style: AppTypography.caption.copyWith(
-                              color: AppColors.textMuted,
-                            ),
-                          ),
+                        PasswordNotice(mailed: online),
                         const SizedBox(height: AppSpacing.sm),
                         Text(
                           'Rôle et niveau d’accès',
@@ -398,8 +369,6 @@ Future<bool> openCoordinationAccountSheet(
     phone,
     address,
     username,
-    password,
-    confirmation,
   ]) {
     controller.dispose();
   }
@@ -411,6 +380,11 @@ Future<bool> openCoordinationAccountSheet(
       password: account.password,
       synced: account.synced,
     );
+  }
+  if (serverMessage != null && context.mounted) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(serverMessage!)));
   }
   return created ?? false;
 }

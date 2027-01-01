@@ -159,7 +159,7 @@ void main() {
   );
 
   testWidgets(
-    'le journal d’audit affiche les actions et cherche dès 3 lettres',
+    'le journal d’audit affiche les actions et cherche dès la première lettre',
     (tester) async {
       final asked = <RequestOptions>[];
       final auth = _auth(
@@ -188,13 +188,13 @@ void main() {
       expect(find.text('Action sensible'), findsOneWidget);
       expect(find.text('Voir plus'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField), 'co');
-      await tester.pumpAndSettle();
-      // Une demande pour les alertes, une pour les lignes : rien de plus.
+      await tester.enterText(find.byType(TextField), 'c');
+      await tester.pump(const Duration(milliseconds: 100));
+      // On écrit encore : une demande pour les alertes, une pour les lignes.
       expect(asked, hasLength(2));
-      await tester.enterText(find.byType(TextField), 'con');
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      expect(asked.last.queryParameters['search'], 'con');
+      expect(asked.last.queryParameters['search'], 'c');
     },
   );
 

@@ -4,7 +4,6 @@ import '../localization/app_texts.dart';
 import '../text/plain_text.dart';
 import '../theme/app_tokens.dart';
 import 'app_form_sheet.dart';
-import 'app_search_field.dart';
 
 /// Une liste à choisir. Courte, elle se déroule. Longue (produits, pays,
 /// fuseaux horaires…), elle s'ouvre avec une case pour écrire.
@@ -127,11 +126,16 @@ class _SearchableChoicesState<T> extends State<_SearchableChoices<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final visible = _term.length < minimumSearchLetters
+    final visible = _term.isEmpty
         ? widget.choices
-        : widget.choices
-              .where((item) => containsWords(choiceLabel(item.child), _term))
-              .toList();
+        // La ligne vide (« Non renseigné ») n'est pas un résultat.
+        : bestMatches(
+            widget.choices.where(
+              (item) => item.value != null && item.value != '',
+            ),
+            _term,
+            (item) => choiceLabel(item.child),
+          );
     return Column(
       children: [
         Padding(
@@ -141,7 +145,7 @@ class _SearchableChoicesState<T> extends State<_SearchableChoices<T>> {
             style: AppTypography.input,
             onChanged: (value) => setState(() => _term = plainText(value)),
             decoration: InputDecoration(
-              hintText: tr('Écrivez au moins trois lettres'),
+              hintText: tr('Écrire pour chercher'),
               prefixIcon: const Icon(Icons.search_rounded, size: AppSizes.icon),
             ),
           ),

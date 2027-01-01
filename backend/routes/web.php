@@ -119,6 +119,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/projects/{project}/standard-list', [ProjectStandardListController::class, 'show'])->middleware('permission:standard_lists.view')->name('projects.standard-list.show');
     Route::post('/projects/{project}/standard-list/generate', [ProjectStandardListController::class, 'generate'])->middleware('permission:standard_lists.manage')->name('projects.standard-list.generate');
     Route::post('/projects/{project}/standard-list', [ProjectStandardListController::class, 'save'])->middleware('permission:standard_lists.manage')->name('projects.standard-list.save');
+    Route::get('/projects/{project}/standard-list/facilities/{facility}', [ProjectStandardListController::class, 'facility'])->middleware('permission:standard_lists.view')->name('projects.standard-list.facility');
+    Route::put('/projects/{project}/standard-list/facilities/{facility}', [ProjectStandardListController::class, 'adjustFacility'])->middleware('permission:standard_lists.manage')->name('projects.standard-list.facility.update');
     Route::post('/projects/{project}/standard-list/{list}/publish', [ProjectStandardListController::class, 'publish'])->middleware('permission:standard_lists.manage')->name('projects.standard-list.publish');
     Route::get('/missions', [MissionController::class, 'home'])->middleware('permission:missions.view')->name('modules.missions');
     // AM-172 — « Ma Coordination » : validation, refus, suspension des FOSA et des comptes.
@@ -282,6 +284,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/organizations/{organization}/dispensations/{dispensation}/return', [DispensationController::class, 'returnDispensation'])->name('organizations.dispensations.return');
     Route::post('/organizations/{organization}/inventories', [InventoryController::class, 'store'])->name('organizations.inventories.store');
     Route::post('/organizations/{organization}/inventories/{inventory}/start', [InventoryController::class, 'start'])->name('organizations.inventories.start');
+    Route::post('/organizations/{organization}/inventories/{inventory}/reopen', [InventoryController::class, 'reopen'])->name('organizations.inventories.reopen');
     Route::put('/organizations/{organization}/inventories/{inventory}/count', [InventoryController::class, 'count'])->name('organizations.inventories.count');
     Route::post('/organizations/{organization}/inventories/{inventory}/submit', [InventoryController::class, 'submit'])->name('organizations.inventories.submit');
     Route::post('/organizations/{organization}/inventories/{inventory}/validate', [InventoryController::class, 'validateInventory'])->name('organizations.inventories.validate');

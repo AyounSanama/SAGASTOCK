@@ -46,6 +46,9 @@ class _FakeInventoryService extends InventoryService {
   Future<int> pendingCount() async => 0;
 
   @override
+  Stream<int> waiting() => const Stream.empty();
+
+  @override
   Future<bool> decide(
     String id,
     String inventory, {

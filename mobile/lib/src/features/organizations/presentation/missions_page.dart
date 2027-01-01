@@ -9,6 +9,7 @@ import '../../../core/widgets/app_button.dart';
 import '../data/organization_service.dart';
 import 'mission_form_sheet.dart';
 import '../../users/presentation/coordination_account_sheet.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/localization/app_texts.dart';
 
@@ -440,70 +441,78 @@ class _MissionsPageState extends State<MissionsPage> {
                 ),
               )
             else
-              for (final mission in _missions) ...[
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.public),
-                    title: Text('${mission['name']}'),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${mission['code']} · '
-                          '${(mission['country'] as Map<String, dynamic>?)?['name'] ?? 'Pays non renseigné'}',
-                        ),
-                        if (mission['_sync_status'] == 'pending') ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'En attente de synchronisation',
-                            style: TextStyle(
-                              color: AppColors.infoText,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+              AppPagedList(
+                name: 'missions-${_search.text}-$_archived-$_status',
+                items: _missions,
+                builder: (mission) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.public),
+                        title: Text('${mission['name']}'),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${mission['code']} · '
+                              '${(mission['country'] as Map<String, dynamic>?)?['name'] ?? 'Pays non renseigné'}',
                             ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    trailing: widget.readOnly
-                        ? null
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!widget.readOnly && !_archived)
-                                AppIconAction(
-                                  icon: Icons.edit_outlined,
-                                  tooltip: tr('Modifier la mission'),
-                                  color: AppActionColor.orange,
-                                  onPressed: () => _openForm(mission),
+                            if (mission['_sync_status'] == 'pending') ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'En attente de synchronisation',
+                                style: TextStyle(
+                                  color: AppColors.infoText,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              const SizedBox(width: 4),
-                              if (!widget.readOnly)
-                                AppIconAction(
-                                  icon: _archived
-                                      ? Icons.restore_rounded
-                                      : Icons.archive_outlined,
-                                  tooltip: _archived
-                                      ? tr('Restaurer la mission')
-                                      : 'Archiver la mission',
-                                  color: _archived
-                                      ? AppActionColor.green
-                                      : AppActionColor.red,
-                                  onPressed: () => _changeArchiveState(mission),
-                                ),
+                              ),
                             ],
-                          ),
-                    onTap: _archived
-                        ? null
-                        : () => context.push(
-                            '/organizations/${widget.organizationId}/missions/'
-                            '${mission['id']}/projects',
-                            extra: '${mission['name']}',
-                          ),
-                  ),
+                          ],
+                        ),
+                        trailing: widget.readOnly
+                            ? null
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (!widget.readOnly && !_archived)
+                                    AppIconAction(
+                                      icon: Icons.edit_outlined,
+                                      tooltip: tr('Modifier la mission'),
+                                      color: AppActionColor.orange,
+                                      onPressed: () => _openForm(mission),
+                                    ),
+                                  const SizedBox(width: 4),
+                                  if (!widget.readOnly)
+                                    AppIconAction(
+                                      icon: _archived
+                                          ? Icons.restore_rounded
+                                          : Icons.archive_outlined,
+                                      tooltip: _archived
+                                          ? tr('Restaurer la mission')
+                                          : 'Archiver la mission',
+                                      color: _archived
+                                          ? AppActionColor.green
+                                          : AppActionColor.red,
+                                      onPressed: () =>
+                                          _changeArchiveState(mission),
+                                    ),
+                                ],
+                              ),
+                        onTap: _archived
+                            ? null
+                            : () => context.push(
+                                '/organizations/${widget.organizationId}/missions/'
+                                '${mission['id']}/projects',
+                                extra: '${mission['name']}',
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                 ),
-                const SizedBox(height: 10),
-              ],
+              ),
           ],
         ),
       ),

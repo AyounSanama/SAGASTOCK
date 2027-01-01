@@ -12,6 +12,7 @@ use App\Models\Role;
 use App\Models\Site;
 use App\Models\User;
 use App\Services\AccountCountryService;
+use App\Services\AccountCredentials;
 use App\Services\AuditService;
 use App\Services\GovernanceService;
 use App\Services\HealthFacilityConfigurationService;
@@ -23,7 +24,6 @@ use App\Support\PasswordPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -178,7 +178,8 @@ class UserController extends Controller
      * Site : mêmes pages.
      * Change : un nouveau compte avec son rôle et son endroit. C’est noté au journal, sans le mot de passe.
      * Protection : le rôle et l’endroit doivent être permis à celui qui crée. Le mot de passe provisoire doit être
-     *   changé à la première connexion. Sans Internet, le téléphone n’envoie que l’empreinte du mot de passe.
+     *   changé à la première connexion. Le serveur le fabrique et l’envoie par e-mail à la personne. Sans Internet, le
+     *   téléphone le fabrique et n’envoie que son empreinte.
      */
     public function store(Request $request): JsonResponse
     {
@@ -216,10 +217,12 @@ class UserController extends Controller
             'permission_ids.*' => ['integer', 'exists:permissions,id'],
         ]);
         $offline = ! empty($data['password_hash']);
+        // Ni mot de passe ni empreinte : le serveur le fabrique et l'envoie par e-mail, comme sur le site.
+        $generated = ! $offline && empty($data['password']);
         $password = match (true) {
             // Remplacé par l'empreinte juste après la création (voir plus bas).
             $offline => Str::password(32, symbols: true),
-            empty($data['password']) => Str::password(16, symbols: true),
+            $generated => AccountCredentials::password(),
             default => $data['password'],
         };
         [$scopeType, $scopeId] = $this->scope($data['scope_type'] ?? 'platform', $data['scope_id'] ?? null);
@@ -277,10 +280,12 @@ class UserController extends Controller
             'scope_type' => $scopeType,
             'scope_id' => $scopeId,
         ]);
+        $sent = $generated ? app(AccountCredentials::class)->send($user, $password) : 'L’utilisateur devra modifier son mot de passe lors de sa première connexion.';
+
         return response()->json(
             [
                 'user' => $user->load('roles:id,code,name'),
-                'message' => 'Compte créé avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
+                'message' => "Compte créé avec succès. {$sent}",
             ],
             201,
         );

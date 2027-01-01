@@ -72,6 +72,27 @@ class OfflineOperationService {
     return false;
   }
 
+  /// Oublie les envois refusés vers cette adresse : la même action vient d'être
+  /// refaite et acceptée. Sans cela, « à corriger » resterait affiché.
+  Future<void> forgetRefused(String endpoint) async {
+    final user = await _cachedUser();
+    final all = await _database.watchOperations('${user['id']}').first;
+    for (final operation in all) {
+      if (operation.endpoint != endpoint ||
+          !const {'failed', 'conflict'}.contains(operation.status)) {
+        continue;
+      }
+      await _database.discardOperation(operation.operationId);
+      // Le serveur avait gardé ce refus : on lui dit de l'oublier aussi.
+      await execute(
+        method: 'DELETE',
+        endpoint: '/auth/refused/${operation.idempotencyKey}',
+        payload: const {},
+        entityType: 'refused',
+      );
+    }
+  }
+
   /// Combien d'actions attendent d'être envoyées.
   Future<int> pendingCount({String? entityType}) async {
     final user = await _cachedUser();

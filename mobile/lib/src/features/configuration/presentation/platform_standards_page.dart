@@ -9,6 +9,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_kpi_card.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../data/platform_configuration_service.dart';
 
@@ -312,8 +313,10 @@ class _Assistance extends StatelessWidget {
           description: 'Aucune organisation ne correspond à votre recherche.',
         )
       else
-        ...items.map(
-          (org) => Padding(
+        AppPagedList(
+          name: 'assistance',
+          items: items,
+          builder: (org) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: AppCard(
               child: Column(

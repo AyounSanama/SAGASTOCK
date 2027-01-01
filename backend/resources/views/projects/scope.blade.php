@@ -49,7 +49,7 @@
 
 @if($projectAdminRole)
 {{-- Crée le compte d'un Admin Projet et le rattache à un projet qui existe déjà. Même création sécurisée que partout (users.store). --}}
-<x-form-sheet id="project-admin-sheet" title="Créer un Admin Projet" description="Le compte est rattaché au projet choisi. La personne changera son mot de passe à sa première connexion.">
+<x-form-sheet id="project-admin-sheet" title="Créer un Admin Projet" description="Le compte est rattaché au projet choisi.">
  <form method="post" action="{{ route('users.store') }}" class="project-form" data-project-admin-form data-single-submit>@csrf
   @include('projects.partials.form-errors', ['sheet' => 'project-admin-sheet'])<input type="hidden" name="form_context" value="project-admin-sheet"><input type="hidden" name="role_id" value="{{ $projectAdminRole->id }}"><input type="hidden" name="is_active" value="1">
   <input type="hidden" name="organization_id" value="{{ old('organization_id') }}"><input type="hidden" name="mission_id" value="{{ old('mission_id') }}">
@@ -58,7 +58,7 @@
    <label>Prénom *<input name="first_name" value="{{ old('first_name') }}" required maxlength="80"></label><label>Nom *<input name="last_name" value="{{ old('last_name') }}" required maxlength="80"></label>
    <label>E-mail *<input type="email" name="email" value="{{ old('email') }}" required></label><label>Identifiant *<input name="username" value="{{ old('username') }}" required></label>
    <label>Téléphone<input type="tel" name="phone" value="{{ old('phone') }}" maxlength="40"><small>Sans indicatif, celui du pays est ajouté.</small></label><label>Adresse<input name="address" value="{{ old('address') }}" maxlength="255"></label>
-   <label>Mot de passe *<input type="password" name="password" autocomplete="new-password" required><small>8 caractères au moins : majuscule, minuscule, chiffre et signe.</small></label><label>Confirmation *<input type="password" name="password_confirmation" autocomplete="new-password" required></label>
+   <x-generated-password />
   </div>
   <div class="form-sheet-actions"><x-app-button type="button" variant="secondary" data-sheet-close="project-admin-sheet">Annuler</x-app-button><x-app-button type="submit" icon="person_add">Créer le compte</x-app-button></div>
  </form>
@@ -94,7 +94,7 @@
    <label>Prénom<input name="admin[first_name]" value="{{ old('admin.first_name') }}"></label><label>Nom<input name="admin[last_name]" value="{{ old('admin.last_name') }}"></label>
    <label>Email de connexion<input type="email" name="admin[email]" value="{{ old('admin.email') }}"></label><label>Téléphone<input name="admin[phone]" value="{{ old('admin.phone') }}"></label>
    <label>Identifiant<input name="admin[username]" value="{{ old('admin.username') }}"></label><label>Rôle<input value="Admin Projet" readonly></label>
-   <label>Mot de passe<input type="password" name="admin[password]" autocomplete="new-password"></label><label>Confirmation<input type="password" name="admin[password_confirmation]" autocomplete="new-password"></label>
+   <x-generated-password />
   </div></section>@endif
   <div class="form-sheet-actions"><x-app-button type="button" variant="secondary" data-sheet-close="project-create-sheet">Annuler</x-app-button><x-app-button type="submit" icon="add">Créer le projet</x-app-button></div>
  </form>

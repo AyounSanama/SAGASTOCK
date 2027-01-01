@@ -10,6 +10,7 @@ use App\Models\Organization;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AccountCountryService;
+use App\Services\AccountCredentials;
 use App\Services\AuditService;
 use App\Services\CoordinationProvisioningService;
 use App\Services\GovernanceService;
@@ -20,7 +21,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Throwable;
 
@@ -125,8 +125,8 @@ class OrganizationController extends Controller
      * Site : page « Organisations », nouvelle organisation.
      * Change : l’organisation, ses pays, ses coordinations et son premier Admin Coordination. C’est noté au
      *   journal.
-     * Protection : tout est créé, ou rien (transaction). Le logo est effacé si la création échoue. Mot de passe à
-     *   changer à la première connexion. Réservé à l’admin sago.
+     * Protection : tout est créé, ou rien (transaction). Le logo est effacé si la création échoue. Le serveur
+     *   fabrique le mot de passe et l’envoie par e-mail ; il change à la première connexion. Réservé à l’admin sago.
      */
     public function store(Request $request): JsonResponse
     {
@@ -145,9 +145,8 @@ class OrganizationController extends Controller
                 $primaryCountryId = $organization->geographic_access_type === 'single_country'
                     ? $countryIds[0]
                     : $adminData['admin_country_id'];
-                $temporaryPassword = ($adminData['activation_mode'] ?? 'invitation') === 'temporary_password'
-                    ? ($adminData['admin_password'] ?? Str::password(16, symbols: true))
-                    : Str::password(16, symbols: true);
+                // Une ancienne application peut encore envoyer un mot de passe tapé.
+                $temporaryPassword = $adminData['admin_password'] ?? AccountCredentials::password();
                 $user = User::create([
                     'organization_id' => $organization->id,
                     'name' => trim($adminData['admin_first_name'].' '.$adminData['admin_last_name']),
@@ -183,12 +182,15 @@ class OrganizationController extends Controller
             }
             throw $exception;
         }
+        $sent = empty($adminData['admin_password'])
+            ? app(AccountCredentials::class)->send($user, $temporaryPassword)
+            : 'L’utilisateur devra modifier son mot de passe lors de sa première connexion.';
 
         return response()->json(
             [
                 'organization' => $organization->load('countries'),
                 'coordination_admin' => $user,
-                'message' => 'Compte créé avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
+                'message' => "Compte créé avec succès. {$sent}",
             ],
             201,
         );

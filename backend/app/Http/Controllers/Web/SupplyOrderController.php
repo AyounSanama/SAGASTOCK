@@ -29,7 +29,8 @@ class SupplyOrderController extends Controller
         $sites=Site::with('healthFacility:id,name')->whereIn('id',$siteIds)->orderBy('name')->get();
         $products=Product::where('organization_id',$organization->id)->where('is_active',true)->orderBy('name')->get();
         $orders=SupplyOrder::with(['requestingSite.healthFacility','supplyingSite','lines.product','approvals.decisionMaker'])->where('organization_id',$organization->id)->whereIn('requesting_site_id',$siteIds)->latest()->get();
-        return view('orders.index',compact('organizations','organization','sites','products','orders'));
+        $rows=\App\Support\ListPages::of($orders,'commandes');
+        return view('orders.index',compact('organizations','organization','sites','products','orders','rows'));
     }
     /** Crée une commande, après avoir vérifié les informations. */
     public function store(Request $r,Organization $organization):RedirectResponse{$this->api->store($r,$organization);return back()->with('status','Commande créée avec succès.');}

@@ -8,6 +8,7 @@ import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/sync/pending_sync_message.dart';
 import '../data/organization_service.dart';
 import 'organization_creation_page.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_search_field.dart';
 
 /// La page des organisations.
@@ -114,7 +115,8 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
         content: Text(
           queued
               ? 'Organisation enregistrée, en attente de synchronisation. Elle sera créée au retour du réseau.'
-              : 'Organisation et compte Admin Coordination créés avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
+              // La phrase du serveur : l'e-mail est parti, ou pas.
+              : '${result['message'] ?? 'Organisation créée.'}',
         ),
       ),
     );
@@ -211,13 +213,22 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
                 ),
               )
             else
-              for (final organization in _organizations) ...[
-                _OrganizationCard(
-                  organization: organization,
-                  onRestore: _archived ? () => _restore(organization) : null,
+              AppPagedList(
+                name: 'organizations-${_search.text}-$_archived',
+                items: _organizations,
+                builder: (organization) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _OrganizationCard(
+                      organization: organization,
+                      onRestore: _archived
+                          ? () => _restore(organization)
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                 ),
-                const SizedBox(height: 12),
-              ],
+              ),
           ],
         ),
       ),

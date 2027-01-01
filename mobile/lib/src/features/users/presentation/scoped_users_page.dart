@@ -5,7 +5,6 @@ import '../../../core/localization/material.dart';
 import '../../../core/access/application_access.dart';
 import '../../../core/network/form_error.dart';
 import '../../../core/security/account_fields.dart';
-import '../../../core/security/password_policy.dart';
 import 'handed_password_dialog.dart';
 import '../../../core/sync/sync_bootstrap.dart';
 import '../../../core/theme/app_theme.dart';
@@ -14,10 +13,12 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../auth/data/auth_service.dart';
+import '../../../core/widgets/password_notice.dart';
 import '../../organizations/data/organization_service.dart';
 import '../../structures/data/structure_service.dart';
 import '../../structures/presentation/facilities_page.dart';
 import '../data/user_service.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/localization/app_texts.dart';
@@ -194,8 +195,6 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     final email = TextEditingController(text: '${user?['email'] ?? ''}');
     final phone = TextEditingController(text: '${user?['phone'] ?? ''}');
     final address = TextEditingController(text: '${user?['address'] ?? ''}');
-    final password = TextEditingController();
-    final confirmation = TextEditingController();
     final currentRole = (user?['roles'] as List<dynamic>? ?? const [])
         .whereType<Map>()
         .firstOrNull;
@@ -207,7 +206,6 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     String scopeId = _initialScopeId(user, roleCode);
     String facilityId = _facilityIdForSite(scopeId);
     bool active = user?['is_active'] != false,
-        obscure = true,
         saving = false,
         synchronizing = false;
     String draft() => jsonEncode([
@@ -217,8 +215,6 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
       email.text,
       phone.text,
       address.text,
-      password.text,
-      confirmation.text,
       roleId,
       scopeId,
       facilityId,
@@ -584,46 +580,9 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                               ),
                             ),
                           ],
-                          if (handed) ...[
+                          if (!editing) ...[
                             const SizedBox(height: 14),
-                            const _HandedPasswordNotice(),
-                          ],
-                          if (!editing && !handed) ...[
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: password,
-                              obscureText: obscure,
-                              decoration: InputDecoration(
-                                labelText: 'Mot de passe',
-                                helperText:
-                                    'Laissez vide pour générer un mot de passe temporaire.',
-                                suffixIcon: IconButton(
-                                  onPressed: () =>
-                                      setSheetState(() => obscure = !obscure),
-                                  icon: Icon(
-                                    obscure
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                ),
-                              ),
-                              validator: (value) => (value ?? '').isEmpty
-                                  ? null
-                                  : PasswordPolicy.validate(value),
-                            ),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              controller: confirmation,
-                              obscureText: obscure,
-                              decoration: const InputDecoration(
-                                labelText: 'Confirmation',
-                              ),
-                              validator: (value) =>
-                                  password.text.isNotEmpty &&
-                                      value != password.text
-                                  ? tr('Les mots de passe diffèrent')
-                                  : null,
-                            ),
+                            PasswordNotice(mailed: !handed),
                           ],
                           SwitchListTile.adaptive(
                             contentPadding: EdgeInsets.zero,
@@ -697,11 +656,6 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                                             ? 'project'
                                             : 'site',
                                       if (!editing) 'scope_id': scopeId,
-                                      if (!editing && password.text.isNotEmpty)
-                                        'password': password.text,
-                                      if (!editing && password.text.isNotEmpty)
-                                        'password_confirmation':
-                                            confirmation.text,
                                     };
                                     // Petit message d'erreur dans la fenêtre.
                                     void fail(String text) {
@@ -804,8 +758,6 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
     email.dispose();
     phone.dispose();
     address.dispose();
-    password.dispose();
-    confirmation.dispose();
     if (result == null || !mounted) return;
     final handedPassword = result['_handed_password'];
     if (handedPassword is String) {
@@ -826,7 +778,8 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
           ? 'Enregistré sur le téléphone. Envoi à la prochaine synchronisation.'
           : editing
           ? 'Utilisateur modifié.'
-          : 'Compte créé avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.',
+          // La phrase du serveur : l'e-mail est parti, ou pas.
+          : '${result['message'] ?? 'Compte créé avec succès.'}',
     );
   }
 
@@ -1158,8 +1111,10 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                   : 'Créez le premier compte autorisé.',
             )
           else
-            ..._users.map(
-              (user) => Padding(
+            AppPagedList(
+              name: 'users-${_search.text}-$_archived',
+              items: _users,
+              builder: (user) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Card(
                   child: ListTile(
@@ -1175,7 +1130,7 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                     subtitle: Text(
-                      '${user['email']}\n${(user['roles'] as List<dynamic>? ?? const []).whereType<Map>().map((role) => role['name']).join(', ')}',
+                      '${user['email']}\n${(user['roles'] as List<dynamic>? ?? const []).whereType<Map>().map((role) => role['name']).toSet().join(', ')}',
                     ),
                     isThreeLine: true,
                     // Un seul menu à trois points, avec seulement ce que le serveur permet.
@@ -1184,30 +1139,6 @@ class _ScopedUsersPageState extends State<ScopedUsersPage> {
                 ),
               ),
             ),
-        ],
-      ),
-    ),
-  );
-}
-
-/// Explique la règle H-2 dans le formulaire, à la place du mot de passe.
-class _HandedPasswordNotice extends StatelessWidget {
-  const _HandedPasswordNotice();
-
-  @override
-  Widget build(BuildContext context) => Card(
-    color: AppTheme.orange.withValues(alpha: .06),
-    child: const Padding(
-      padding: EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Icon(Icons.key_rounded),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Sans internet : l’application fabriquera le mot de passe et vous le montrera une seule fois. Remettez-le en main propre.',
-            ),
-          ),
         ],
       ),
     ),

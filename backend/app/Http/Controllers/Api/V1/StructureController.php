@@ -6,14 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\SaveHealthFacilityRequest;
 use App\Models\Department;
 use App\Models\HealthFacility;
-use App\Models\Mission;
 use App\Models\ModuleActivation;
 use App\Models\Organization;
 use App\Models\Pharmacy;
-use App\Models\Project;
 use App\Models\Site;
 use App\Services\AuditService;
-use App\Services\GovernanceService;
 use App\Services\HealthFacilityConfigurationService;
 use App\Services\HealthFacilityManagementService;
 use App\Services\UserScopeService;
@@ -577,69 +574,6 @@ class StructureController extends Controller
     {
         $this->facility($request, $organization, $facility);
         abort_unless($child->health_facility_id === $facility->id, 404);
-    }
-
-    /** Vérifie les informations d’une FOSA. */
-    private function facilityData(Request $request, Organization $organization, ?HealthFacility $facility = null): array
-    {
-        $data = $request->validate([
-            'mission_id' => ['nullable', 'uuid', 'exists:missions,id'],
-            'project_ids' => ['nullable', 'array'],
-            'project_ids.*' => ['uuid', 'exists:projects,id'],
-            'code' => [
-                'required',
-                'alpha_dash',
-                'max:50',
-                Rule::unique('health_facilities')->where('organization_id', $organization->id)->ignore($facility?->id),
-            ],
-            'name' => ['required', 'string', 'max:180'],
-            'facility_type' => [
-                'required',
-                Rule::in(['hospital', 'health_center', 'clinic', 'warehouse', 'community', 'other']),
-            ],
-            'care_level' => ['nullable', Rule::in(['primary', 'secondary', 'tertiary', 'national'])],
-            'email' => ['nullable', 'email', 'max:190'],
-            'phone' => ['nullable', 'string', 'max:40'],
-            'address' => ['nullable', 'string', 'max:1000'],
-            'region' => ['nullable', 'string', 'max:120'],
-            'district' => ['nullable', 'string', 'max:120'],
-            'locality' => ['nullable', 'string', 'max:190'],
-            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
-            'is_active' => ['sometimes', 'boolean'],
-        ]);
-        if (app(GovernanceService::class)->roleCode($request->user()) === GovernanceService::PROJECT_ADMIN) {
-            $projectIds = $this->scopes->directProjectIds($request->user())->unique()->values();
-            abort_unless(
-                $projectIds->count() === 1,
-                403,
-                'Le compte Admin Projet doit être rattaché à un projet unique.',
-            );
-            $project = Project::whereKey($projectIds->first())
-                ->where('organization_id', $organization->id)
-                ->firstOrFail();
-            $data['project_ids'] = [$project->id];
-            $data['mission_id'] = $project->mission_id;
-        }
-        if (! empty($data['mission_id'])) {
-            abort_unless(
-                Mission::whereKey($data['mission_id'])->where('organization_id', $organization->id)->exists(),
-                422,
-            );
-        }
-        if (! empty($data['project_ids'])) {
-            $projectIds = collect($data['project_ids'])->unique();
-            abort_unless(
-                Project::whereIn('id', $projectIds)
-                    ->where('organization_id', $organization->id)
-                    ->count() === $projectIds
-                    ->count()
-                    && $projectIds->every(fn (string $id) => $this->scopes->projectIds($request->user())->contains($id)),
-                422,
-                'Un projet sélectionné ne fait pas partie de votre périmètre.',
-            );
-        }
-        return $data;
     }
 
     /** Vérifie les informations d’un service. */

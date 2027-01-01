@@ -6,6 +6,7 @@ import '../../../core/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
+import '../../../core/widgets/app_pagination.dart';
 
 import '../data/organization_service.dart';
 import '../../../core/localization/app_texts.dart';
@@ -181,8 +182,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 ),
               )
             else
-              for (final project in _projects)
-                Card(
+              AppPagedList(
+                name: 'projects',
+                items: _projects,
+                builder: (project) => Card(
                   // Un peu d'air entre deux cartes.
                   margin: const EdgeInsets.only(bottom: 10),
                   child: ListTile(
@@ -203,6 +206,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                     ),
                   ),
                 ),
+              ),
           ],
         ),
       ),

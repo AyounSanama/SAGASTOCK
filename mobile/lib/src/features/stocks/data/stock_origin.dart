@@ -53,8 +53,8 @@ String? originLabel(Object? batch) {
 }
 
 /// Le numéro du lot, avec son origine : deux bailleurs peuvent donner le même.
-String batchName(Object? batch) {
+String batchName(Object? batch, {bool origin = true}) {
   final number = batch is Map ? '${batch['batch_number'] ?? '—'}' : '—';
-  final origin = originLabel(batch);
-  return origin == null ? number : '$number ($origin)';
+  final label = origin ? originLabel(batch) : null;
+  return label == null ? number : '$number ($label)';
 }

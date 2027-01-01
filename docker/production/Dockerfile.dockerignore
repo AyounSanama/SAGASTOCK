@@ -1,0 +1,24 @@
+# Ce qui a le droit d'entrer dans les pièces. Tout le reste est refusé.
+**
+!backend
+!docker/production
+!docker/outils/sauvegarder.sh
+
+# Jamais de secret, de base, de photo ni de sauvegarde dans une pièce.
+**/.env
+**/.env.*
+**/*.sqlite*
+**/*.sauvegarde
+**/*.key
+backend/auth.json
+backend/storage
+backend/bootstrap/cache/*
+
+# Ce que la recette refait elle-même, ou ce qui ne sert qu'à tester.
+backend/vendor
+backend/node_modules
+backend/public/build
+backend/public/hot
+backend/public/storage
+backend/tests
+backend/phpunit.xml

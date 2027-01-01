@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/data/local_first_repository.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
@@ -57,15 +58,6 @@ class OrganizationService {
   late final FlutterSecureStorage _storage;
   late final LocalFirstRepository _repository;
   late final OfflineOperationService _operations;
-
-  /// Le message quand une organisation est créée avec un mot de passe tapé,
-  /// sans Internet : ce mot de passe ne doit jamais rester dans le téléphone.
-  /// Même règle pour l'Admin Projet créé avec le projet.
-  static const typedProjectPasswordNeedsNetwork =
-      'Sans Internet, laissez le mot de passe vide : l’application en fabrique un, à remettre en main propre.';
-
-  static const typedPasswordNeedsNetwork =
-      'Sans Internet, choisissez le mode « Invitation » : un mot de passe temporaire ne peut pas être gardé sur le téléphone.';
 
   /// Joint la clé de la personne à la demande.
   Future<Options> _authorized() async {
@@ -120,15 +112,13 @@ class OrganizationService {
       final response = await _client.dio.post<Map<String, dynamic>>(
         '/organizations',
         data: data,
-        options: await _authorized(),
+        options: (await _authorized()).copyWith(
+          receiveTimeout: AppConfig.mailTimeout,
+        ),
       );
       return response.data ?? const {};
     } on DioException catch (error) {
       if (error.response != null) rethrow;
-      // Sans Internet : un mot de passe tapé ne part jamais dans la file.
-      if ('${payload['admin_password'] ?? ''}'.isNotEmpty) {
-        throw const OfflineActionException(typedPasswordNeedsNetwork);
-      }
       final queued = <String, dynamic>{
         for (final entry in payload.entries)
           if (entry.value != null) entry.key: entry.value,
@@ -621,16 +611,15 @@ class OrganizationService {
       if (row is Map) Map<String, dynamic>.from(row),
   ];
 
-  /// Crée un projet avec tous ses choix.
   /// Crée un projet avec ses bailleurs, programmes et, si on le donne, son
   /// premier Admin Projet.
   ///
-  /// Avec un mot de passe tapé (en ligne), l'envoi part tout de suite et le
-  /// mot de passe n'est jamais gardé. Sans mot de passe, règle H-2 :
-  /// l'application en fabrique un, ne garde que son empreinte et le rend pour
-  /// l'afficher une seule fois. Le projet part alors dans la file d'attente
-  /// s'il n'y a pas internet.
-  Future<({bool synced, String? handedPassword})> createConfiguredProject({
+  /// Avec internet ([online]), le serveur fabrique le mot de passe et l'envoie
+  /// par e-mail ; sa phrase est rendue dans `message`. Sans internet, règle
+  /// H-2 : l'application fabrique le mot de passe, ne garde que son empreinte
+  /// et le rend pour l'afficher une seule fois. Le projet attend alors son envoi.
+  Future<({bool synced, String? handedPassword, String? message})>
+  createConfiguredProject({
     required String organizationId,
     required String missionId,
     required String code,
@@ -645,18 +634,13 @@ class OrganizationService {
     String adminEmail = '',
     String? adminPhone,
     String? adminUsername,
-    String adminPassword = '',
+    bool online = true,
     int? orderPeriodMonths,
     int? deliveryLeadTimeMonths,
     double? safetyStockMonths,
     Map<String, dynamic> identity = const {},
   }) async {
     final withAdmin = adminEmail.isNotEmpty;
-    final typedPassword = withAdmin && adminPassword.isNotEmpty;
-    // Règle H-2 : mot de passe fabriqué ici quand personne ne l'a tapé.
-    final handed = withAdmin && !typedPassword
-        ? OfflinePassword.generate()
-        : null;
     final project = <String, dynamic>{
       'mission_id': missionId,
       'code': code,
@@ -679,27 +663,27 @@ class OrganizationService {
       if (adminPhone?.isNotEmpty == true) 'phone': adminPhone,
       if (adminUsername?.isNotEmpty == true) 'username': adminUsername,
     };
-    if (typedPassword) {
-      // Mot de passe en clair : jamais dans la file d'attente, envoi direct.
+    if (withAdmin && online) {
       try {
-        await _client.dio.post<void>(
+        final response = await _client.dio.post<Map<String, dynamic>>(
           '/organizations/$organizationId/projects',
-          options: await _authorized(),
-          data: {
-            ...project,
-            'admin': {
-              ...admin,
-              'password': adminPassword,
-              'password_confirmation': adminPassword,
-            },
-          },
+          options: (await _authorized()).copyWith(
+            receiveTimeout: AppConfig.mailTimeout,
+          ),
+          data: {...project, 'admin': admin},
+        );
+        final message = response.data?['message'];
+        return (
+          synced: true,
+          handedPassword: null,
+          message: message is String ? message : null,
         );
       } on DioException catch (error) {
+        // Le serveur a refusé : on le dit. Il ne répond pas : règle H-2.
         if (error.response != null) rethrow;
-        throw const OfflineActionException(typedProjectPasswordNeedsNetwork);
       }
-      return (synced: true, handedPassword: null);
     }
+    final handed = withAdmin ? OfflinePassword.generate() : null;
     final synced = await _repository.mutate(
       collection: 'projects',
       organizationId: organizationId,
@@ -716,7 +700,7 @@ class OrganizationService {
       // La fiche de la liste ne garde ni le compte ni l'empreinte.
       optimisticPayload: {...project, 'is_active': true},
     );
-    return (synced: synced, handedPassword: handed);
+    return (synced: synced, handedPassword: handed, message: null);
   }
 
   /// Crée un projet.
@@ -943,14 +927,4 @@ class OrganizationService {
     method: 'POST',
     payload: {'${key}_id': id},
   );
-}
-
-/// Une action qui ne peut pas attendre sans Internet, avec la phrase à
-/// montrer (en français).
-class OfflineActionException implements Exception {
-  const OfflineActionException(this.message);
-  final String message;
-
-  @override
-  String toString() => message;
 }

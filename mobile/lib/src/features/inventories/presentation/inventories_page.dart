@@ -2,11 +2,13 @@ import 'package:dio/dio.dart';
 import '../../../core/localization/material.dart';
 import '../../../core/data/never_loaded.dart';
 import '../../../core/security/form_fields.dart';
+import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_date_field.dart';
 import '../../../core/widgets/app_form_sheet.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/refusal_form.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../data/inventory_service.dart';
@@ -30,7 +32,8 @@ class InventoriesPage extends StatefulWidget {
 }
 
 /// Ce que « InventoriesPage » retient pendant qu'on s'en sert.
-class _InventoriesPageState extends State<InventoriesPage> {
+class _InventoriesPageState extends State<InventoriesPage>
+    with RefreshAfterSync {
   late final service = widget.service ?? InventoryService();
   List<Map<String, dynamic>> organizations = [], inventories = [], sites = [];
   String? organizationId;
@@ -49,6 +52,8 @@ class _InventoriesPageState extends State<InventoriesPage> {
   @override
   void initState() {
     super.initState();
+    // Ce qui attendait est parti : la page se met à jour, sans roue qui tourne.
+    refreshAfterSync(service.waiting(), () => _load(spinner: false));
     _init();
   }
 
@@ -78,9 +83,9 @@ class _InventoriesPageState extends State<InventoriesPage> {
   }
 
   /// Charge ce que l'écran doit montrer.
-  Future<void> _load() async {
+  Future<void> _load({bool spinner = true}) async {
     if (organizationId == null) return;
-    if (mounted) setState(() => loading = true);
+    if (mounted && spinner) setState(() => loading = true);
     try {
       final r = await Future.wait([
         service.inventories(organizationId!),
@@ -170,8 +175,71 @@ class _InventoriesPageState extends State<InventoriesPage> {
     }
   }
 
+  /// Rouvre un inventaire refusé, après confirmation.
+  Future<void> _reopen(Map<String, dynamic> inv) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Corriger l’inventaire ?'),
+        content: const Text(
+          'Les quantités déjà comptées reviennent. Le stock est gelé jusqu’à la réponse.',
+        ),
+        actions: [
+          AppButton.cancel(onPressed: () => Navigator.pop(context, false)),
+          AppButton.validate(
+            label: 'Corriger',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || organizationId == null) return;
+    await action(
+      () => service.reopen(organizationId!, '${inv['id']}'),
+      'Inventaire rouvert. Corrigez ce qui est faux, puis soumettez-le.',
+    );
+  }
+
+  /// Les comptages refusés, repliés : le motif, qui a refusé et ce qui avait
+  /// été compté.
+  Widget _refusals(List<Map<String, dynamic>> refusals) => ExpansionTile(
+    key: const ValueKey('inventory-refusals'),
+    tilePadding: EdgeInsets.zero,
+    title: Text('Comptages refusés (${refusals.length})'),
+    children: [
+      for (final refusal in refusals) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            [
+              frenchDateText(refusal['refused_at']),
+              if (refusal['refuser'] is Map) '${refusal['refuser']['name']}',
+              '${refusal['reason'] ?? '—'}',
+            ].join(' · '),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+        for (final line
+            in (refusal['lines'] as List? ?? const []).whereType<Map>())
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _gapLine({
+              'product': {'name': line['product']},
+              'batch': {'batch_number': line['batch']},
+              'theoretical_quantity': line['theoretical'],
+              'physical_quantity': line['physical'],
+              'justification': line['justification'],
+            }),
+          ),
+        const SizedBox(height: 12),
+      ],
+    ],
+  );
+
   /// Ouvre l'inventaire.
   Future<void> openWorkflow(Map<String, dynamic> inventory) async {
+    // Le petit message du bas cacherait le bouton « Suivant ».
+    ScaffoldMessenger.of(context).clearSnackBars();
     final result = await Navigator.of(context).push<_InventoryWorkflowResult>(
       MaterialPageRoute(
         builder: (_) => _InventoryWorkflow(inventory: inventory),
@@ -273,10 +341,15 @@ class _InventoriesPageState extends State<InventoriesPage> {
                 )
               : RefreshIndicator(
                   onRefresh: _load,
-                  child: ListView.builder(
+                  child: ListView(
                     padding: const EdgeInsets.all(16),
-                    itemCount: inventories.length,
-                    itemBuilder: (_, i) => card(inventories[i]),
+                    children: [
+                      AppPagedList(
+                        name: 'inventories-$organizationId',
+                        items: inventories,
+                        builder: card,
+                      ),
+                    ],
                   ),
                 ),
         ),
@@ -345,6 +418,22 @@ class _InventoriesPageState extends State<InventoriesPage> {
                         'Comptage démarré.',
                       ),
               ),
+            // Une correction : on rappelle pourquoi il avait été refusé.
+            if (status == 'counting' && inv['rejection_reason'] != null)
+              Text(
+                'Motif du refus : ${inv['rejection_reason']}',
+                style: TextStyle(color: AppTheme.red),
+              ),
+            if (status == 'counting' &&
+                lines.any((line) => line['needs_recount'] == true))
+              Text(
+                '${lines.where((line) => line['needs_recount'] == true).length} lot(s) à recompter : le stock a bougé.',
+                key: const ValueKey('inventory-to-recount'),
+                style: TextStyle(
+                  color: AppTheme.orange,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             if (status == 'counting' && !waiting && canManage)
               AppButton.primary(
                 label: 'Continuer l’inventaire',
@@ -382,6 +471,20 @@ class _InventoriesPageState extends State<InventoriesPage> {
                 'Motif du refus : ${inv['rejection_reason']}',
                 style: TextStyle(color: AppTheme.red),
               ),
+            // Le serveur dit si c'est le dernier inventaire de ce site.
+            if (status == 'rejected' &&
+                inv['can_correct'] == true &&
+                !waiting &&
+                canManage) ...[
+              const SizedBox(height: 8),
+              AppButton.edit(
+                label: 'Corriger',
+                expanded: true,
+                onPressed: () => _reopen(inv),
+              ),
+            ],
+            if ((inv['refusals'] as List? ?? const []).isNotEmpty)
+              _refusals((inv['refusals'] as List).cast<Map<String, dynamic>>()),
           ],
         ),
       ),
@@ -481,12 +584,17 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
   @override
   void initState() {
     super.initState();
-    _lines = (widget.inventory['lines'] as List? ?? [])
+    final lines = (widget.inventory['lines'] as List? ?? [])
         .cast<Map<String, dynamic>>();
+    // Les lots à recompter passent en premier : c'est le travail à faire.
+    _lines = [
+      ...lines.where((line) => line['needs_recount'] == true),
+      ...lines.where((line) => line['needs_recount'] != true),
+    ];
     _quantities = {
       for (final line in _lines)
         '${line['id']}': TextEditingController(
-          text: '${line['physical_quantity'] ?? ''}',
+          text: _typedQuantity(line['physical_quantity']),
         ),
     };
     _reasons = {
@@ -523,6 +631,8 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
         (line) => {
           'id': line['id'],
           'physical_quantity': _physical(line),
+          // Ce que la personne voyait : si le stock a bougé, le serveur le sait.
+          'theoretical_seen': line['theoretical_quantity'],
           if (_reasons['${line['id']}']!.text.trim().isNotEmpty)
             'justification': _reasons['${line['id']}']!.text.trim(),
         },
@@ -762,6 +872,14 @@ class _InventoryWorkflowState extends State<_InventoryWorkflow> {
           Text(
             'Lot ${batchName(line['batch'])} · Exp. ${frenchDateText(line['batch']?['expires_on'])}',
           ),
+          if (line['needs_recount'] == true)
+            Text(
+              'À recompter',
+              style: TextStyle(
+                color: AppTheme.orange,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           const SizedBox(height: 8),
           Text('Stock théorique : ${frenchQuantity(_theoretical(line))}'),
           const SizedBox(height: 8),
@@ -1040,6 +1158,14 @@ class _Body extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Une quantité du serveur (« 12.5000 ») comme on la taperait (« 12,5 »).
+String _typedQuantity(Object? value) {
+  final text = '${value ?? ''}';
+  return text.contains('.')
+      ? text.replaceFirst(RegExp(r'\.?0+$'), '').replaceFirst('.', ',')
+      : text;
 }
 
 /// Vérifie la quantité comptée : un nombre, zéro ou plus (la virgule est acceptée).

@@ -7,12 +7,9 @@ import '../localization/app_texts.dart';
 import '../text/plain_text.dart';
 import '../theme/app_tokens.dart';
 
-/// On propose à partir de trois lettres.
-const minimumSearchLetters = 3;
-
 /// La barre de recherche de toute l'application.
 ///
-/// Dès trois lettres, elle propose des noms : d'abord ceux que l'écran a déjà
+/// Dès la première lettre, elle propose des noms : d'abord ceux que l'écran a déjà
 /// ([options], donc aussi sans Internet), puis ceux du serveur ([source]).
 class AppSearchField extends StatefulWidget {
   const AppSearchField({
@@ -85,15 +82,13 @@ class _AppSearchFieldState extends State<AppSearchField> {
   /// Cherche les noms à proposer.
   Future<Iterable<String>> _find(TextEditingValue value) async {
     final term = plainText(value.text);
-    if (term.length < minimumSearchLetters) return const [];
+    if (term.isEmpty) return const [];
     _known.addAll(
       (widget.options?.call() ?? const <String>[]).where(
         (name) => name.isNotEmpty && name != 'null',
       ),
     );
-    final found = {
-      ..._known.where((name) => containsWords(name, term)).take(_limit),
-    };
+    final found = {...bestMatches(_known, term, (name) => name).take(_limit)};
     final source = widget.source;
     if (source != null && found.length < _limit) {
       // Une petite pause : on ne demande pas à chaque lettre.
@@ -122,30 +117,34 @@ class _AppSearchFieldState extends State<AppSearchField> {
         _focus.unfocus();
         _submit(value);
       },
-      fieldViewBuilder: (context, controller, focusNode, _) => TextField(
-        controller: controller,
-        focusNode: focusNode,
-        textInputAction: TextInputAction.search,
-        onChanged: widget.onChanged,
-        onSubmitted: widget.onSubmitted,
-        style: AppTypography.input,
-        decoration: InputDecoration(
-          hintText: tr(widget.hint),
-          prefixIcon: const Icon(Icons.search_rounded, size: AppSizes.icon),
-          suffixIcon: widget.onSubmitted == null
-              ? null
-              : IconButton(
-                  tooltip: tr('Rechercher'),
-                  // Sans fond : il cachait le bord de la case.
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.transparent,
+      // À part des textes voisins, pour ceux qui écoutent l'écran.
+      fieldViewBuilder: (context, controller, focusNode, _) => Semantics(
+        container: true,
+        child: TextField(
+          controller: controller,
+          focusNode: focusNode,
+          textInputAction: TextInputAction.search,
+          onChanged: widget.onChanged,
+          onSubmitted: widget.onSubmitted,
+          style: AppTypography.input,
+          decoration: InputDecoration(
+            hintText: tr(widget.hint),
+            prefixIcon: const Icon(Icons.search_rounded, size: AppSizes.icon),
+            suffixIcon: widget.onSubmitted == null
+                ? null
+                : IconButton(
+                    tooltip: tr('Rechercher'),
+                    // Sans fond : il cachait le bord de la case.
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                    ),
+                    onPressed: () => widget.onSubmitted!(controller.text),
+                    icon: const Icon(
+                      Icons.arrow_forward_rounded,
+                      size: AppSizes.icon,
+                    ),
                   ),
-                  onPressed: () => widget.onSubmitted!(controller.text),
-                  icon: const Icon(
-                    Icons.arrow_forward_rounded,
-                    size: AppSizes.icon,
-                  ),
-                ),
+          ),
         ),
       ),
       optionsViewBuilder: (context, onSelected, options) => Align(

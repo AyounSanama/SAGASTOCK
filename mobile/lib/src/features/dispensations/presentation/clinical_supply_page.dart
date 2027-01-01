@@ -17,13 +17,16 @@ import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/refusal_message.dart';
 import '../../../core/widgets/app_date_field.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../data/clinical_supply_service.dart';
 import '../data/dispensation_draft.dart';
+import '../data/dispensation_return.dart';
 import '../data/patient_identity.dart';
+import 'dispensation_return_form.dart';
 import 'patient_identity_fields.dart';
 import '../../stocks/presentation/stocks_page.dart' show frenchQuantity;
 import '../../auth/data/auth_service.dart';
@@ -32,8 +35,11 @@ import '../../../core/localization/app_texts.dart';
 
 /// La page des patients, ordonnances et remises.
 class ClinicalSupplyPage extends StatefulWidget {
-  const ClinicalSupplyPage({super.key, this.initialTab = 0});
+  const ClinicalSupplyPage({super.key, this.initialTab = 0, this.service});
   final int initialTab;
+
+  /// Un faux service pour les tests ; sinon, le vrai.
+  final ClinicalSupplyService? service;
   @override
   State<ClinicalSupplyPage> createState() => _ClinicalSupplyPageState();
 }
@@ -41,7 +47,7 @@ class ClinicalSupplyPage extends StatefulWidget {
 /// Ce que « ClinicalSupplyPage » retient pendant qu'on s'en sert.
 class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
     with SingleTickerProviderStateMixin, RefreshAfterSync {
-  final service = ClinicalSupplyService();
+  late final service = widget.service ?? ClinicalSupplyService();
   late final TabController tabs;
   List<Map<String, dynamic>> patients = [],
       prescriptions = [],
@@ -221,6 +227,50 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
         serverError = apiErrorText(e);
       } catch (_) {
         previous = form;
+        serverError = 'Enregistrement impossible. Réessayez.';
+      }
+    }
+  }
+
+  /// Reprend des boîtes remises. Refusé par le serveur : le formulaire se
+  /// rouvre avec la saisie et la raison.
+  Future<void> returnBoxes(Map<String, dynamic> dispensation) async {
+    Map<String, dynamic>? previous;
+    String? serverError;
+    while (true) {
+      if (!mounted || organizationId == null) return;
+      final typed = previous, errorText = serverError;
+      final data = await showAppFormSheet<Map<String, dynamic>>(
+        context: context,
+        title: 'Retour de médicaments',
+        description: '${dispensation['reference']}',
+        builder: (_) => DispensationReturnForm(
+          dispensation: dispensation,
+          initial: typed,
+          serverError: errorText,
+        ),
+      );
+      if (data == null) return;
+      try {
+        final synced = await service.returnDispensation(
+          organizationId!,
+          '${dispensation['id']}',
+          data,
+        );
+        message(
+          !synced
+              ? 'Action conservée hors connexion et à synchroniser.'
+              : (data['items'] as List).first['condition'] == 'doubtful'
+              ? 'Retour enregistré. Les boîtes sont en quarantaine.'
+              : 'Retour enregistré. Les boîtes reviennent dans le stock.',
+        );
+        await _load();
+        return;
+      } on DioException catch (e) {
+        previous = data;
+        serverError = apiErrorText(e);
+      } catch (_) {
+        previous = data;
         serverError = 'Enregistrement impossible. Réessayez.';
       }
     }
@@ -436,33 +486,40 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
         )
       : RefreshIndicator(
           onRefresh: _load,
-          child: ListView.builder(
+          child: ListView(
             padding: const EdgeInsets.all(16),
-            itemCount: patients.length,
-            itemBuilder: (_, i) {
-              final p = patients[i];
-              return Card(
-                // Un peu d'air entre deux cartes.
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: AppTheme.orangeSoft,
-                    child: Icon(Icons.person_outline, color: AppTheme.orange),
-                  ),
-                  title: Text(
-                    '${p['last_name']} ${p['first_name']}',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: Text(patientLine(p)),
-                  trailing: PatientIdentity.isIncomplete(p) && _canAdd(0)
-                      ? AppButton.text(
-                          label: 'Compléter',
-                          onPressed: () => completePatient(p),
-                        )
-                      : null,
-                ),
-              );
-            },
+            children: [
+              AppPagedList(
+                name: 'patients-$organizationId',
+                items: patients,
+                builder: (p) {
+                  return Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: AppTheme.orangeSoft,
+                        child: Icon(
+                          Icons.person_outline,
+                          color: AppTheme.orange,
+                        ),
+                      ),
+                      title: Text(
+                        '${p['last_name']} ${p['first_name']}',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(patientLine(p)),
+                      trailing: PatientIdentity.isIncomplete(p) && _canAdd(0)
+                          ? AppButton.text(
+                              label: 'Compléter',
+                              onPressed: () => completePatient(p),
+                            )
+                          : null,
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         );
 
@@ -475,53 +532,58 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
         )
       : RefreshIndicator(
           onRefresh: _load,
-          child: ListView.builder(
+          child: ListView(
             padding: const EdgeInsets.all(16),
-            itemCount: prescriptions.length,
-            itemBuilder: (_, i) {
-              final p = prescriptions[i], draft = p['status'] == 'draft';
-              return Card(
-                // Un peu d'air entre deux cartes.
-                margin: const EdgeInsets.only(bottom: 10),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+            children: [
+              AppPagedList(
+                name: 'prescriptions-$organizationId',
+                items: prescriptions,
+                builder: (p) {
+                  final draft = p['status'] == 'draft';
+                  return Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              '${p['reference']}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w900,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${p['reference']}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
                               ),
-                            ),
+                              Status('${p['status']}'),
+                            ],
                           ),
-                          Status('${p['status']}'),
+                          Text(
+                            '${p['patient']?['last_name'] ?? ''} ${p['patient']?['first_name'] ?? ''}',
+                          ),
+                          Text(
+                            '${(p['items'] as List? ?? []).length} produit(s) · ${p['prescriber_name']}',
+                            style: TextStyle(color: AppTheme.muted),
+                          ),
+                          if (draft && AppConfig.clinicalValidation) ...[
+                            const SizedBox(height: 10),
+                            AppButton.validate(
+                              label: 'Valider l’ordonnance',
+                              expanded: true,
+                              compact: true,
+                              onPressed: () => validateClinical(p),
+                            ),
+                          ],
                         ],
                       ),
-                      Text(
-                        '${p['patient']?['last_name'] ?? ''} ${p['patient']?['first_name'] ?? ''}',
-                      ),
-                      Text(
-                        '${(p['items'] as List? ?? []).length} produit(s) · ${p['prescriber_name']}',
-                        style: TextStyle(color: AppTheme.muted),
-                      ),
-                      if (draft && AppConfig.clinicalValidation) ...[
-                        const SizedBox(height: 10),
-                        AppButton.validate(
-                          label: 'Valider l’ordonnance',
-                          expanded: true,
-                          compact: true,
-                          onPressed: () => validateClinical(p),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            },
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         );
 
@@ -534,35 +596,77 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
         )
       : RefreshIndicator(
           onRefresh: _load,
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: dispensations.length,
-            itemBuilder: (_, i) {
-              final d = dispensations[i];
-              final (state, color, surface) = dispensationState(d['status']);
-              return Card(
-                // Un peu d'air entre deux cartes.
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: surface,
-                    child: Icon(Icons.medication_outlined, color: color),
-                  ),
-                  title: Text(
-                    '${d['reference']}',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  subtitle: Text(
-                    '${d['patient']?['last_name'] ?? ''} · ${(d['items'] as List? ?? []).length} lot(s)',
-                  ),
-                  // Une couleur et un mot par état, au lieu d'une coche partout.
-                  trailing: Text(
-                    state,
-                    style: TextStyle(color: color, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              );
-            },
+          child: ListView(
+            // De la place en bas : le bouton « + » ne cache pas la dernière carte.
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            children: [
+              AppPagedList(
+                name: 'dispensations-$organizationId',
+                items: dispensations,
+                builder: (d) {
+                  final (state, color, surface) = dispensationState(
+                    d['status'],
+                  );
+                  return Card(
+                    // Un peu d'air entre deux cartes.
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: surface,
+                            child: Icon(
+                              Icons.medication_outlined,
+                              color: color,
+                            ),
+                          ),
+                          title: Text(
+                            '${d['reference']}',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          subtitle: Text(
+                            '${d['patient']?['last_name'] ?? ''} · ${(d['items'] as List? ?? []).length} lot(s)',
+                          ),
+                          // Une couleur et un mot par état, au lieu d'une coche partout.
+                          trailing: Text(
+                            state,
+                            style: TextStyle(
+                              color: color,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (d['offline_pending'] == true)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              left: 72,
+                              bottom: 10,
+                            ),
+                            child: Text(
+                              'En attente de synchronisation',
+                              style: TextStyle(color: AppColors.infoText),
+                            ),
+                          ),
+                        // Plus rien à rendre, ou pas le droit : pas de bouton.
+                        if (_canAdd(2) && returnableItems(d).isNotEmpty)
+                          Align(
+                            // À gauche : le bouton « + » est à droite.
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 60),
+                              child: AppButton.text(
+                                label: 'Retour de boîtes',
+                                onPressed: () => returnBoxes(d),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         );
 }

@@ -11,6 +11,7 @@ use App\Models\Organization;
 use App\Models\Country;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AccountCredentials;
 use App\Services\AuditService;
 use App\Services\CoordinationProvisioningService;
 use App\Services\UserScopeService;
@@ -19,7 +20,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -55,14 +55,14 @@ class OrganizationController extends Controller
     {
         $this->platformAdmin($request);
         [$organizationData, $countryIds, $adminData] = $this->creationData($request);
-        $temporaryPassword = DB::transaction(function () use ($request, $organizationData, $countryIds, $adminData): string {
+        $temporaryPassword = AccountCredentials::password();
+        $user = DB::transaction(function () use ($request, $organizationData, $countryIds, $adminData, $temporaryPassword): User {
             $organization = Organization::create($organizationData);
             $organization->countries()->sync($countryIds);
             $missions = $this->coordinations->provision($organization, $countryIds);
             $primaryCountryId = $organization->geographic_access_type === 'single_country'
                 ? $countryIds[0]
                 : $adminData['admin_country_id'];
-            $temporaryPassword = Str::password(16, symbols: true);
             $user = User::create([
                 'organization_id' => $organization->id,
                 'name' => trim($adminData['admin_first_name'].' '.$adminData['admin_last_name']),
@@ -78,12 +78,11 @@ class OrganizationController extends Controller
             ]);
             $this->audit->record($request, 'organization.created', $organization, [], $organization->only(['code', 'name', 'is_active']));
             $this->audit->record($request, 'user.created', $user, [], ['role' => GovernanceService::COORDINATION_ADMIN, 'organization_id' => $organization->id]);
-            return $temporaryPassword;
+            return $user;
         });
-        return back()->with('status', 'Organisation et compte Admin Coordination créés avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.');
-        /*
-        return back()->with('status', 'Organisation créée.');
-        */
+        $sent = app(AccountCredentials::class)->send($user, $temporaryPassword);
+
+        return back()->with('status', "Organisation et compte Admin Coordination créés avec succès. {$sent}");
     }
 
     /** Enregistre les changements. */

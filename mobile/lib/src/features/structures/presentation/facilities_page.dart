@@ -17,6 +17,7 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../auth/data/auth_service.dart';
 import '../../organizations/data/organization_service.dart';
 import '../data/structure_service.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/app_step_chip.dart';
@@ -480,6 +481,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
                     children: [
                       _FacilityList(
                         facilities: _active,
+                        search: _search.text,
                         onRefresh: _load,
                         emptyMessage:
                             'Aucune formation sanitaire active pour cette organisation.',
@@ -502,6 +504,7 @@ class _FacilitiesPageState extends State<FacilitiesPage>
                       ),
                       _FacilityList(
                         facilities: _archived,
+                        search: _search.text,
                         onRefresh: _load,
                         emptyMessage: 'Aucune formation sanitaire archivée.',
                         archived: true,
@@ -2050,6 +2053,7 @@ class _ChildFormState extends State<_ChildForm> {
 class _FacilityList extends StatelessWidget {
   const _FacilityList({
     required this.facilities,
+    required this.search,
     required this.emptyMessage,
     required this.onRefresh,
     this.archived = false,
@@ -2061,6 +2065,9 @@ class _FacilityList extends StatelessWidget {
   });
 
   final List<Map<String, dynamic>> facilities;
+
+  /// Ce qu'on cherche : une autre recherche repart à la première page.
+  final String search;
   final String emptyMessage;
 
   /// Recharge la liste quand on la tire vers le bas.
@@ -2091,22 +2098,30 @@ class _FacilityList extends StatelessWidget {
     }
     return RefreshIndicator(
       onRefresh: onRefresh,
-      child: ListView.separated(
+      child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-        itemCount: facilities.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
-          final facility = facilities[index];
-          return _FacilityCard(
-            showProjects: showProjects,
-            facility: facility,
-            archived: archived,
-            onTap: onTap == null ? null : () => onTap!(facility),
-            onEdit: onEdit == null ? null : () => onEdit!(facility),
-            onArchive: onArchive == null ? null : () => onArchive!(facility),
-            onRestore: onRestore == null ? null : () => onRestore!(facility),
-          );
-        },
+        children: [
+          AppPagedList(
+            name: 'facilities-$archived-$search',
+            items: facilities,
+            builder: (facility) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _FacilityCard(
+                showProjects: showProjects,
+                facility: facility,
+                archived: archived,
+                onTap: onTap == null ? null : () => onTap!(facility),
+                onEdit: onEdit == null ? null : () => onEdit!(facility),
+                onArchive: onArchive == null
+                    ? null
+                    : () => onArchive!(facility),
+                onRestore: onRestore == null
+                    ? null
+                    : () => onRestore!(facility),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

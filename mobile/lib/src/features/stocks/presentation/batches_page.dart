@@ -14,6 +14,7 @@ import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/stock_service.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../data/stock_origin.dart';
@@ -296,7 +297,11 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
               ),
             )
           else
-            ..._batches.map(_batchCard),
+            AppPagedList(
+              name: 'batches-$_organizationId-$_status-${_search.text}',
+              items: _batches,
+              builder: _batchCard,
+            ),
         ],
       ),
     ),

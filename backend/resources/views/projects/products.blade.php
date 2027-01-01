@@ -67,7 +67,7 @@
   @endforeach
   </tbody>
  </table></div>
- {{ $products->links() }}
+ <x-app-pagination :paginator="$products" />
  @endif
 </x-app-card>
 

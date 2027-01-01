@@ -9,11 +9,17 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../auth/data/auth_service.dart';
+import '../../organizations/data/organization_service.dart';
+import '../../organizations/presentation/project_medical_configuration.dart';
 import '../data/catalog_service.dart';
 import '../../../core/sync/pending_sync_message.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
+import 'facility_lists_page.dart';
 import 'product_links_editor.dart';
+import 'project_lists_view.dart';
+import 'standard_list_entry_page.dart';
 import '../../../core/network/form_error.dart';
 
 /// La page des produits, des références et des listes.
@@ -76,7 +82,10 @@ class _CatalogPageState extends State<CatalogPage>
     _tabs =
         TabController(length: 3, vsync: this, initialIndex: widget.initialTab)
           ..addListener(() {
-            if (!_tabs.indexIsChanging) _load();
+            if (_tabs.indexIsChanging) return;
+            // Chaque onglet s'ouvre sur ce qui est en service.
+            _status = 'active';
+            _load();
           });
     _initialize();
   }
@@ -98,15 +107,6 @@ class _CatalogPageState extends State<CatalogPage>
       ApplicationAccess.allows(_user, 'standard_lists.manage') ||
           ApplicationAccess.allows(_user, 'catalog.manage'),
   };
-
-  /// Dit si la personne peut mettre en service.
-  bool get _canPublish => ApplicationAccess.allows(_user, 'catalog.publish');
-
-  /// Une liste de projet se publie avec le droit du projet (la Coordination).
-  bool _canPublishList(Map<String, dynamic> item) =>
-      _canPublish ||
-      (item['scope_type'] == 'project' &&
-          ApplicationAccess.allows(_user, 'standard_lists.manage'));
 
   /// Prépare l'écran.
   Future<void> _initialize() async {
@@ -167,7 +167,10 @@ class _CatalogPageState extends State<CatalogPage>
         _items = references;
       } else {
         final values = await Future.wait([
-          _service.lists(organizationId, search: search, status: _status),
+          // Les projets rangés par état, ou les listes archivées.
+          _status == 'archived'
+              ? _service.lists(organizationId, search: search, status: _status)
+              : _service.projectListStates(organizationId),
           _service.products(organizationId, status: 'active'),
           _service.projects(organizationId),
         ]);
@@ -243,8 +246,7 @@ class _CatalogPageState extends State<CatalogPage>
   /// Ouvre le formulaire.
   Future<void> _openForm([Map<String, dynamic>? item]) async {
     if (_tabs.index == 0) return _productForm(item);
-    if (_tabs.index == 1) return _referenceForm(item);
-    return _projectListForm(item);
+    return _referenceForm(item);
   }
 
   /// Le message à montrer après un échec : celui du serveur s'il y en a un.
@@ -290,7 +292,7 @@ class _CatalogPageState extends State<CatalogPage>
   }
 
   /// Le formulaire d'une liste.
-  Future<void> _projectListForm(Map<String, dynamic>? item) async {
+  Future<void> _projectListForm(Map<String, dynamic> item) async {
     if (_projects.isEmpty) {
       _toast('Aucun projet accessible.');
       return;
@@ -298,9 +300,7 @@ class _CatalogPageState extends State<CatalogPage>
     final projectIds = _projects.map((p) => '${p['id']}').toSet();
     // Le projet de la liste. S'il n'est plus accessible, rien n'est choisi
     // (sinon la liste déroulante plante).
-    final wanted = item == null
-        ? '${_projects.first['id']}'
-        : item['scope_id']?.toString();
+    final wanted = '${item['scope_id']}';
     String? projectId = projectIds.contains(wanted) ? wanted : null;
     var detail = <String, dynamic>{};
     if (projectId != null) {
@@ -319,8 +319,8 @@ class _CatalogPageState extends State<CatalogPage>
     }
     if (!mounted) return;
     final key = GlobalKey<FormState>();
-    final code = TextEditingController(text: item?['code']?.toString());
-    final name = TextEditingController(text: item?['name']?.toString());
+    final code = TextEditingController(text: '${item['code']}');
+    final name = TextEditingController(text: '${item['name']}');
     final exams = <String>{};
     final selectedProducts = <String>{};
     // Les produits montrés avec une case : ceux de l'organisation, puis la proposition.
@@ -534,7 +534,11 @@ class _CatalogPageState extends State<CatalogPage>
                       organizationId: _organizationId,
                     );
                     // Sans Internet : gardé sur le téléphone, on le dit.
-                    if (!online) _toast(pendingSyncMessage);
+                    _toast(
+                      online
+                          ? 'Brouillon enregistré. Il reste à le valider.'
+                          : pendingSyncMessage,
+                    );
                     if (sheetContext.mounted) Navigator.pop(sheetContext, true);
                   } catch (error) {
                     if (!sheetContext.mounted) return;
@@ -572,10 +576,12 @@ class _CatalogPageState extends State<CatalogPage>
   ) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Padding(
-        padding: const EdgeInsets.only(top: 14),
-        child: Text(title, style: Theme.of(context).textTheme.titleSmall),
-      ),
+      // Rien à cocher : pas de titre tout seul.
+      if (values.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 14),
+          child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+        ),
       ...values.map(
         (r) => CheckboxListTile(
           dense: true,
@@ -987,58 +993,10 @@ class _CatalogPageState extends State<CatalogPage>
             {'code_type': code['code_type'], 'value': code['value']},
       ];
 
-  /// La dernière version de la liste.
-  Map<String, dynamic>? _latestVersion(Map<String, dynamic> item) {
-    final versions =
-        (item['versions'] as List<dynamic>? ?? const <dynamic>[])
-            .cast<Map<String, dynamic>>()
-            .toList()
-          ..sort(
-            (a, b) => ((b['version_number'] as num?) ?? 0).compareTo(
-              (a['version_number'] as num?) ?? 0,
-            ),
-          );
-    return versions.isEmpty ? null : versions.first;
-  }
-
-  /// Met en service, après confirmation.
-  Future<void> _publish(Map<String, dynamic> item) async {
-    final version = _latestVersion(item);
-    if (version == null || version['status'] != 'draft') return;
-    try {
-      final online = item['scope_type'] == 'project' && item['scope_id'] != null
-          ? await _service.publishProjectStandardList(
-              projectId: '${item['scope_id']}',
-              listId: '${item['id']}',
-              organizationId: _organizationId,
-            )
-          : await _service.publishListVersion(
-              organizationId: _organizationId!,
-              listId: '${item['id']}',
-              versionId: '${version['id']}',
-            );
-      await _load();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              online
-                  ? 'Liste standard publiée avec succès.'
-                  : pendingSyncMessage,
-            ),
-          ),
-        );
-      }
-    } catch (error) {
-      _toast(_failureMessage(error, fallback: 'Publication impossible.'));
-    }
-  }
-
-  /// Le nom d'un élément de cet onglet.
+  /// Le nom du bouton d'ajout. Les listes se préparent depuis leur projet.
   String get _addLabel => switch (_tabs.index) {
     0 => 'Ajouter un produit',
-    1 => 'Ajouter une référence',
-    _ => 'Ajouter une liste',
+    _ => 'Ajouter une référence',
   };
 
   /// « 1 produit », « 12 produits »…
@@ -1096,49 +1054,64 @@ class _CatalogPageState extends State<CatalogPage>
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          AppSearchField(
-            controller: _search,
-            hint: _tabs.index == 0 ? 'Nom, code ou code-barres' : 'Nom ou code',
-            options: () => _items.map((item) => '${item['name']}'),
-            source: _tabs.index == 0 ? 'products' : null,
-            onSubmitted: (_) => _load(),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _filter('État', _status, const {
-                  'active': 'En service',
-                  'inactive': 'Hors service',
-                  'archived': 'Archivés',
-                }, (value) => _status = value),
-              ),
-              if (_tabs.index < 2) ...[
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _tabs.index == 0
-                      ? _filter('Type', _productType, const {
-                          '': 'Tous',
-                          ...productTypes,
-                        }, (value) => _productType = value)
-                      : _filter('Type', _referenceType, const {
-                          '': 'Tous',
-                          ...referenceTypes,
-                        }, (value) => _referenceType = value),
-                ),
-              ],
-            ],
-          ),
-          if (_canManage && _status != 'archived') ...[
-            const SizedBox(height: 12),
-            AppButton.add(
-              label: _addLabel,
-              expanded: true,
-              // On attend l'organisation : sans elle, rien ne s'enregistre.
-              onPressed: _organizationId == null ? null : () => _openForm(),
+          if (_tabs.index == 2 && _status == 'archived') ...[
+            AppButton.text(
+              label: 'Retour aux projets',
+              icon: Icons.arrow_back_rounded,
+              onPressed: () {
+                _status = 'active';
+                _load();
+              },
             ),
+            const SizedBox(height: 12),
           ],
-          const SizedBox(height: 16),
+          // Les projets rangés par état ont leur propre recherche.
+          if (!_projectsView) ...[
+            AppSearchField(
+              controller: _search,
+              hint: _tabs.index == 0
+                  ? 'Nom, code ou code-barres'
+                  : 'Nom ou code',
+              options: () => _items.map((item) => '${item['name']}'),
+              source: _tabs.index == 0 ? 'products' : null,
+              onSubmitted: (_) => _load(),
+            ),
+            const SizedBox(height: 12),
+            if (_tabs.index < 2)
+              Row(
+                children: [
+                  Expanded(
+                    child: _filter('État', _status, const {
+                      'active': 'En service',
+                      'inactive': 'Hors service',
+                      'archived': 'Archivés',
+                    }, (value) => _status = value),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _tabs.index == 0
+                        ? _filter('Type', _productType, const {
+                            '': 'Tous',
+                            ...productTypes,
+                          }, (value) => _productType = value)
+                        : _filter('Type', _referenceType, const {
+                            '': 'Tous',
+                            ...referenceTypes,
+                          }, (value) => _referenceType = value),
+                  ),
+                ],
+              ),
+            if (_canManage && _status != 'archived') ...[
+              const SizedBox(height: 12),
+              AppButton.add(
+                label: _addLabel,
+                expanded: true,
+                // On attend l'organisation : sans elle, rien ne s'enregistre.
+                onPressed: _organizationId == null ? null : () => _openForm(),
+              ),
+            ],
+            const SizedBox(height: 16),
+          ],
           if (_loading)
             const Center(
               child: Padding(
@@ -1152,7 +1125,18 @@ class _CatalogPageState extends State<CatalogPage>
               text: tr(_error!),
               onRetry: _organizationId == null ? _initialize : _load,
             )
-          else if (_items.isEmpty)
+          else if (_projectsView) ...[
+            ProjectListsView(rows: _items, onAction: _listAction),
+            if (_canManage)
+              AppButton.text(
+                label: 'Listes archivées',
+                icon: Icons.archive_outlined,
+                onPressed: () {
+                  _status = 'archived';
+                  _load();
+                },
+              ),
+          ] else if (_items.isEmpty)
             _MessageCard(
               icon: Icons.inventory_2_outlined,
               text: tr(
@@ -1167,7 +1151,12 @@ class _CatalogPageState extends State<CatalogPage>
               style: TextStyle(color: AppColors.textMuted, fontSize: 13),
             ),
             const SizedBox(height: 8),
-            for (final item in _items) _itemCard(item),
+            AppPagedList(
+              name:
+                  'catalog-${_tabs.index}-$_status-$_productType-$_referenceType-${_search.text}',
+              items: _items,
+              builder: (item) => _itemCard(item),
+            ),
           ],
         ],
       ),
@@ -1212,14 +1201,85 @@ class _CatalogPageState extends State<CatalogPage>
     );
   }
 
+  /// Vrai quand on voit les projets rangés par état.
+  bool get _projectsView => _tabs.index == 2 && _status != 'archived';
+
+  /// Fait l'action choisie sur la liste d'un projet.
+  void _listAction(ProjectListAction action, Map<String, dynamic> row) {
+    final list = row['list'] as Map?;
+    // Une liste neuve reçoit un code et un nom, à corriger si besoin.
+    final item = <String, dynamic>{
+      'id': list?['id'],
+      'scope_id': row['id'],
+      'code': list?['code'] ?? '${row['code']}_STD',
+      'name': list?['name'] ?? 'Liste standard ${row['name']}',
+    };
+    switch (action) {
+      case ProjectListAction.open:
+        _openList(row);
+      case ProjectListAction.validate:
+        _openList(row, review: true);
+      case ProjectListAction.prepare || ProjectListAction.edit:
+        _projectListForm(item);
+      case ProjectListAction.configure:
+        _configure(row);
+      case ProjectListAction.facilities:
+        _openFacilities(item);
+      case ProjectListAction.archive:
+        _confirmAction(item);
+    }
+  }
+
+  /// Ouvre la liste d'un projet. Avec [review], on lit le brouillon et on
+  /// peut le valider : rien n'est validé sans avoir vu les produits.
+  Future<void> _openList(
+    Map<String, dynamic> row, {
+    bool review = false,
+  }) async {
+    final online = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ProjectStandardListPage(
+          user: _user ?? const {},
+          projectId: '${row['id']}',
+          review: review,
+          service: _service,
+        ),
+      ),
+    );
+    if (online == null || !mounted) return;
+    _toast(online ? 'Liste standard validée et activée.' : pendingSyncMessage);
+    await _load();
+  }
+
+  /// Ouvre les choix médicaux d'un projet pas encore configuré.
+  Future<void> _configure(Map<String, dynamic> row) async {
+    final saved = await showMedicalConfigurationEditor(
+      context,
+      service: OrganizationService(),
+      projectId: '${row['id']}',
+      organizationId: _organizationId!,
+      projectName: '${row['name']}',
+    );
+    if (saved != true || !mounted) return;
+    _toast('Configuration médicale enregistrée.');
+    await _load();
+  }
+
+  /// Ouvre les listes par FOSA de ce projet.
+  void _openFacilities(Map<String, dynamic> item) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => FacilityListsPage(
+        service: _service,
+        projectId: '${item['scope_id']}',
+        organizationId: _organizationId,
+        canManage: ApplicationAccess.allows(_user, 'standard_lists.manage'),
+      ),
+    ),
+  );
+
   /// La carte d'un élément. On la touche pour l'ouvrir ; le reste est dans le menu.
   Widget _itemCard(Map<String, dynamic> item) {
     final archived = _status == 'archived';
-    final canPublish =
-        _tabs.index == 2 &&
-        !archived &&
-        _canPublishList(item) &&
-        _latestVersion(item)?['status'] == 'draft';
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
@@ -1248,14 +1308,11 @@ class _CatalogPageState extends State<CatalogPage>
                 tooltip: tr('Actions'),
                 onSelected: (action) => switch (action) {
                   'edit' => _openForm(item),
-                  'publish' => _publish(item),
                   _ => _confirmAction(item),
                 },
                 itemBuilder: (_) => [
                   if (!archived)
                     PopupMenuItem(value: 'edit', child: Text(tr('Modifier'))),
-                  if (canPublish)
-                    PopupMenuItem(value: 'publish', child: Text(tr('Publier'))),
                   PopupMenuItem(
                     value: 'archive',
                     child: Text(tr(archived ? 'Restaurer' : 'Archiver')),

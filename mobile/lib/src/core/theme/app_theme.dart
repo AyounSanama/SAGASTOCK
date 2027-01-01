@@ -15,7 +15,6 @@ abstract final class AppTheme {
 
   /// Orange de marque : indicateurs, soulignements, bordures (jamais du texte sur fond clair).
   static const primary = AppColors.primary;
-  static Color get primaryDark => AppColors.primaryText;
 
   /// Fond des boutons à texte blanc.
   static const strong = AppColors.primaryStrong;

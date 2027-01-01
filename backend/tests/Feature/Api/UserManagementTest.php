@@ -94,7 +94,7 @@ class UserManagementTest extends TestCase
         $this->assertFalse($user->fresh()->must_change_password);
     }
 
-    public function test_web_admin_can_create_user_with_selected_role_and_password(): void
+    public function test_web_admin_can_create_user_with_selected_role(): void
     {
         $admin = $this->administrator();
         // L'ancienne page de création renvoie vers la liste, fenêtre de création ouverte.
@@ -108,8 +108,8 @@ class UserManagementTest extends TestCase
         $user = User::where('email', 'pharmacienne@example.org')->firstOrFail();
         $this->assertSame('pharmacienne_test', $user->username);
         $this->assertSame('Pharmacienne', $user->first_name);
-        $this->assertTrue(Hash::check('SecurePassword@2026', $user->password));
-        // Lot F2 : la personne change toujours le mot de passe choisi par quelqu'un d'autre.
+        // Le serveur fabrique le mot de passe, et la personne le change (29/12/2026).
+        $this->assertFalse(Hash::check('SecurePassword@2026', $user->password));
         $this->assertTrue($user->must_change_password);
         $this->assertSame('project_admin', $user->roles()->firstOrFail()->code);
     }
@@ -130,7 +130,7 @@ class UserManagementTest extends TestCase
         $this->actingAs($admin)->get('/users')
             ->assertOk()
             ->assertSee('user-create-sheet')
-            ->assertSee('data-password-toggle', false);
+            ->assertSee('Mot de passe généré automatiquement');
 
         $this->actingAs($admin)->from('/users')->post('/users', [])
             ->assertRedirect('/users')

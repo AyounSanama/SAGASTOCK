@@ -27,7 +27,7 @@ Analyses
 <x-app-filter-bar id="liste" action="{{ route('modules.analyses.expiries') }}" class="analysis-filters" style="margin-top:16px">
     @include('analyses.partials.filters')
     <label>Lots à montrer<select name="status" data-auto-submit><option value="">Tous</option><option value="soon" @selected($filters['status'] === 'soon')>Bientôt périmés</option><option value="risk" @selected($filters['status'] === 'risk')>À risque</option></select></label>
-    <label>Produit, code ou lot<input type="search" name="search" value="{{ $filters['search'] }}" maxlength="100"></label>
+    <label>Produit, code ou lot<input type="search" name="search" data-suggest="stock" value="{{ $filters['search'] }}" maxlength="100"></label>
     <x-slot:actions>
         <x-app-button type="submit" variant="primary" icon="search">Rechercher</x-app-button>
         @if(array_filter($filters))<x-app-button variant="outline" :href="route('modules.analyses.expiries')">Effacer</x-app-button>@endif

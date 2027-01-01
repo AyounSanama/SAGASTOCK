@@ -11,10 +11,10 @@ use App\Models\Organization;
 use App\Models\Patient;
 use App\Models\Prescription;
 use App\Models\PrescriptionItem;
-use App\Models\Product;
 use App\Models\Site;
 use App\Services\AccountCountryService;
 use App\Services\AuditService;
+use App\Services\OperationalNotifier;
 use App\Services\SiteProductScope;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
@@ -687,9 +687,10 @@ class DispensationController extends Controller
      *
      * Adresse : POST /organizations/{organization}/dispensations/{dispensation}/return.
      * Qui : Admin FOSA et Agent FOSA (droit « dispensations.manage »).
-     * Téléphone : aucun bouton aujourd’hui.
+     * Téléphone : page « Dispensation », bouton « Retour de boîtes ».
      * Site : page « Dispensation », retour de médicaments.
-     * Change : les boîtes reviennent dans le stock. C’est noté au journal.
+     * Change : les boîtes en bon état reviennent dans le stock ; les autres vont en quarantaine, et le
+     *   Responsable est prévenu. C’est noté au journal.
      * Protection : droit et organisation vérifiés. On ne voit que les sites de la personne. On ne reprend pas plus
      *   que ce qui a été remis. Le motif est obligatoire. Refusé (code 423) pendant un inventaire.
      */
@@ -709,10 +710,13 @@ class DispensationController extends Controller
             'items' => ['required', 'array', 'min:1', 'max:500'],
             'items.*.dispensation_item_id' => ['required', 'uuid'],
             'items.*.quantity' => FormFields::number(),
+            // « good » : bon état. « doubtful » : abîmé ou douteux. Rien : une ancienne version, comme avant.
+            'items.*.condition' => ['nullable', Rule::in(['good', 'doubtful'])],
         ]);
-        DB::transaction(function () use ($data, $dispensation, $organization, $request) {
+        $isolated = false;
+        DB::transaction(function () use ($data, $dispensation, $organization, $request, &$isolated) {
             foreach ($data['items'] as $row) {
-                $item = DispensationItem::where('dispensation_id', $dispensation->id)->findOrFail($row['dispensation_item_id']);
+                $item = DispensationItem::where('dispensation_id', $dispensation->id)->lockForUpdate()->findOrFail($row['dispensation_item_id']);
                 $quantity = (float) $row['quantity'];
                 if ((float) $item->quantity_returned + $quantity > (float) $item->quantity) {
                     throw ValidationException::withMessages(['items' => 'La quantité retournée dépasse la quantité dispensée.']);
@@ -731,6 +735,11 @@ class DispensationController extends Controller
                     ],
                 );
                 $item->increment('quantity_returned', $quantity);
+                // Une boîte douteuse ne se redonne pas : elle est isolée tout de suite.
+                if (($row['condition'] ?? 'good') === 'doubtful') {
+                    $this->ledger->hold($organization, $dispensation->site, $item->batch, 'quarantine', $quantity, $request->user()->id, 'Retour de dispensation : '.$data['reason']);
+                    $isolated = true;
+                }
             }
             // Tout est revenu ? La remise devient « retournée ». Sinon, « en partie ».
             $dispensation->refresh()->load('items');
@@ -744,6 +753,9 @@ class DispensationController extends Controller
             [],
             ['reason' => $data['reason'], 'items' => $data['items']],
         );
+        if ($isolated) {
+            app(OperationalNotifier::class)->returnIsolated($dispensation, $request->user());
+        }
         return response()->json(['dispensation' => $dispensation->fresh(['items.product', 'items.batch'])]);
     }
 
@@ -805,9 +817,9 @@ class DispensationController extends Controller
         return Site::findOrFail($ids->first());
     }
 
-    /** Les produits permis dans les sites de la personne (Liste standard). */
+    /** Les produits qu'on peut donner dans les sites de la personne (Liste standard). */
     private function allowedProducts(Request $request, Organization $organization): Builder
     {
-        return app(SiteProductScope::class)->allowed($organization, $this->siteIds($request, $organization));
+        return app(SiteProductScope::class)->forDispensing($organization, $this->siteIds($request, $organization));
     }
 }

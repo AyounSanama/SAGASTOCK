@@ -84,7 +84,7 @@ class StockController extends Controller
         $movements = StockMovement::with(['site', 'product', 'batch'])->withExists('compensation')->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)
             ->when($request->input('site_id'), fn ($q, $id) => $q->where('site_id', $id))
             ->when($request->input('movement_type'), fn ($q, $type) => $q->where('movement_type', $type))
-            ->latest('validated_at')->limit(50)->get();
+            ->latest('validated_at')->latest('id')->paginate(20, ['*'], 'mouvements')->withQueryString()->fragment('mouvements');
         $stats = [
             'lines' => (clone $balanceQuery)->count(),
             'quantity' => (float) (clone $balanceQuery)->sum('theoretical_quantity'),

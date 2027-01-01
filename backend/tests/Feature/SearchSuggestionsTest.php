@@ -15,7 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
-/** Les barres de recherche proposent dès trois lettres, sans rien montrer d'interdit. */
+/** Les barres de recherche proposent dès la première lettre, sans rien montrer d'interdit. */
 class SearchSuggestionsTest extends TestCase
 {
     use RefreshDatabase;
@@ -32,13 +32,17 @@ class SearchSuggestionsTest extends TestCase
         return $user;
     }
 
-    public function test_suggestions_start_at_three_letters_and_stay_in_the_organisation(): void
+    public function test_suggestions_start_at_the_first_letter_and_stay_in_the_organisation(): void
     {
         $this->seed(DatabaseSeeder::class);
         $user = $this->coordination('UN');
         $this->coordination('DEUX');
 
-        $this->actingAs($user)->getJson('/suggestions/products?q=pa')->assertOk()->assertJsonCount(0, 'data');
+        // Une seule lettre suffit. Les noms qui commencent par elle passent en premier.
+        Product::create(['organization_id' => $user->organization_id, 'code' => 'AMP', 'name' => 'Ampicilline', 'product_type' => 'medicine']);
+        $this->actingAs($user)->getJson('/suggestions/products?q=p')->assertOk()->assertJsonPath('data.*.label', ['Paracétamol UN', 'Ampicilline']);
+        // Une case vide, ou seulement des espaces, ne propose rien.
+        $this->getJson('/suggestions/products?q=%20')->assertUnprocessable();
         $this->getJson('/suggestions/products?q=par')->assertOk()->assertExactJson(['data' => [['label' => 'Paracétamol UN', 'detail' => 'PARA-UN']]]);
         $this->getJson('/suggestions/projects?q=projet')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.label', 'Projet UN');
         $this->getJson('/suggestions/missions?q=mission')->assertOk()->assertJsonCount(1, 'data');

@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Concerns\ReadsStandardListContext;
 use App\Http\Controllers\Controller;
+use App\Models\HealthFacility;
 use App\Models\Product;
 use App\Models\ProductStandardMapping;
 use App\Models\Project;
 use App\Models\StandardList;
 use App\Services\AuditService;
+use App\Services\FacilityListService;
 use App\Services\GovernanceService;
 use App\Services\StandardListGenerationService;
+use App\Services\StandardListOverview;
 use App\Services\UserScopeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -26,7 +29,39 @@ class ProjectStandardListController extends Controller
         private StandardListGenerationService $generator,
         private AuditService $audit,
         private GovernanceService $governance,
+        private FacilityListService $facilityLists,
     ) {
+    }
+
+    /**
+     * Montre tous les projets, avec l’état de leur Liste Standard.
+     *
+     * Adresse : GET /standard-lists.
+     * Qui : Coordination (lecture seule comprise) et Admin Projet (droit « standard_lists.view »).
+     * Téléphone : page « Listes », les projets rangés par état.
+     * Site : page « Listes standard » (même calcul, dans StandardListOverview).
+     * Change : rien, on lit seulement.
+     * Protection : chacun ne voit que ses projets. Une FOSA est refusée : elle verrait qu’un brouillon existe.
+     */
+    public function overview(Request $request, StandardListOverview $overview): JsonResponse
+    {
+        abort_if($this->governance->isSiteRole($request->user()), 403);
+
+        return response()->json(['data' => $overview->rows($request->user())->map(fn (array $row) => [
+            'id' => $row['project']->id,
+            'name' => $row['project']->name,
+            'code' => $row['project']->code,
+            'mission_id' => $row['project']->mission_id,
+            'state' => $row['state'],
+            'group' => $row['group'],
+            'can_manage' => $row['canManage'],
+            'facilities_count' => $row['project']->health_facilities_count,
+            'products_count' => $row['version']?->products_count ?? 0,
+            'version_number' => $row['version']?->version_number,
+            'published_at' => $row['version']?->published_at,
+            // Le nom et le code de la liste, pour remplir le formulaire.
+            'list' => $row['list']?->only(['id', 'code', 'name']),
+        ])]);
     }
 
     /**
@@ -38,13 +73,14 @@ class ProjectStandardListController extends Controller
      * Téléphone : page « Liste standard ».
      * Site : page « Listes standards », la liste du projet.
      * Change : rien, on lit seulement.
-     * Protection : une FOSA ne reçoit que la liste publiée de ses projets, jamais le brouillon.
+     * Protection : une FOSA ne reçoit que la liste publiée de ses projets, jamais le brouillon. Elle ne voit
+     *   que ses propres articles retirés.
      */
     public function show(Request $request, Project $project): JsonResponse
     {
         Gate::authorize('viewStandardList', $project);
         if ($this->governance->isSiteRole($request->user())) {
-            return $this->publishedOnly($project);
+            return $this->publishedOnly($request, $project);
         }
         $list = StandardList::where('scope_type', 'project')
             ->where('scope_id', $project->id)
@@ -61,7 +97,27 @@ class ProjectStandardListController extends Controller
             'options' => $this->generator->options($project->organization),
             'project_context' => $this->generator->withProjectDefaults($project, []),
             'needs_regeneration' => $this->generator->needsRegeneration($project, $published),
+            'facilities' => $this->facilityLists->facilities($request->user(), $project),
         ]);
+    }
+
+    /**
+     * Retire ou remet des articles pour une seule FOSA.
+     *
+     * Adresse : PUT /projects/{project}/standard-list/facilities/{facility}.
+     * Qui : Coordination (droit « standard_lists.manage »).
+     * Téléphone : « Listes standard », « Par FOSA ».
+     * Site : la liste du projet, « Par FOSA », bouton « Ajuster ».
+     * Change : cette FOSA ne reçoit plus les articles retirés ; elle finit ce qu’elle a en stock. Les autres
+     *   FOSA ne changent pas. Le Responsable FOSA et l’Admin Projet sont prévenus. C’est noté au journal.
+     * Protection : seule la Coordination modifie, et seulement pour les FOSA de ses projets. Le motif est
+     *   obligatoire. L’article doit être dans la liste publiée.
+     */
+    public function adjustFacility(Request $request, Project $project, HealthFacility $facility): JsonResponse
+    {
+        $this->manage($request, $project);
+
+        return response()->json(['facility' => $this->facilityLists->change($request, $project, $facility)]);
     }
 
     /**
@@ -239,7 +295,7 @@ class ProjectStandardListController extends Controller
     }
 
     /** Pour une FOSA : le nom du projet et la liste publiée. Ni brouillon, ni réglages. */
-    private function publishedOnly(Project $project): JsonResponse
+    private function publishedOnly(Request $request, Project $project): JsonResponse
     {
         $list = StandardList::where('scope_type', 'project')->where('scope_id', $project->id)->where('is_active', true)
             ->whereHas('versions', fn ($q) => $q->where('status', 'published'))
@@ -250,7 +306,11 @@ class ProjectStandardListController extends Controller
                     ->latest('version_number'),
             ])
             ->first();
-        return response()->json(['project' => $project->only(['id', 'code', 'name']), 'list' => $list]);
+        return response()->json([
+            'project' => $project->only(['id', 'code', 'name']),
+            'list' => $list,
+            'facilities' => $this->facilityLists->facilities($request->user(), $project),
+        ]);
     }
 
     /** Vérifie que la personne peut modifier la liste de ce projet. */

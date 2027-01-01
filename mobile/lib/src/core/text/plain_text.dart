@@ -29,6 +29,29 @@ bool containsWords(String text, String term) {
   return plainText(term).split(RegExp(r'\s+')).every(plain.contains);
 }
 
+/// Garde ce qui contient les mots cherchés, et le range comme sur le site :
+/// d'abord les noms qui commencent par ces lettres, puis ceux dont un mot
+/// commence ainsi, puis les autres.
+List<T> bestMatches<T>(
+  Iterable<T> items,
+  String term,
+  String Function(T) nameOf,
+) {
+  final start = plainText(term);
+  final groups = <List<T>>[[], [], []];
+  for (final item in items) {
+    final name = plainText(nameOf(item));
+    if (!containsWords(name, term)) continue;
+    final group = name.startsWith(start)
+        ? 0
+        : name.contains(' $start')
+        ? 1
+        : 2;
+    groups[group].add(item);
+  }
+  return groups.expand((group) => group).toList();
+}
+
 /// Dit si une fiche gardée sur le téléphone contient tous les mots cherchés.
 bool recordContains(Object? record, String term) =>
     containsWords(_searchableText(record).join(' '), term);

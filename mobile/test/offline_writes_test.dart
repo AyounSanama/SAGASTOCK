@@ -233,41 +233,51 @@ void main() {
   });
 
   group('Catalogue', () {
-    test('publier une liste et la Liste Standard sans Internet', () async {
-      final service = CatalogService(
-        client: _offline(),
-        database: database,
-        storage: const FlutterSecureStorage(),
-      );
-      expect(
-        await service.publishListVersion(
+    test(
+      'enregistrer et valider une liste sans Internet : l’écran le dit',
+      () async {
+        final service = CatalogService(
+          client: _offline(),
+          database: database,
+          storage: const FlutterSecureStorage(),
+        );
+        expect(
+          await service.saveProjectStandardList(
+            projectId: 'pr1',
+            code: 'LS-1',
+            name: 'Liste',
+            context: const {},
+            productIds: const ['p1'],
+          ),
+          isFalse,
+        );
+        expect(
+          await service.publishProjectStandardList(
+            projectId: 'pr1',
+            listId: 'l2',
+          ),
+          isFalse,
+        );
+        final operations = await queued();
+        expect(operations.length, 2);
+        expect(operationTitle(operations.last), 'Mise en service — Catalogue');
+
+        // Seul ce projet est montré « en attente », et les noms sont rangés.
+        await local().cacheList(
+          collection: 'catalog.standard-lists',
           organizationId: 'o1',
-          listId: 'l1',
-          versionId: 'v1',
-        ),
-        isFalse,
-      );
-      expect(
-        await service.saveProjectStandardList(
-          projectId: 'pr1',
-          code: 'LS-1',
-          name: 'Liste',
-          context: const {},
-          productIds: const ['p1'],
-        ),
-        isFalse,
-      );
-      expect(
-        await service.publishProjectStandardList(
-          projectId: 'pr1',
-          listId: 'l2',
-        ),
-        isFalse,
-      );
-      final operations = await queued();
-      expect(operations.length, 3);
-      expect(operationTitle(operations.first), 'Mise en service — Catalogue');
-    });
+          values: [
+            {'id': 'pr2', 'name': 'Zinc', 'state': 'none'},
+            {'id': 'pr1', 'name': 'Amibes', 'state': 'draft'},
+          ],
+        );
+        final rows = await service.projectListStates('o1');
+        expect(
+          [for (final row in rows) (row['name'], row['waiting'])],
+          [('Amibes', true), ('Zinc', false)],
+        );
+      },
+    );
   });
 
   group('Bailleurs et programmes', () {
@@ -373,13 +383,12 @@ void main() {
       ),
     );
 
-    test('invitation sans Internet : l’organisation attend', () async {
+    test('créée sans Internet : l’organisation attend', () async {
       final result = await service.create({
         'name': 'ONG Santé',
         'code': 'ONGS',
         'email': null,
         'country_ids': ['c1'],
-        'activation_mode': 'invitation',
       });
       expect(result['offline'], isTrue);
       final operation = (await queued()).single;
@@ -388,31 +397,33 @@ void main() {
     });
 
     test(
-      'mot de passe tapé sans Internet : jamais gardé, message clair',
+      'projet et Admin Projet : e-mail en ligne, empreinte hors ligne',
       () async {
-        await expectLater(
-          service.create({
-            'name': 'ONG Santé',
-            'activation_mode': 'temporary_password',
-            'admin_password': 'Secret#2026',
-          }),
-          throwsA(isA<OfflineActionException>()),
-        );
+        Future<({bool synced, String? handedPassword, String? message})> create(
+          ApiClient client,
+        ) => OrganizationService(client: client, database: database)
+            .createConfiguredProject(
+              organizationId: 'o1',
+              missionId: 'm1',
+              code: 'P1',
+              name: 'Projet',
+              donorIds: const [],
+              programIds: const [],
+              adminEmail: 'admin@example.test',
+            );
+
+        // En ligne : le serveur envoie l'e-mail, rien n'attend sur le téléphone.
+        final online = await create(_server({'message': 'E-mail parti.'}));
+        expect(online.message, 'E-mail parti.');
+        expect(online.handedPassword, isNull);
         expect(await queued(), isEmpty);
-        await expectLater(
-          service.createConfiguredProject(
-            organizationId: 'o1',
-            missionId: 'm1',
-            code: 'P1',
-            name: 'Projet',
-            donorIds: const [],
-            programIds: const [],
-            adminEmail: 'admin@example.test',
-            adminPassword: 'Secret#2026',
-          ),
-          throwsA(isA<OfflineActionException>()),
-        );
-        expect(await queued(), isEmpty);
+
+        // Sans réseau : le mot de passe est rendu une fois, jamais gardé.
+        final offline = await create(_offline());
+        expect(offline.synced, isFalse);
+        final waiting = (await queued()).single.payloadJson;
+        expect(waiting, contains('password_hash'));
+        expect(waiting, isNot(contains(offline.handedPassword!)));
       },
     );
 

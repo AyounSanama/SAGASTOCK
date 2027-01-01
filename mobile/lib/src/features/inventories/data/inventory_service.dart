@@ -90,6 +90,36 @@ class InventoryService {
     return online;
   }
 
+  /// Rouvre un inventaire refusé, pour le corriger. Sans Internet, le comptage
+  /// se rouvre tout de suite sur le téléphone, avec les quantités déjà écrites.
+  /// Au retour du réseau, un lot dont le stock a bougé sera à recompter.
+  Future<bool> reopen(String id, String inventory) async {
+    final online = await _send(
+      'post',
+      '/organizations/$id/inventories/$inventory/reopen',
+      {},
+    );
+    if (!online) {
+      final cached = await _repository.localList(
+        collection: 'offline_inventories_$id',
+        organizationId: id,
+      );
+      for (final item in cached.where((item) => '${item['id']}' == inventory)) {
+        item['status'] = 'counting';
+        item['_sync_status'] = 'pending';
+      }
+      await _repository.cacheList(
+        collection: 'offline_inventories_$id',
+        organizationId: id,
+        values: cached,
+      );
+    }
+    return online;
+  }
+
+  /// Suit ce qui attend l'envoi, pour recharger la page quand c'est parti.
+  Stream<int> waiting() => _repository.pendingCount();
+
   /// Dit si une action attend déjà d'être envoyée pour cet inventaire
   /// (création ou démarrage faits sans Internet).
   static bool hasPendingAction(Map<String, dynamic> inventory) =>
@@ -140,6 +170,7 @@ class InventoryService {
           if (target != null) {
             target['physical_quantity'] = update['physical_quantity'];
             target['justification'] = update['justification'];
+            target['needs_recount'] = false;
           }
         }
         item['lines'] = cachedLines;
@@ -156,12 +187,15 @@ class InventoryService {
 
   /// Envoie pour validation. Sans Internet, la fiche est marquée « en attente ».
   Future<bool> submit(String id, String inventory) async {
-    final online = await _send(
-      'post',
-      '/organizations/$id/inventories/$inventory/submit',
-      {},
-    );
+    final endpoint = '/organizations/$id/inventories/$inventory/submit';
+    final online = await _send('post', endpoint, {});
     if (!online) await _markPending(id, inventory, 'submit');
+    // Un envoi d'avant avait pu être refusé (lot à recompter) : c'est réglé.
+    try {
+      await _operations.forgetRefused(endpoint);
+    } catch (_) {
+      // L'inventaire est parti : un vieux message ne doit pas dire le contraire.
+    }
     return online;
   }
 

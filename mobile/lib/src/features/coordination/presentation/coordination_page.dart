@@ -7,6 +7,7 @@ import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/account_actions_menu.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../users/presentation/coordination_account_sheet.dart';
 import '../data/coordination_service.dart';
 import '../../../core/localization/app_texts.dart';
@@ -358,8 +359,10 @@ class _CoordinationPageState extends State<CoordinationPage>
         const _Message(
           text: 'Aucun projet ni programme dans cette coordination.',
         ),
-      for (final project in projects)
-        _Card(
+      AppPagedList(
+        name: 'coordination-projects',
+        items: projects,
+        builder: (project) => _Card(
           // Toucher un projet ouvre « Configuration des projets » : Voir,
           // Modifier, Configuration médicale (défaut vu au téléphone le 22/12/2026).
           onTap: () => context.go('/projects'),
@@ -402,6 +405,7 @@ class _CoordinationPageState extends State<CoordinationPage>
             ),
           ],
         ),
+      ),
     ];
   }
 
@@ -485,8 +489,10 @@ class _CoordinationPageState extends State<CoordinationPage>
   List<Widget> _facilitiesTab(List<Map<String, dynamic>> facilities) => [
     if (facilities.isEmpty)
       const _Message(text: 'Aucune FOSA dans cette coordination.'),
-    for (final facility in facilities)
-      _Card(
+    AppPagedList(
+      name: 'coordination-facilities',
+      items: facilities,
+      builder: (facility) => _Card(
         children: [
           _TitleRow(
             title: '${facility['name']}',
@@ -550,6 +556,7 @@ class _CoordinationPageState extends State<CoordinationPage>
           ],
         ],
       ),
+    ),
   ];
 
   /// L'onglet des comptes.
@@ -580,8 +587,10 @@ class _CoordinationPageState extends State<CoordinationPage>
     ],
     const SizedBox(height: 12),
     if (accounts.isEmpty) const _Message(text: 'Aucun compte de coordination.'),
-    for (final account in accounts)
-      _Card(
+    AppPagedList(
+      name: 'coordination-accounts',
+      items: accounts,
+      builder: (account) => _Card(
         children: [
           _AccountRow(
             account: account,
@@ -594,6 +603,7 @@ class _CoordinationPageState extends State<CoordinationPage>
           ),
         ],
       ),
+    ),
   ];
 
   /// Ouvre la fiche.

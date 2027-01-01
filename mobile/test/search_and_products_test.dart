@@ -33,7 +33,7 @@ Widget _page(Widget child) => MaterialApp(
 );
 
 void main() {
-  testWidgets('la recherche propose à partir de trois lettres', (tester) async {
+  testWidgets('la recherche propose dès la première lettre', (tester) async {
     final server = _FakeSuggestions(['Paracétamol 500 mg']);
     final submitted = <String>[];
     await tester.pumpWidget(
@@ -41,22 +41,31 @@ void main() {
         AppSearchField(
           source: 'products',
           suggestions: server,
-          options: () => ['Paracétamol sirop', 'Amoxicilline'],
+          options: () => [
+            'Sirop de paracétamol',
+            'Paracétamol sirop',
+            'Amoxicilline',
+          ],
           onSubmitted: submitted.add,
         ),
       ),
     );
 
-    await tester.enterText(find.byType(TextField), 'pa');
+    await tester.enterText(find.byType(TextField), 'p');
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(ListTile), findsNothing);
-    expect(server.asked, isEmpty);
+    await tester.pumpAndSettle();
+    expect(server.asked, ['products:p']);
+    // Ce qui commence par la lettre vient en premier.
+    expect(
+      tester.getTopLeft(find.text('Paracétamol sirop')).dy,
+      lessThan(tester.getTopLeft(find.text('Sirop de paracétamol')).dy),
+    );
 
     // Sans accent, on trouve quand même « Paracétamol ».
     await tester.enterText(find.byType(TextField), 'parace');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(server.asked, ['products:parace']);
+    expect(server.asked, ['products:p', 'products:parace']);
     expect(find.text('Paracétamol sirop'), findsOneWidget);
     expect(find.text('Amoxicilline'), findsNothing);
 
@@ -94,6 +103,7 @@ void main() {
         AppSelectField<String>(
           decoration: const InputDecoration(labelText: 'Pays'),
           items: [
+            const DropdownMenuItem(value: '', child: Text('Sans pays')),
             for (final name in [
               'Bénin',
               'Cameroun',
@@ -113,6 +123,11 @@ void main() {
     );
     await tester.tap(find.text('Pays'));
     await tester.pumpAndSettle();
+    // Une seule lettre suffit, et la ligne vide n'est pas un résultat.
+    await tester.enterText(find.byType(TextField), 's');
+    await tester.pumpAndSettle();
+    expect(find.text('Sénégal'), findsOneWidget);
+    expect(find.text('Sans pays'), findsNothing);
     await tester.enterText(find.byType(TextField), 'sen');
     await tester.pumpAndSettle();
     expect(find.text('Cameroun'), findsNothing);

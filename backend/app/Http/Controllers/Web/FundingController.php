@@ -13,6 +13,7 @@ use App\Services\AuditService;
 use App\Services\UserScopeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -115,6 +116,11 @@ class FundingController extends Controller
     public function attachDonor(Request $request, Organization $organization, Project $project): RedirectResponse
     {
         $this->allow('funding.manage'); $this->accessible($request, $organization); $this->projectIn($organization, $project);
+        // « Autre référence » : la personne l'écrit dans la case d'à côté.
+        if ($request->input('agreement_reference') === 'other') {
+            $request->validate(['new_reference' => ['required', 'string', 'max:120']]);
+            $request->merge(['agreement_reference' => $request->input('new_reference')]);
+        }
         $data = $request->validate(['donor_id' => ['required', 'uuid', 'exists:donors,id'], 'funding_amount' => ['nullable', 'numeric', 'min:0'], 'currency' => ['nullable', 'string', 'size:3'], 'agreement_reference' => ['nullable', 'string', 'max:120']]);
         abort_unless(Donor::whereKey($data['donor_id'])->where('organization_id', $organization->id)->exists(), 422);
         $project->donors()->syncWithoutDetaching([$data['donor_id'] => ['funding_amount' => $data['funding_amount'] ?? null, 'currency' => isset($data['currency']) ? strtoupper($data['currency']) : null, 'agreement_reference' => $data['agreement_reference'] ?? null]]);
@@ -141,6 +147,17 @@ class FundingController extends Controller
     /** Refuse si la personne n’a pas le droit demandé. */
     private function allow(string $permission): void { abort_unless(Auth::user()?->hasPermission($permission), 403); }
 
+    /** Les références connues de chaque bailleur : son code, et celles déjà utilisées dans les projets. */
+    private function donorReferences(Organization $organization): Collection
+    {
+        return $organization->donors()->where('is_active', true)->with('projects:id,donor_reference_code')->orderBy('name')->get()
+            ->flatMap(fn (Donor $donor) => collect([$donor->code])
+                ->concat($donor->projects->pluck('donor_reference_code'))
+                ->concat($donor->projects->pluck('pivot.agreement_reference'))
+                ->filter()->unique()->values()
+                ->map(fn (string $reference) => ['donor_id' => $donor->id, 'reference' => $reference]));
+    }
+
     /** Prépare ce que la page doit afficher. */
     private function viewData(Request $request, ?Organization $organization, ?Project $project, $organizations, $projects): array
     {
@@ -158,6 +175,7 @@ class FundingController extends Controller
             'activeSection' => $activeSection,
             'donors' => $organization?->donors()->withCount(['projects', 'programs'])->orderBy('name')->get() ?? collect(),
             'programs' => $organization?->programs()->with(['donor:id,code,name'])->withCount('projects')->orderBy('name')->get() ?? collect(),
+            'donorReferences' => $organization ? $this->donorReferences($organization) : collect(),
             'assignedDonors' => $project?->donors()->orderBy('name')->get() ?? collect(),
             'assignedPrograms' => $project?->programs()->with('donor:id,code,name')->orderBy('name')->get() ?? collect(),
             'archivedDonors' => $organization?->donors()->onlyTrashed()->latest('deleted_at')->get() ?? collect(),

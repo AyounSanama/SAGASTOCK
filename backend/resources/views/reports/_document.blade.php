@@ -78,7 +78,7 @@
             <p class="pc-report__empty">{{ $section['empty'] }}</p>
         @else
             <div class="pc-report__table">
-                <table>
+                <table data-all-rows>
                     <thead><tr>@foreach($section['columns'] as $column)<th @class(['num' => $isNumber($column)])>{{ $column['label'] }}</th>@endforeach</tr></thead>
                     <tbody>
                         @foreach($section['rows'] as $row)

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/data/local_first_repository.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
@@ -63,7 +64,10 @@ class UserService {
     final response = await _client.dio.post<Map<String, dynamic>>(
       '/users',
       data: data,
-      options: await _authorized(),
+      // L'envoi de l'e-mail prend du temps : on attend plus que d'habitude.
+      options: (await _authorized()).copyWith(
+        receiveTimeout: AppConfig.mailTimeout,
+      ),
     );
     return response.data ?? const {};
   }

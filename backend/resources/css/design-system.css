@@ -433,3 +433,16 @@ body.pc-app .reason-field :is(input,textarea) { width:100%; min-height:44px; pad
 /* « Le stock a changé » : un bandeau en bas, quand la personne est en train d’écrire. */
 .stock-changed { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:60; display:flex; align-items:center; gap:14px; width:max-content; max-width:calc(100vw - 32px); padding:10px 12px 10px 18px; border:1px solid var(--pc-color-border); border-radius:12px; background:var(--pc-color-surface); color:var(--pc-color-text); font-size:14px; box-shadow:0 10px 30px rgb(0 0 0 / .18); }
 body.pc-app .stock-changed button { min-height:36px; margin:0; white-space:nowrap; }
+
+/* LE MOT DE PASSE GÉNÉRÉ : un message à la place des deux cases. */
+.generated-password { grid-column:1/-1; display:flex; align-items:flex-start; gap:12px; padding:14px; border-radius:10px; background:var(--pc-status-info-bg); color:var(--pc-status-info-text); font-size:14px; }
+.generated-password p { margin:0; color:inherit; }
+.generated-password strong, .generated-password p span { display:block; }
+
+/* LES PAGES D'UNE LONGUE LISTE (voir list-pages.js) */
+.is-other-page { display:none !important; }
+body.pc-app main .app-pagination button.app-pagination__button { min-width:0; padding:0; border:1px solid var(--pc-color-border); background:var(--pc-color-surface); color:var(--pc-color-text); box-shadow:none; cursor:pointer; }
+body.pc-app main .app-pagination button.app-pagination__button:disabled { opacity:.45; cursor:default; }
+@media print { .is-other-page { display:revert !important; } .app-pagination { display:none; } }
+/* Après un changement de page, le titre de la liste reste sous la barre du haut. */
+body.pc-app main [id] { scroll-margin-top:90px; }

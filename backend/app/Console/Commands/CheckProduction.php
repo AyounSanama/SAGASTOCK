@@ -43,7 +43,7 @@ class CheckProduction extends Command
 
         $this->newLine();
         if ($wrong > 0) {
-            $this->error("{$wrong} réglage(s) à corriger dans backend/.env avant d’ouvrir le site au public.");
+            $this->error("{$wrong} réglage(s) à corriger dans le fichier .env avant d’ouvrir le site au public.");
 
             return self::FAILURE;
         }

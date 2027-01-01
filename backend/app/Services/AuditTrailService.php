@@ -34,7 +34,7 @@ class AuditTrailService
     private const ACTIONS = [
         'created' => 'Création', 'updated' => 'Modification', 'archived' => 'Archivage', 'restored' => 'Restauration',
         'deleted' => 'Suppression', 'published' => 'Publication', 'saved' => 'Enregistrement', 'validated' => 'Validation',
-        'submitted' => 'Envoi', 'rejected' => 'Refus', 'refused' => 'Refus', 'started' => 'Démarrage', 'applied' => 'Application',
+        'submitted' => 'Envoi', 'rejected' => 'Refus', 'refused' => 'Refus', 'started' => 'Démarrage', 'reopened' => 'Réouverture', 'applied' => 'Application',
         'imported' => 'Import', 'dispatched' => 'Expédition', 'received' => 'Réception', 'revoked' => 'Révocation',
         'login' => 'Connexion', 'logout' => 'Déconnexion', 'login_failed' => 'Mot de passe refusé',
         'two_factor_failed' => 'Code refusé', 'enabled' => 'Activation', 'disabled' => 'Désactivation',
@@ -49,7 +49,7 @@ class AuditTrailService
         'locked' => 'Compte bloqué', 'unlocked' => 'Compte débloqué', 'unknown_login' => 'Identifiant inconnu',
         'suspended' => 'Désactivation', 'movement.validated' => 'Mouvement enregistré', 'movement.compensated' => 'Mouvement corrigé',
         'hold.created' => 'Quarantaine ou destruction', 'hold.released' => 'Quarantaine libérée',
-        'recorded' => 'Remise au patient', 'returned' => 'Retour', 'late_work' => 'Travail hors ligne accepté', 'reactivated' => 'Réactivation',
+        'facility_adjusted' => 'Ajustement pour une FOSA', 'recorded' => 'Remise au patient', 'returned' => 'Retour', 'late_work' => 'Travail hors ligne accepté', 'reactivated' => 'Réactivation',
     ];
 
     /** Les actions sans intérêt sur l'accueil : entrer et sortir. Le journal, lui, les garde. */

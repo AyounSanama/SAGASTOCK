@@ -19,15 +19,15 @@ use Illuminate\Support\Collection;
  */
 class SuggestionService
 {
-    /** On propose à partir de trois lettres. */
-    public const MIN_LETTERS = 3;
-
+    /** Le nombre de propositions montrées. */
     private const LIMIT = 8;
 
     /** Ce qu'on peut chercher, et les droits qui l'autorisent (un seul suffit). */
     public const SOURCES = [
         'products' => ['products.view', 'catalog.view'],
-        'stock' => ['stocks.view'],
+        // Les Analyses montrent déjà ces produits et ces lots : leur droit suffit.
+        'stock' => ['stocks.view', 'reports.view'],
+        'stock-products' => ['stocks.view', 'reports.view'],
         'receipts' => ['receipts.view'],
         'facilities' => ['health_facilities.view', 'missions.view'],
         'sites' => ['dispensing_sites.view'],
@@ -53,7 +53,8 @@ class SuggestionService
     public function search(User $user, string $source, string $term): Collection
     {
         $term = trim($term);
-        if (mb_strlen($term) < self::MIN_LETTERS) {
+        // Une seule lettre suffit ; une case vide ne propose rien.
+        if ($term === '') {
             return collect();
         }
         // « % » et « _ » sont des jokers pour la base : on les prend ici comme de simples lettres.
@@ -62,6 +63,7 @@ class SuggestionService
         $found = match ($source) {
             'products' => $this->rows($this->products($user), ['name', 'code', 'generic_name', 'strength'], $like, 'code'),
             'stock' => $this->stock($user, $like),
+            'stock-products' => $this->stockProducts($user, $like),
             'receipts' => $this->rows(Receipt::query()->whereIn('site_id', $this->scopes->siteIds($user)), ['reference', 'order_reference'], $like, 'order_reference', 'reference'),
             'facilities' => $this->rows($this->scopes->facilities($user), ['name', 'code'], $like, 'code'),
             'sites' => $this->rows($this->scopes->sites($user), ['name', 'code', 'location'], $like, 'code'),
@@ -100,10 +102,17 @@ class SuggestionService
     private function stock(User $user, string $like): Collection
     {
         $stocks = StockBalance::query()->whereIn('site_id', $this->scopes->siteIds($user));
-        $products = $this->rows(Product::query()->whereIn('id', (clone $stocks)->select('product_id')), ['name', 'code'], $like, 'code');
-        $batches = $this->rows(Batch::query()->whereIn('id', (clone $stocks)->select('batch_id')), ['batch_number'], $like, null, 'batch_number');
+        $batches = $this->rows(Batch::query()->whereIn('id', $stocks->select('batch_id')), ['batch_number'], $like, null, 'batch_number');
 
-        return $products->concat($batches);
+        return $this->stockProducts($user, $like)->concat($batches);
+    }
+
+    /** Les produits présents dans les sites de la personne. */
+    private function stockProducts(User $user, string $like): Collection
+    {
+        $products = StockBalance::query()->whereIn('site_id', $this->scopes->siteIds($user))->select('product_id');
+
+        return $this->rows(Product::query()->whereIn('id', $products), ['name', 'code'], $like, 'code');
     }
 
     /** Cherche dans les colonnes données et prépare les lignes à afficher. */
@@ -119,6 +128,11 @@ class SuggestionService
                 }
             });
         }
+
+        // D'abord les noms qui commencent par ces lettres, puis ceux dont un mot commence ainsi, puis les autres.
+        $name = $grammar->wrap($label);
+        $start = substr($like, 1);
+        $query->orderByRaw("case when $name like ? escape '\\' then 0 when $name like ? escape '\\' then 1 else 2 end", [$start, "% $start"]);
 
         return $query->orderBy($label)->limit(self::LIMIT)->get()
             ->map(fn ($row) => ['label' => (string) $row->{$label}, 'detail' => $detail ? (string) $row->{$detail} : ''])

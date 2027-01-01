@@ -128,8 +128,6 @@ abstract final class AppRadius {
 abstract final class AppSizes {
   /// 44 px sur le téléphone (charte).
   static const buttonHeight = 44.0;
-  static const inputHeightDesktop = 46.0;
-  static const inputHeightMobile = 50.0;
   static const icon = 20.0;
   static const iconButton = 40.0;
   static const sidebarWidth = 260.0;
@@ -138,10 +136,7 @@ abstract final class AppSizes {
   static const pagePaddingDesktop = 32.0;
   static const pagePaddingTablet = 24.0;
   static const pagePaddingMobile = 16.0;
-  static const formSheetMinWidth = 480.0;
   static const formSheetMaxWidth = 720.0;
-  static const formSheetSmallWidth = 520.0;
-  static const formSheetLargeWidth = 880.0;
 }
 
 /// Les écritures : taille et épaisseur des textes.

@@ -2,3 +2,5 @@
 *.sh text eol=lf
 # Le modèle des réglages aussi.
 docker/outils/env.modele text eol=lf
+# Les fichiers du serveur : mêmes fins de ligne que Linux.
+docker/production/* text eol=lf

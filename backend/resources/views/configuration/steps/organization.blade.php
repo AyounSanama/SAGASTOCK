@@ -150,7 +150,6 @@ document.addEventListener('DOMContentLoaded',()=>{
         const refresh=()=>{const multi=form.querySelector('[name="geographic_access_type"]:checked')?.value==='multi_country';select.multiple=multi;select.size=multi?8:1;label.textContent=multi?'Pays autorisés *':'Pays principal *';if(!multi&&select.selectedOptions.length>1){const kept=select.selectedOptions[0];[...select.options].forEach(option=>option.selected=option===kept)}};
         form.querySelectorAll('[name="geographic_access_type"]').forEach(input=>input.addEventListener('change',refresh));refresh();
         search?.addEventListener('input',()=>{const query=search.value.toLocaleLowerCase('fr');[...select.options].forEach(option=>option.hidden=!option.text.toLocaleLowerCase('fr').includes(query))});
-        const activation=form.querySelector('[data-activation-mode]');const refreshPassword=()=>form.querySelectorAll('[data-password-field]').forEach(field=>{const visible=activation?.value!=='invitation';field.hidden=!visible;field.querySelector('input').required=visible});activation?.addEventListener('change',refreshPassword);refreshPassword();
     });
 });
 </script>

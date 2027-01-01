@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../features/catalog/data/catalog_service.dart';
 import '../../features/coordination/data/coordination_service.dart';
 import '../../features/auth/data/rights_service.dart';
 import '../../features/dispensations/data/clinical_supply_service.dart';
@@ -154,6 +155,12 @@ abstract final class OfflineFormData {
         ];
       case 'coordination_admin':
         return [
+          if (can('standard_lists.view'))
+            () => CatalogService(
+              client: client,
+              storage: storage,
+              database: database,
+            ).keepProjectLists(organizationId),
           if (can('missions.view'))
             () => CoordinationService(
               client: client,

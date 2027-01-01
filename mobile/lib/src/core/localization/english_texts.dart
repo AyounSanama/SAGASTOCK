@@ -42,7 +42,6 @@ const englishScreens = <String, String>{
   'Action réservée à la Coordination.': 'Action reserved for the Coordination.',
   'Actions disponibles': 'Available actions',
   'Actions rapides': 'Quick actions',
-  'Activation': 'Activation',
   'Actives': 'Active',
   'Actives ({})': 'Active ({})',
   'Activité enregistrée': 'Activity recorded',
@@ -377,8 +376,6 @@ const englishScreens = <String, String>{
       'Only configure the authorized platform settings.',
   'Configurez votre organisation et démarrez un parcours indépendant pour chaque nouvel élément.':
       'Configure your organization and start an independent workflow for each new item.',
-  'Confirmation': 'Confirmation',
-  'Confirmation *': 'Confirmation *',
   'Confirmer et appliquer': 'Confirm and apply',
   'Confirmez les trois contrôles cliniques.':
       'Confirm the three clinical checks.',
@@ -713,7 +710,6 @@ const englishScreens = <String, String>{
   'Inventaire validé. Le stock est à jour et n’est plus gelé.':
       'Inventory approved. Stock is up to date and no longer frozen.',
   'Inventaires physiques': 'Physical inventories',
-  'Invitation': 'Invitation',
   'Isoler': 'Isolate',
   'Journalier': 'Daily',
   'Justification': 'Justification',
@@ -782,8 +778,6 @@ const englishScreens = <String, String>{
   'La synthèse de tous les modules, puis la consommation par produit.':
       'The summary of all modules, then consumption by product.',
   'Laboratoire': 'Laboratory',
-  'Laissez vide pour générer un mot de passe temporaire.':
-      'Leave empty to generate a temporary password.',
   'Langue non prise en charge': 'Unsupported language',
   'Langue principale': 'Main language',
   'Latitude (facultatif)': 'Latitude (optional)',
@@ -812,8 +806,6 @@ const englishScreens = <String, String>{
       'The Stock receipts module is disabled or your role does not allow this access.',
   'Le module Stocks est désactivé ou votre rôle ne permet pas cet accès.':
       'The Stock module is disabled or your role does not allow this access.',
-  'Le mot de passe part directement au serveur ; il n’est jamais gardé sur le téléphone.':
-      'The password goes straight to the server; it is never kept on the phone.',
   'Le motif doit contenir au moins 5 caractères.':
       'The reason must have at least 5 characters.',
   'Le motif est obligatoire et sera visible par l’Admin Projet. Après correction, la FOSA reviendra en attente.':
@@ -896,7 +888,6 @@ const englishScreens = <String, String>{
       'Batches expiring within 90 days and stockouts.',
   'Les lots sont choisis tout seuls : le plus proche de sa date sort d’abord.':
       'Batches are chosen automatically: the one closest to its expiry date goes out first.',
-  'Les mots de passe diffèrent': 'The passwords are different',
   'Les mots de passe ne correspondent pas.': 'The passwords do not match.',
   'Les mouvements et l’historique resteront conservés. Aucune donnée ne sera supprimée définitivement.':
       'Movements and history will be kept. No data will be permanently deleted.',
@@ -930,7 +921,6 @@ const englishScreens = <String, String>{
       'Generated Standard List: {} products',
   'Liste standard': 'Standard List',
   'Liste standard du projet': 'Project Standard List',
-  'Liste standard publiée avec succès.': 'Standard List published.',
   'Livrée': 'Delivered',
   'Localisation': 'Location',
   'Localité': 'Locality',
@@ -995,7 +985,6 @@ const englishScreens = <String, String>{
   'Missions': 'Missions',
   'Missions actives': 'Active missions',
   'Missions et pays d’intervention': 'Missions and countries of operation',
-  'Mode d’activation *': 'Activation method *',
   'Mode hors connexion : données locales affichées.':
       'Offline mode: local data shown.',
   'Mode hors connexion — les modifications seront synchronisées automatiquement.':
@@ -1016,7 +1005,6 @@ const englishScreens = <String, String>{
   'Modifier {}': 'Edit {}',
   'Modifier · Version {}': 'Edit · Version {}',
   'Mon organisation': 'My organization',
-  'Mot de passe *': 'Password *',
   'Mot de passe actuel incorrect ou nouveau mot de passe invalide.':
       'Current password incorrect or new password invalid.',
   'Mot de passe modifié': 'Password changed',
@@ -1024,7 +1012,6 @@ const englishScreens = <String, String>{
   'Mot de passe oublié': 'Forgotten password',
   'Mot de passe réinitialisé. {} a reçu un e-mail pour choisir son nouveau mot de passe.':
       'Password reset. {} has received an email to choose a new password.',
-  'Mot de passe temporaire': 'Temporary password',
   'Mot de passe trop connu, choisissez-en un autre':
       'Password too well known, choose another one',
   'Mot de passe à remettre': 'Password to hand over',
@@ -1096,8 +1083,6 @@ const englishScreens = <String, String>{
   'Organisation associée *': 'Linked organization *',
   'Organisation enregistrée, en attente de synchronisation. Elle sera créée au retour du réseau.':
       'Organization saved, waiting for synchronization. It will be created when the network returns.',
-  'Organisation et compte Admin Coordination créés avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.':
-      'Organization and Coordination Admin account created. The user must change their password at first sign-in.',
   'Organisation inconnue': 'Unknown organization',
   'Organisation introuvable.': 'Organization not found.',
   'Ouvrir': 'Open',
@@ -1214,7 +1199,6 @@ const englishScreens = <String, String>{
   'Préférence': 'Preference',
   'Prénom *': 'First name *',
   'Préparation': 'Preparation',
-  'Publication impossible.': 'Publishing failed.',
   'Péremption {}': 'Expiry {}',
   'Péremptions et ruptures': 'Expiries and stockouts',
   'Périmètre actuel': 'Current scope',
@@ -1357,10 +1341,6 @@ const englishScreens = <String, String>{
   'Saisissez votre code PIN pour continuer.':
       'Enter your PIN code to continue.',
   'Sans Internet · {}': 'No Internet · {}',
-  'Sans Internet, choisissez le mode « Invitation » : un mot de passe temporaire ne peut pas être gardé sur le téléphone.':
-      'Without Internet, choose the “Invitation” method: a temporary password cannot be kept on the phone.',
-  'Sans Internet, laissez le mot de passe vide : l’application en fabrique un, à remettre en main propre.':
-      'Without Internet, leave the password empty: the application makes one, to be handed over in person.',
   'Sans Internet, vos décisions sont gardées sur le téléphone et envoyées au retour du réseau.':
       'Without Internet, your decisions are kept on the phone and sent when the network returns.',
   'Sans indicatif, celui du pays est ajouté.':
@@ -1369,8 +1349,6 @@ const englishScreens = <String, String>{
       'Without Internet: the application will make the password and show it to you only once. Hand it over in person.',
   'Sans internet — vos changements sont gardés sur le téléphone et envoyés à la prochaine synchronisation.':
       'Without Internet — your changes are kept on the phone and sent at the next synchronization.',
-  'Sans internet, le mot de passe est fabriqué ici et montré une seule fois.':
-      'Without Internet, the password is made here and shown only once.',
   'Sans les signes < et >': 'Without the < and > signs',
   'Sans les signes < et >.': 'Without the < and > signs.',
   'Sans téléphone': 'No phone',
@@ -1696,7 +1674,6 @@ const englishScreens = <String, String>{
   'Écarts négatifs': 'Negative variances',
   'Écarts positifs': 'Positive variances',
   'Échec': 'Failed',
-  'Écrivez au moins trois lettres': 'Write at least three letters',
   'Écrivez un nombre plus grand que 0.': 'Write a number greater than 0.',
   'Écrivez un nombre, par exemple 2 ou 1,5.':
       'Write a number, for example 2 or 1.5.',
@@ -1798,6 +1775,8 @@ const englishServer = <String, String>{
   'Bosnie-Herzégovine': 'Bosnia & Herzegovina',
   'Brouillon enregistré': 'Draft saved',
   'Brouillon enregistré.': 'Draft saved.',
+  'Brouillon enregistré. Il reste à le valider.':
+      'Draft saved. It still has to be approved.',
   'Brouillon non enregistré': 'Draft not saved',
   'Brésil': 'Brazil',
   'Bulgarie': 'Bulgaria',
@@ -1975,6 +1954,22 @@ const englishServer = <String, String>{
   'Motif de la correction': 'Reason for the correction',
   'Bonne quantité': 'Correct quantity',
   'Action impossible pour le moment.': 'Action not possible for now.',
+  'Corriger l’inventaire ?': 'Correct the inventory?',
+  'Les quantités déjà comptées reviennent. Le stock est gelé jusqu’à la réponse.':
+      'The quantities already counted come back. The stock is frozen until the answer.',
+  'Inventaire rouvert. Corrigez ce qui est faux, puis soumettez-le.':
+      'Inventory reopened. Correct what is wrong, then submit it.',
+  'Comptages refusés ({})': 'Refused counts ({})',
+  '{} lot(s) à recompter : le stock a bougé.':
+      '{} batch(es) to recount: the stock moved.',
+  'À recompter': 'To recount',
+  'Seul un inventaire refusé peut être corrigé.':
+      'Only a refused inventory can be corrected.',
+  'Il y a un inventaire plus récent sur ce site. Celui-ci ne se corrige plus.':
+      'There is a more recent inventory at this site. This one can no longer be corrected.',
+  '{} a corrigé l’inventaire {}. Il attend votre réponse.':
+      '{} has corrected inventory {}. It is waiting for your answer.',
+  'Réouverture': 'Reopening',
   'Compte temporairement verrouillé. Réessayez plus tard.':
       'Account temporarily locked. Try again later.',
   'Comptes actifs visibles': 'Visible active accounts',
@@ -2814,7 +2809,6 @@ const englishServer = <String, String>{
   'Écart (unités)': 'Variance (units)',
   'Écart valorisé': 'Variance value',
   'Échec de synchro': 'Sync failed',
-  'Écrire trois lettres': 'Write three letters',
   'Égypte': 'Egypt',
   'Émirats arabes unis': 'United Arab Emirates',
   'Équateur': 'Ecuador',
@@ -2844,4 +2838,100 @@ const englishServer = <String, String>{
   'Îles Åland': 'Åland Islands',
   'état': 'status',
   '👥 {} utilisateur(s)': '👥 {} user(s)',
+  // Le retour de médicaments.
+  'Retour de médicaments': 'Medicine return',
+  'Quantité rendue *': 'Quantity returned *',
+  'État des boîtes *': 'Condition of the boxes *',
+  'Bon état': 'Good condition',
+  'Elles reviennent dans le stock.': 'They go back into stock.',
+  'Abîmées ou douteuses': 'Damaged or doubtful',
+  'Elles vont en quarantaine. Le Responsable décide.':
+      'They go to quarantine. The manager decides.',
+  'Dites dans quel état sont les boîtes.':
+      'Say what condition the boxes are in.',
+  'Le patient peut rendre {} au maximum.': 'The patient can return {} at most.',
+  'Retour enregistré. Les boîtes sont en quarantaine.':
+      'Return saved. The boxes are in quarantine.',
+  'Retour enregistré. Les boîtes reviennent dans le stock.':
+      'Return saved. The boxes are back in stock.',
+  'Boîtes rendues en quarantaine': 'Returned boxes in quarantine',
+  '{} : des boîtes rendues sont en quarantaine. Regardez si elles peuvent resservir.':
+      '{}: returned boxes are in quarantine. Check whether they can be used again.',
+  'Retour de boîtes': 'Return boxes',
+  // La Liste standard d’une seule FOSA.
+  'Par FOSA': 'By facility',
+  'Liste standard par FOSA': 'Standard List by facility',
+  'Toute la liste': 'The whole list',
+  '{} article(s) retiré(s)': '{} item(s) removed',
+  '{} article(s) à retirer, {} à remettre.':
+      '{} item(s) to remove, {} to put back.',
+  'Aucune FOSA dans ce projet.': 'No facility in this project.',
+  'Chaque FOSA utilise la liste du projet. Un article peut être retiré pour une seule FOSA.':
+      'Each facility uses the project list. An item can be removed for one facility only.',
+  'Décochez ce que cette FOSA ne doit pas utiliser. Ce qui reste en stock peut encore être donné, mais elle n’en reçoit plus.':
+      'Untick what this facility must not use. What is left in stock can still be given out, but it no longer receives any.',
+  'Enregistrer la liste': 'Save the list',
+  'Liste de la FOSA enregistrée.': 'Facility list saved.',
+  'Motif : {}': 'Reason: {}',
+  'En stock : {}': 'In stock: {}',
+  'Articles retirés pour cette FOSA': 'Items removed for this facility',
+  'La Coordination les a retirés. Ce qui reste en stock peut être donné, mais la FOSA n’en reçoit plus.':
+      'The Coordination removed them. What is left in stock can be given out, but the facility no longer receives any.',
+  'Liste standard · {}': 'Standard List · {}',
+  'La Coordination a retiré ce médicament pour cette FOSA : elle ne peut plus en recevoir.':
+      'The Coordination removed this medicine for this facility: it can no longer receive any.',
+  'Un de ces articles n’est plus dans la Liste standard du projet. Actualisez la page.':
+      'One of these items is no longer on the project’s Standard List. Refresh the page.',
+  'Liste standard d’une FOSA modifiée': 'Standard List of a facility changed',
+  '{} : {} article(s) retiré(s), {} remis. Motif : {}':
+      '{}: {} item(s) removed, {} put back. Reason: {}',
+  'Écrire pour chercher': 'Type to search',
+  'Mot de passe généré automatiquement': 'Password generated automatically',
+  'La personne reçoit son identifiant et son mot de passe par e-mail. Elle le change à sa première connexion.':
+      'The person receives their username and password by email. They change it at first sign-in.',
+  'Organisation créée.': 'Organization created.',
+  'Compte créé avec succès.': 'Account created.',
+  'Compte créé avec succès. {}': 'Account created. {}',
+  'Projet créé avec succès. {}': 'Project created. {}',
+  'L’utilisateur devra modifier son mot de passe lors de sa première connexion.':
+      'The user must change their password at first sign-in.',
+  'Ses identifiants sont partis par e-mail à {}.':
+      'Their login details have been emailed to {}.',
+  'L’e-mail n’a pas pu partir : {} doit utiliser « Mot de passe oublié » sur la page de connexion.':
+      'The email could not be sent: {} must use “Forgotten password” on the sign-in page.',
+  'Retour aux projets': 'Back to projects',
+  'Listes archivées': 'Archived lists',
+  'Liste standard {}': 'Standard List {}',
+  'Liste standard validée et activée.': 'Standard List approved and activated.',
+  'À revoir': 'To review',
+  'Sans liste': 'No list',
+  'Une liste standard appartient toujours à un projet.':
+      'A Standard List always belongs to a project.',
+  '{} projets sur {} ont une liste en vigueur.':
+      '{} of {} projects have a list in force.',
+  '{} projet sur {} a une liste en vigueur.':
+      '{} of {} projects has a list in force.',
+  'Chercher un projet': 'Search for a project',
+  'Aucun projet dans cette partie.': 'No project in this section.',
+  'Projets affichés : {}': 'Projects shown: {}',
+  'Mettre à jour': 'Update',
+  'Préparer': 'Prepare',
+  'Brouillon à valider': 'Draft to approve',
+  'À mettre à jour': 'To be updated',
+  'Aucune version en vigueur': 'No version in force',
+  'Version {} en vigueur': 'Version {} in force',
+  'La configuration du projet a changé':
+      'The project’s configuration has changed',
+  'Projet pas encore configuré': 'Project not configured yet',
+  'Version {}, le {}': 'Version {}, on {}',
+  'Validation impossible.': 'Approval failed.',
+  'Valider la liste': 'Approve the list',
+  'Changements depuis la version {}': 'Changes since version {}',
+  'Les produits sont les mêmes.': 'The products are the same.',
+  'Ajoutés : {}': 'Added: {}',
+  'Retirés : {}': 'Removed: {}',
+  'Brouillon à valider. Une fois validée, cette liste sert à toutes les FOSA du projet.':
+      'Draft to approve. Once approved, this list is used by all the project’s facilities.',
+  'Tous': 'All',
+  '{} FOSA': '{} facilities',
 };

@@ -131,8 +131,8 @@ class ReceiptController extends Controller
                 $product = $organization->products()->where('is_active', true)->findOrFail($row['product_id']);
                 // Une réception n'accepte que les médicaments de la Liste standard
                 // de la FOSA (décision du porteur, 22/12/2026).
-                if (! app(SiteProductScope::class)->canEnter($organization, $site->id, $product->id)) {
-                    throw ValidationException::withMessages(["items.{$index}.product_id" => 'Ce médicament n’est pas dans la Liste standard de cette FOSA : ajoutez-le d’abord à la Liste standard.']);
+                if ($refusal = app(SiteProductScope::class)->entryRefusal($organization, $site->id, $product->id)) {
+                    throw ValidationException::withMessages(["items.{$index}.product_id" => $refusal]);
                 }
                 $received = (float) $row['quantity_received'];
                 $accepted = (float) $row['quantity_accepted'];

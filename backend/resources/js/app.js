@@ -7,6 +7,7 @@ import './sidebar';
 import './notifications';
 import './stock-watch';
 import './tables';
+import './list-pages';
 import './ui-preferences';
 import './action-menu';
 import './suggestions';

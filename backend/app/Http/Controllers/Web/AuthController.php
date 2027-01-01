@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Mission;
 use App\Models\Permission;
 use App\Models\User;
+use App\Services\AccountCredentials;
 use App\Services\AuditService;
 use App\Services\GovernanceService;
 use App\Services\LoginGuardService;
@@ -18,9 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use App\Support\PasswordPolicy;
 use Illuminate\View\View;
 
 /** La porte d'entrée : connexion et déconnexion. */
@@ -176,9 +175,6 @@ class AuthController extends Controller
             'project_id' => ['nullable', 'uuid', 'exists:projects,id'],
             'health_facility_id' => ['nullable', 'uuid', 'exists:health_facilities,id'],
             'dispensing_site_id' => ['nullable', 'uuid', 'exists:sites,id'],
-            // Depuis la page des projets, on choisit toujours le mot de passe : sinon personne ne le connaîtrait.
-            'password' => [Rule::requiredIf($request->input('form_context') === 'project-admin-sheet'), 'nullable', 'confirmed', PasswordPolicy::rule()],
-            'must_change_password' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
             'permission_ids' => ['nullable', 'array'],
             'permission_ids.*' => ['integer', 'exists:permissions,id'],
@@ -222,7 +218,8 @@ class AuthController extends Controller
             abort_unless($this->scopes->allowsScope($request->user(), $scopeType, $scopeId), 403);
         }
         abort_unless($this->governance->canAssign($request->user(), $role, $scopeType, $scopeId), 403);
-        $password = empty($data['password']) ? Str::password(16, symbols: true) : $data['password'];
+        // Un mot de passe envoyé par le formulaire est ignoré : le serveur le fabrique toujours.
+        $password = AccountCredentials::password();
         $user = User::create([
             'name' => trim($data['first_name'].' '.$data['last_name']),
             'first_name' => $data['first_name'],
@@ -234,7 +231,7 @@ class AuthController extends Controller
             'organization_id' => $organization?->id,
             'password' => $password,
             'is_active' => $request->boolean('is_active', true),
-            // Quelqu'un d'autre connaît ce mot de passe : la personne le change toujours à sa première connexion.
+            // Ce mot de passe a voyagé par e-mail : la personne le change toujours à sa première connexion.
             'must_change_password' => true,
             'read_only' => $this->governance->createsReadOnlyAccount($request->user(), $role),
         ]);
@@ -254,15 +251,16 @@ class AuthController extends Controller
             'scope_type' => $scopeType,
             'scope_id' => $scopeId,
         ]);
+        $sent = app(AccountCredentials::class)->send($user, $password);
         // Compte créé depuis la page des projets : on y revient, le nom est écrit sur la ligne du projet.
         if (($data['form_context'] ?? null) === 'project-admin-sheet' && $roleCode === GovernanceService::PROJECT_ADMIN) {
             return redirect()->route('modules.projects')
-                ->with('status', "L’Admin Projet {$user->name} a été créé et rattaché au projet « {$project->name} ».");
+                ->with('status', "L’Admin Projet {$user->name} a été créé et rattaché au projet « {$project->name} ». {$sent}");
         }
         $response = ($data['form_context'] ?? null) === 'mission-project-admin' && isset($mission)
             ? redirect()->route('organizations.missions.show', [$organization, $mission])
-                ->with('status', "L’administrateur projet {$user->name} a été créé et affecté avec succès.")
-            : redirect()->route('users.index')->with('success', "L’utilisateur {$user->name} a été créé avec succès.");
+                ->with('status', "Le compte de {$user->name} a été créé et affecté avec succès. {$sent}")
+            : redirect()->route('users.index')->with('success', "L’utilisateur {$user->name} a été créé avec succès. {$sent}");
 
         return $response;
     }

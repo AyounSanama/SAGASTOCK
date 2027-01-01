@@ -51,6 +51,8 @@ return [
     ],
     'api_patterns' => [
         'coordination_admin' => [
+            // L'état de la liste de chaque projet : lecture seule, écran « Listes » du téléphone.
+            '#^api/v1/standard-lists$#',
             // La cloche des messages et les réglages lus par le téléphone.
             '#^api/v1/(?:notifications|configuration/effective|suggestions)(?:/|$)#',
             '#^api/v1/(?:auth|me|profile|navigation|dashboard)(?:/|$)#',
@@ -73,6 +75,8 @@ return [
             '#^api/v1/organizations/[^/]+/reports(?:/export)?/?$#',
         ],
         'project_admin' => [
+            // L'état de la liste de chaque projet : lecture seule, écran « Listes » du téléphone.
+            '#^api/v1/standard-lists$#',
             // La cloche des messages et les réglages lus par le téléphone.
             '#^api/v1/(?:notifications|configuration/effective|suggestions)(?:/|$)#',
             '#^api/v1/(?:auth|me|profile|navigation|dashboard)(?:/|$)#',

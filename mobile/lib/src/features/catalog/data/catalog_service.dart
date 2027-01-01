@@ -6,6 +6,8 @@ import '../../../core/data/session_organizations.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/sync/offline_operation_service.dart';
+import '../../../core/text/plain_text.dart';
+import 'facility_list.dart';
 
 /// Demande et enregistre les produits, les références et les listes.
 class CatalogService {
@@ -92,16 +94,113 @@ class CatalogService {
         organizationId: organizationId,
       );
 
-  /// La Liste Standard d'un projet.
+  /// L'état de la Liste standard de chaque projet, calculé par le serveur.
+  /// `waiting` est vrai quand un envoi de cette liste attend encore le réseau.
+  Future<List<Map<String, dynamic>>> projectListStates(
+    String organizationId,
+  ) async {
+    final rows = await _repository.list(
+      collection: 'catalog.standard-lists',
+      endpoint: '/standard-lists',
+      organizationId: organizationId,
+    );
+    return [
+      for (final row in rows) {...row, 'waiting': await _listWaits(row)},
+    ]..sort(
+      (a, b) => plainText('${a['name']}').compareTo(plainText('${b['name']}')),
+    );
+  }
+
+  /// Dit si une version ou une validation de cette liste attend le réseau.
+  Future<bool> _listWaits(Map<String, dynamic> row) async {
+    final path = '/projects/${row['id']}/standard-list';
+    final listId = (row['list'] as Map?)?['id'];
+    for (final endpoint in [path, '$path/$listId/publish']) {
+      final waiting = await _operations.pendingPayloads(endpoint: endpoint);
+      if (waiting.isNotEmpty) return true;
+    }
+    return false;
+  }
+
+  /// La Liste Standard d'un projet, avec les articles retirés par FOSA.
+  /// Un changement qui attend Internet est déjà montré.
   Future<Map<String, dynamic>> projectStandardList(
     String projectId, {
     String? organizationId,
-  }) => _repository.document(
-    collection: 'project.standard-list',
-    endpoint: '/projects/$projectId/standard-list',
-    organizationId: organizationId,
-    query: {'project_id': projectId},
-  );
+  }) async {
+    var data = await _repository.document(
+      collection: 'project.standard-list',
+      endpoint: '/projects/$projectId/standard-list',
+      organizationId: organizationId,
+      query: {'project_id': projectId},
+    );
+    for (final facility in listFacilities(data)) {
+      final id = '${facility['id']}';
+      for (final change in await _operations.pendingPayloads(
+        endpoint: _facilityPath(projectId, id),
+      )) {
+        data = withFacilityChange(data, id, change, pending: true);
+      }
+    }
+    return data;
+  }
+
+  /// L'adresse de la liste d'une FOSA.
+  static String _facilityPath(String projectId, String facilityId) =>
+      '/projects/$projectId/standard-list/facilities/$facilityId';
+
+  /// Retire ou remet des articles pour une seule FOSA. Rend faux si l'envoi
+  /// attend le réseau.
+  Future<bool> adjustFacility({
+    required String projectId,
+    required Map<String, dynamic> facility,
+    required List<String> remove,
+    required List<String> restore,
+    required String reason,
+    String? organizationId,
+  }) async {
+    final id = '${facility['id']}';
+    final path = _facilityPath(projectId, id);
+    final change = {
+      'remove': remove,
+      'restore': restore,
+      'reason': reason,
+      // Pour reconnaître ce changement sur la page Synchronisation.
+      'name': 'Liste standard · ${facility['name']}',
+    };
+    final sent = await _send(
+      'PUT',
+      path,
+      change,
+      organizationId: organizationId,
+    );
+    if (sent) {
+      await _operations.forgetRefused(path);
+      // La copie suit tout de suite : elle reste juste si Internet repart après.
+      await _repository.updateLocalDocument(
+        collection: 'project.standard-list',
+        organizationId: organizationId,
+        query: {'project_id': projectId},
+        change: (kept) => withFacilityChange(kept, id, change),
+      );
+    }
+    return sent;
+  }
+
+  /// Prévient l'écran quand un envoi part ou arrive.
+  Stream<int> waiting() => _repository.pendingCount();
+
+  /// Garde les listes des projets, pour les ouvrir sans Internet.
+  Future<void> keepProjectLists(String organizationId) async {
+    await projectListStates(organizationId);
+    await products(organizationId);
+    for (final project in await projects(organizationId)) {
+      await projectStandardList(
+        '${project['id']}',
+        organizationId: organizationId,
+      );
+    }
+  }
 
   /// Fabrique la Liste Standard.
   Future<List<Map<String, dynamic>>> generateProjectStandardList(
@@ -209,44 +308,6 @@ class CatalogService {
       collectionQuery: const {'status': 'active'},
     );
   }
-
-  /// Modifie une liste. Rend faux si l'envoi attend le réseau : les deux
-  /// demandes (la fiche, puis la version) partent dans l'ordre.
-  Future<bool> updateList({
-    required String organizationId,
-    required String listId,
-    required String code,
-    required String name,
-    String? description,
-    required List<String> productIds,
-  }) async {
-    final path = '/organizations/$organizationId/catalog/lists/$listId';
-    final first = await _send('PUT', path, {
-      'code': code,
-      'name': name,
-      'description': description,
-      'allow_outside_list': false,
-      'is_active': true,
-    }, organizationId: organizationId);
-    final second = await _send('POST', '$path/versions', {
-      'change_notes': 'Mise à jour depuis l’application mobile',
-      'items': productIds.map((id) => {'product_id': id}).toList(),
-    }, organizationId: organizationId);
-    return first && second;
-  }
-
-  /// Met une version de la liste en service. Rend faux si cela attend le
-  /// réseau.
-  Future<bool> publishListVersion({
-    required String organizationId,
-    required String listId,
-    required String versionId,
-  }) => _send(
-    'POST',
-    '/organizations/$organizationId/catalog/lists/$listId/versions/$versionId/publish',
-    {'effective_from': DateTime.now().toIso8601String().split('T').first},
-    organizationId: organizationId,
-  );
 
   /// Met en service le brouillon de la Liste standard d'un projet.
   /// C'est le chemin de la Coordination (droit « standard_lists.manage »).

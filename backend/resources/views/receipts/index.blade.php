@@ -44,7 +44,7 @@ Entrées en stock
 <div class="empty-state"><strong>Aucune réception enregistrée</strong><span>Créez la première réception pharmaceutique de cette organisation.</span></div>
 @endforelse
 </div>
-<div class="pagination">{{ $receipts->links() }}</div>
+<div class="pagination"><x-app-pagination :paginator="$receipts" /></div>
 </section>
 {{-- « Refuser » : le motif se tape dans une fenêtre, jamais à côté du bouton. --}}
 @if($canManage)<x-reason-sheet id="receipt-refuse" title="Refuser la réception" description="Le stock ne changera pas. La personne qui l’a saisie sera prévenue." submit="Refuser la réception" label="Motif du refus" />@endif

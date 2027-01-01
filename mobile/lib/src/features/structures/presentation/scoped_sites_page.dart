@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../../../core/text/plain_text.dart';
 import '../../../core/localization/material.dart';
 
 import '../../../core/security/form_fields.dart';
@@ -9,6 +10,7 @@ import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_form_sheet.dart';
 import '../../auth/data/auth_service.dart';
 import '../data/structure_service.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/localization/app_texts.dart';
@@ -102,14 +104,12 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
 
   /// Les sites qui correspondent à la recherche.
   List<Map<String, dynamic>> get _visibleSites {
-    final query = _search.text.trim().toLowerCase();
     return (_archived ? _archivedSites : _sites)
         .where((site) {
-          final matchesSearch =
-              query.isEmpty ||
-              '${site['name']} ${site['code']} ${site['location'] ?? ''}'
-                  .toLowerCase()
-                  .contains(query);
+          final matchesSearch = containsWords(
+            '${site['name']} ${site['code']} ${site['location'] ?? ''}',
+            _search.text,
+          );
           final matchesFacility =
               _facilityId.isEmpty || site['health_facility_id'] == _facilityId;
           final matchesType = _type.isEmpty || site['site_type'] == _type;
@@ -627,8 +627,10 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
                     : 'Ajoutez le premier site de dispensation.',
               )
             else
-              ...sites.map(
-                (site) => Padding(
+              AppPagedList(
+                name: 'sites-${_search.text}-$_archived',
+                items: sites,
+                builder: (site) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Card(
                     child: ListTile(

@@ -10,6 +10,7 @@ use App\Models\Organization;
 use App\Models\Prescription;
 use App\Models\Site;
 use App\Services\UserScopeService;
+use App\Support\ListPages;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,8 +38,14 @@ class DispensationController extends Controller
         $dispensations = Dispensation::with(['patient', 'prescription', 'site', 'items.product', 'items.batch'])->where('organization_id', $organization->id)->whereIn('site_id', $siteIds)->latest('dispensed_at')->get();
         $sites = Site::with('healthFacility:id,name')->whereIn('id', $siteIds)->orderBy('name')->get();
         // Les mêmes produits que le téléphone : ceux de la Liste standard des sites.
-        $products = app(\App\Services\SiteProductScope::class)->allowed($organization, $siteIds)->where('is_active', true)->orderBy('name')->get();
-        return view('dispensations.index', compact('organizations', 'organization', 'patients', 'prescriptions', 'dispensations', 'sites', 'products'));
+        $products = app(\App\Services\SiteProductScope::class)->forDispensing($organization, $siteIds)->where('is_active', true)->orderBy('name')->get();
+        // Les tableaux sont coupés en pages ; les formulaires gardent toute la liste.
+        $pages = [
+            'prescriptionRows' => ListPages::of($prescriptions, 'ordonnances'),
+            'dispensationRows' => ListPages::of($dispensations, 'remises'),
+            'patientRows' => ListPages::of($patients, 'patients'),
+        ];
+        return view('dispensations.index', compact('organizations', 'organization', 'patients', 'prescriptions', 'dispensations', 'sites', 'products') + $pages);
     }
 
     /** Crée un patient, après avoir vérifié les informations. */
@@ -91,6 +98,8 @@ class DispensationController extends Controller
     public function returnDispensation(Request $request, Organization $organization, Dispensation $dispensation): RedirectResponse
     {
         $this->clinical->returnDispensation($request, $organization, $dispensation);
-        return back()->with('status', 'Retour enregistré et stock réintégré avec traçabilité.');
+        return back()->with('status', $request->input('items.0.condition') === 'doubtful'
+            ? 'Retour enregistré. Les boîtes sont en quarantaine.'
+            : 'Retour enregistré. Les boîtes reviennent dans le stock.');
     }
 }

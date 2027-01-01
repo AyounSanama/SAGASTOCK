@@ -361,12 +361,12 @@ class BackupService
         return $files;
     }
 
-    /** Le mot de passe écrit par le porteur dans backend/.env. */
+    /** Le mot de passe écrit par le porteur dans le fichier .env. */
     private function password(): string
     {
         $password = (string) config('backups.password');
         if ($password === '') {
-            throw new BackupException('Le mot de passe des sauvegardes n’est pas encore écrit dans backend/.env.');
+            throw new BackupException('Le mot de passe des sauvegardes n’est pas encore écrit dans le fichier .env.');
         }
         if (mb_strlen($password) < (int) config('backups.password_min')) {
             throw new BackupException('Le mot de passe des sauvegardes est trop court : 12 caractères au moins.');

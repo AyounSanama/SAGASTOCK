@@ -14,7 +14,7 @@ class RestoreBackup extends Command
     protected $signature = 'pharmacare:restaurer
         {fichier? : le nom de la sauvegarde ; vide, on montre la liste}
         {--verifier : ouvre et contrôle la sauvegarde, sans rien changer}
-        {--autre-mot-de-passe : demande le mot de passe au lieu de lire celui de backend/.env}';
+        {--autre-mot-de-passe : demande le mot de passe au lieu de lire celui du fichier .env}';
 
     protected $description = 'Vérifie ou remet en place une sauvegarde de PharmaCare';
 

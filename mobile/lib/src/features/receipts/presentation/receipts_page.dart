@@ -7,6 +7,7 @@ import '../../../core/sync/refresh_after_sync.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/refusal_form.dart';
 import '../../../core/widgets/refusal_message.dart';
 import '../../../core/widgets/app_form_sheet.dart';
@@ -385,8 +386,10 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
                 ),
               )
             else
-              for (final receipt in _receipts)
-                ReceiptCard(
+              AppPagedList(
+                name: 'receipts-$_organizationId',
+                items: _receipts,
+                builder: (receipt) => ReceiptCard(
                   receipt: receipt,
                   // Une réception qui attend déjà le réseau (créée, validée ou
                   // refusée sans Internet) ne reçoit pas une 2e réponse.
@@ -395,6 +398,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
                       : null,
                   onRefuse: _canAnswer(receipt) ? () => _refuse(receipt) : null,
                 ),
+              ),
             const SizedBox(height: 90),
           ],
         ),

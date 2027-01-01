@@ -100,11 +100,15 @@ class StandardListPagesTest extends TestCase
         $this->version($old, 2, 'published', ['Zinc']);
 
         $page = $this->actingAs($this->user('coordination_admin', 'mission', $this->mission->id))->get('/standard-lists')->assertOk()
-            ->assertSee('Brouillon à valider')->assertSee('À mettre à jour')->assertSee('Projet pas encore configuré')->assertSee('Ses FOSA n’ont encore aucun produit')
+            ->assertSee('Brouillon à valider')->assertSee('À mettre à jour')->assertSee('Projet pas encore configuré')
+            // Ce qui demande une action passe en premier, et la raison est écrite une fois par carte.
+            ->assertSeeInOrder(['4 projets sur 6 ont une liste en vigueur.', 'La Coordination doit valider', 'Projet Brouillon', 'Projet Change', 'Leurs FOSA n’ont encore aucun produit', 'Projet Neuf', 'Projet Rien', 'Leurs FOSA utilisent cette liste', 'Projet Ajour'])
             ->assertSee(e(route('projects.standard-list.show', [$draft, 'comparer' => 1])).'#brouillon', false)
             ->assertSee(e(route('projects.standard-list.show', [$outdated, 'preparer' => 1])), false)
             ->assertSee(e(route('projects.standard-list.show', [$none, 'preparer' => 1])), false)
             ->assertSee(route('projects.medical-configuration', $new), false);
+        // Un bouton de tri sans ce nom deviendrait marron et illisible.
+        $this->assertSame(4, substr_count($page->getContent(), 'class="app-button--filter"'));
         $rows = $page->viewData('rows');
         $this->assertSame(['Projet Brouillon' => 'draft', 'Projet Change' => 'outdated', 'Projet Neuf' => 'unconfigured', 'Projet Rien' => 'none', 'Projet Ajour' => 'current', 'Projet Vieux' => 'current'],
             $rows->mapWithKeys(fn ($row) => [$row['project']->name => $row['state']])->all());
@@ -153,5 +157,48 @@ class StandardListPagesTest extends TestCase
         $this->post(route('projects.standard-list.save', $project), ['code' => 'L', 'name' => 'Liste', 'product_ids' => [$product->id]])->assertRedirect($url);
         $this->get($url)->assertOk()->assertSee('Version 1 en brouillon')->assertSee('Les FOSA n’ont encore aucune liste.')->assertSee('Préparer une version')->assertDontSee('Proposer les produits');
         $this->get("$url?preparer=1")->assertOk()->assertSee('Proposer les produits');
+    }
+
+    /** Une FOSA de deux projets choisit d'abord son projet : ni tri, ni action de la Coordination. */
+    public function test_a_facility_of_two_projects_only_opens_its_lists(): void
+    {
+        [$one, $two] = [$this->project('Un'), $this->project('Deux')];
+        $this->version($one, 1, 'published', ['Zinc']);
+        $facility = \App\Models\HealthFacility::create(['organization_id' => $this->organization->id, 'code' => 'F', 'name' => 'FOSA', 'facility_type' => 'health_center', 'validation_status' => 'validated']);
+        $facility->projects()->attach([$one->id, $two->id]);
+        $site = \App\Models\Site::create(['organization_id' => $this->organization->id, 'health_facility_id' => $facility->id, 'code' => 'S', 'name' => 'Pharmacie', 'site_type' => 'stock_and_dispensing']);
+
+        $this->actingAs($this->user('site_admin', 'site', $site->id))->get('/standard-lists')->assertOk()
+            ->assertSeeInOrder(['Sans liste', 'Projet Deux', 'Publiée', 'Projet Un', 'Ouvrir'])
+            ->assertDontSee('data-list-group=', false)->assertDontSee('Préparer');
+    }
+
+    /** Le téléphone reçoit les mêmes états que le site, et seulement pour ses projets. */
+    public function test_the_phone_receives_the_same_states_as_the_site(): void
+    {
+        $draft = $this->project('Brouillon');
+        $list = $this->version($draft, 1, 'published', ['Zinc']);
+        $this->version($draft, 2, 'draft', ['Zinc', 'Fer']);
+        $new = $this->project('Neuf', false);
+        $other = Mission::create(['organization_id' => $this->organization->id, 'country_id' => $this->mission->country_id, 'code' => 'M2', 'name' => 'Autre']);
+        Project::create(['organization_id' => $this->organization->id, 'mission_id' => $other->id, 'code' => 'AUTRE', 'name' => 'Projet ailleurs']);
+
+        \Laravel\Sanctum\Sanctum::actingAs($this->user('coordination_admin', 'mission', $this->mission->id));
+        $this->getJson('/api/v1/standard-lists')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $draft->id)->assertJsonPath('data.0.state', 'draft')->assertJsonPath('data.0.group', 'todo')
+            ->assertJsonPath('data.0.version_number', 1)->assertJsonPath('data.0.products_count', 1)->assertJsonPath('data.0.list.id', $list->id)
+            ->assertJsonPath('data.0.can_manage', true)
+            ->assertJsonPath('data.1.id', $new->id)->assertJsonPath('data.1.state', 'unconfigured')->assertJsonPath('data.1.list', null);
+
+        // L'Admin Projet lit son projet, sans action.
+        \Laravel\Sanctum\Sanctum::actingAs($this->user('project_admin', 'project', $new->id));
+        $this->getJson('/api/v1/standard-lists')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.can_manage', false);
+
+        // Une FOSA ne doit pas savoir qu'un brouillon existe.
+        $facility = \App\Models\HealthFacility::create(['organization_id' => $this->organization->id, 'code' => 'F', 'name' => 'FOSA', 'facility_type' => 'health_center', 'validation_status' => 'validated']);
+        $facility->projects()->attach($draft->id);
+        $site = \App\Models\Site::create(['organization_id' => $this->organization->id, 'health_facility_id' => $facility->id, 'code' => 'S', 'name' => 'Pharmacie', 'site_type' => 'stock_and_dispensing']);
+        \Laravel\Sanctum\Sanctum::actingAs($this->user('site_admin', 'site', $site->id));
+        $this->getJson('/api/v1/standard-lists')->assertForbidden();
     }
 }

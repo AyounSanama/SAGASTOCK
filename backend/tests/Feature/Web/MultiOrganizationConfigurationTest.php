@@ -144,17 +144,6 @@ class MultiOrganizationConfigurationTest extends TestCase
         $this->assertTrue(Schema::hasColumn('users', 'organization_id'));
     }
 
-    private function startFlow(ConfigurationFlowType $type, ?Organization $organization = null): string
-    {
-        $response = $this->get(route('configuration.workflow.start', array_filter([
-            'flowType' => $type->value,
-            'organization' => $organization?->id,
-        ])));
-        parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY) ?: '', $query);
-
-        return $query['_flow'];
-    }
-
     private function payload(string $code, string $name): array
     {
         $country = Country::where('iso2', 'CM')->firstOrFail();

@@ -38,8 +38,8 @@ class StockBatchResolver
     private function checkList(Organization $organization, array $data, string $productId): void
     {
         if (in_array($data['movement_type'], self::ENTRY_TYPES, true)
-            && ! app(SiteProductScope::class)->canEnter($organization, $data['site_id'], $productId)) {
-            throw ValidationException::withMessages(['product_id' => 'Ce médicament n’est pas dans la Liste standard de cette FOSA.']);
+            && $refusal = app(SiteProductScope::class)->entryRefusal($organization, $data['site_id'], $productId)) {
+            throw ValidationException::withMessages(['product_id' => $refusal]);
         }
     }
 

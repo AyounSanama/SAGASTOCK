@@ -11,6 +11,7 @@ import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_badge.dart';
 import '../../../core/widgets/app_empty_state.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_search_field.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/dashboard_parts.dart';
@@ -215,30 +216,33 @@ class _AnalysesPageState extends State<AnalysesPage>
         : rows;
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView.builder(
+      child: ListView(
         key: PageStorageKey(expiries ? 'lots' : 'products'),
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: top.length + cards.length,
-        itemBuilder: (context, index) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: index < top.length
-              ? top[index]
-              : expiries
-              ? _LotCard(
-                  row: cards[index - top.length],
-                  site: sites.length > 1
-                      ? '${names[cards[index - top.length]['site_id']]}'
-                      : null,
-                )
-              : _ProductCard(
-                  row: cards[index - top.length],
-                  months: analysis!.months.length,
-                  site: sites.length > 1
-                      ? '${names[cards[index - top.length]['site_id']]}'
-                      : null,
-                ),
-        ),
+        children: [
+          for (final part in top)
+            Padding(padding: const EdgeInsets.only(bottom: 12), child: part),
+          AppPagedList(
+            // Un autre filtre ou une autre recherche repart à la première page.
+            name:
+                '$expiries-$words-$_status-$_lotStatus-$_originId-${siteIds.join()}',
+            items: cards,
+            builder: (row) {
+              final site = sites.length > 1 ? '${names[row['site_id']]}' : null;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: expiries
+                    ? _LotCard(row: row, site: site)
+                    : _ProductCard(
+                        row: row,
+                        months: analysis!.months.length,
+                        site: site,
+                      ),
+              );
+            },
+          ),
+        ],
       ),
     );
   }

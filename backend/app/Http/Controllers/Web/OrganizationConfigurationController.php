@@ -11,17 +11,16 @@ use App\Models\Organization;
 use App\Models\Role;
 use App\Models\SetupProgress;
 use App\Models\User;
+use App\Services\AccountCredentials;
 use App\Services\AuditService;
 use App\Services\ConfigurationWorkflowService;
 use App\Services\CoordinationProvisioningService;
 use App\Services\GovernanceService;
 use App\Services\UserScopeService;
-use App\Support\PasswordPolicy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -72,16 +71,14 @@ class OrganizationConfigurationController extends Controller
         $progress = $this->workflows->resolve($request);
         $data = $this->validated($request);
 
-        [$organization, $administrator, $temporaryPassword] = DB::transaction(function () use ($request, $data, $progress): array {
+        $temporaryPassword = AccountCredentials::password();
+        [$organization, $administrator] = DB::transaction(function () use ($request, $data, $progress, $temporaryPassword): array {
             $model = Organization::create($this->payload($request, $data));
             $model->countries()->sync($data['country_ids']);
             $missions = $this->coordinations->provision($model, $data['country_ids']);
             $primaryCountryId = $data['geographic_access_type'] === 'single_country'
                 ? $data['country_ids'][0]
                 : $data['admin_country_id'];
-            $temporaryPassword = $data['activation_mode'] === 'invitation'
-                ? Str::password(16, symbols: true)
-                : $data['admin_password'];
             $administrator = User::create([
                 'organization_id' => $model->id,
                 'name' => trim($data['admin_first_name'].' '.$data['admin_last_name']),
@@ -112,7 +109,7 @@ class OrganizationConfigurationController extends Controller
                 'version' => $version,
             ]);
 
-            return [$model, $administrator, $temporaryPassword];
+            return [$model, $administrator];
         });
 
         $this->audit->record(
@@ -127,10 +124,12 @@ class OrganizationConfigurationController extends Controller
             'role' => GovernanceService::COORDINATION_ADMIN,
         ]);
 
+        $sent = app(AccountCredentials::class)->send($administrator, $temporaryPassword);
+
         return redirect()->route(
             'configuration.organization',
             $this->workflows->requestParameters($request, $progress),
-        )->with('success', 'Organisation et compte Admin Coordination créés avec succès. L’utilisateur devra modifier son mot de passe lors de sa première connexion.');
+        )->with('success', "Organisation et compte Admin Coordination créés avec succès. {$sent}");
     }
 
     /** Enregistre les changements. */
@@ -211,8 +210,6 @@ class OrganizationConfigurationController extends Controller
             'admin_email' => [Rule::requiredIf($organization === null), ...AccountFields::email(required: false)],
             'admin_phone' => AccountFields::phone(),
             'admin_username' => [Rule::requiredIf($organization === null), ...AccountFields::username(required: false)],
-            'activation_mode' => [Rule::requiredIf($organization === null), 'nullable', Rule::in(['temporary_password', 'invitation'])],
-            'admin_password' => [Rule::requiredIf($organization === null && $request->input('activation_mode') === 'temporary_password'), 'nullable', 'string', PasswordPolicy::rule(), 'confirmed'],
             'admin_status' => [Rule::requiredIf($organization === null), 'nullable', Rule::in(['active', 'inactive'])],
             'admin_country_id' => [
                 Rule::requiredIf($organization === null && $request->input('geographic_access_type') === 'multi_country'),

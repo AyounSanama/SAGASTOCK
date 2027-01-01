@@ -69,7 +69,7 @@ Analyses
 <x-app-filter-bar id="liste" action="{{ route('modules.analyses') }}" class="analysis-filters">
     @include('analyses.partials.filters')
     <label>État<select name="status" data-auto-submit><option value="">Tous les états</option>@foreach($statuses as $code => $label)<option value="{{ $code }}" @selected($code === $filters['status'])>{{ $label }}</option>@endforeach</select></label>
-    <label>Produit ou code<input type="search" name="search" value="{{ $filters['search'] }}" maxlength="100"></label>
+    <label>Produit ou code<input type="search" name="search" data-suggest="stock-products" value="{{ $filters['search'] }}" maxlength="100"></label>
     <x-slot:actions>
         <x-app-button type="submit" variant="primary" icon="search">Rechercher</x-app-button>
         @if(array_filter($filters))<x-app-button variant="outline" :href="route('modules.analyses')">Effacer</x-app-button>@endif

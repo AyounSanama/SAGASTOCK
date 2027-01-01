@@ -103,7 +103,7 @@
         <form class="audit-tools" method="get"><input type="hidden" name="role" value="{{ $selectedRole?->id }}"><input class="control" name="event" value="{{ request('event') }}" placeholder="Ex. role.updated"><button class="btn btn-secondary">Filtrer</button></form>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Utilisateur</th><th>Événement</th><th>Objet</th><th>Adresse IP</th></tr></thead><tbody>
         @forelse($logs as $log)<tr><td>{{ $log->created_at?->local()->format('d/m/Y H:i') }}</td><td>{{ $log->user?->email ?? 'Système' }}</td><td>{{ $log->event }}</td><td>{{ class_basename($log->auditable_type ?? '') }} #{{ $log->auditable_id }}</td><td>{{ $log->ip_address }}</td></tr>@empty<tr><td colspan="5">Aucun événement enregistré.</td></tr>@endforelse
-        </tbody></table></div>{{ $logs->withQueryString()->links() }}
+        </tbody></table></div><x-app-pagination :paginator="$logs->withQueryString()" />
     </section>
 </main>
 
