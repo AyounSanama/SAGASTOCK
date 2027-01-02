@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import '../../../core/widgets/app_tab.dart';
 import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
@@ -28,6 +29,7 @@ import '../data/dispensation_return.dart';
 import '../data/patient_identity.dart';
 import 'dispensation_return_form.dart';
 import 'patient_identity_fields.dart';
+import 'prescription_photo_page.dart';
 import '../../stocks/presentation/stocks_page.dart' show frenchQuantity;
 import '../../auth/data/auth_service.dart';
 import '../../../core/widgets/app_select_field.dart';
@@ -399,15 +401,15 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
 
   @override
   Widget build(BuildContext c) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     appBar: AppBar(
       title: const Text('Patients et dispensation'),
       bottom: TabBar(
         controller: tabs,
         tabs: const [
-          Tab(text: 'Patients'),
-          Tab(text: 'Ordonnances'),
-          Tab(text: 'Dispensations'),
+          AppTab('Patients'),
+          AppTab('Ordonnances'),
+          AppTab('Dispensations'),
         ],
       ),
     ),
@@ -540,22 +542,26 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                 items: prescriptions,
                 builder: (p) {
                   final draft = p['status'] == 'draft';
+                  final photo = _photoButton(p, given: false);
                   return Card(
                     // Un peu d'air entre deux cartes.
                     margin: const EdgeInsets.only(bottom: 10),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
+                          // L'état passe dessous quand la place manque.
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 4,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  '${p['reference']}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                  ),
+                              Text(
+                                '${p['reference']}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w900,
                                 ),
                               ),
                               Status('${p['status']}'),
@@ -568,6 +574,10 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                             '${(p['items'] as List? ?? []).length} produit(s) · ${p['prescriber_name']}',
                             style: TextStyle(color: AppTheme.muted),
                           ),
+                          if (photo != null) ...[
+                            const SizedBox(height: 10),
+                            photo,
+                          ],
                           if (draft && AppConfig.clinicalValidation) ...[
                             const SizedBox(height: 10),
                             AppButton.validate(
@@ -586,6 +596,40 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
             ],
           ),
         );
+
+  /// Le bouton « Voir l'ordonnance », ou rien : pas de photo, ou pas le droit.
+  Widget? _photoButton(Map<String, dynamic>? paper, {required bool given}) {
+    final start = given ? 'prescription_attachment_' : 'attachment_';
+    final kind = given ? 'dispensations' : 'prescriptions';
+    final type = paper?['${start}mime_type'];
+    // Comme sur le serveur : seulement les personnes de la FOSA.
+    if (type == null ||
+        !['site_admin', 'site_user'].contains(user?['role']) ||
+        !ApplicationAccess.allows(user, '$kind.view')) {
+      return null;
+    }
+    final patient = paper!['patient'] as Map?;
+    final taken = DateTime.tryParse('${paper['${start}captured_at']}');
+    return AppButton.view(
+      label: 'Voir l’ordonnance',
+      compact: true,
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PrescriptionPhotoPage(
+            reference: '${paper['reference']}',
+            info: [
+              if (patient != null)
+                '${patient['last_name'] ?? ''} ${patient['first_name'] ?? ''}'
+                    .trim(),
+              if (taken != null) frenchDateText(taken),
+            ].join(' · '),
+            isPdf: type == 'application/pdf',
+            load: () => service.photo(organizationId!, kind, '${paper['id']}'),
+          ),
+        ),
+      ),
+    );
+  }
 
   /// La liste des remises.
   Widget listDispensations() => dispensations.isEmpty
@@ -607,6 +651,16 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                   final (state, color, surface) = dispensationState(
                     d['status'],
                   );
+                  // La photo de la remise, sinon celle de son ordonnance.
+                  final linked = d['prescription'] as Map?;
+                  final photo =
+                      _photoButton(d, given: true) ??
+                      _photoButton(
+                        linked == null
+                            ? null
+                            : {...linked, 'patient': d['patient']},
+                        given: false,
+                      );
                   return Card(
                     // Un peu d'air entre deux cartes.
                     margin: const EdgeInsets.only(bottom: 10),
@@ -647,6 +701,14 @@ class _ClinicalSupplyPageState extends State<ClinicalSupplyPage>
                               'En attente de synchronisation',
                               style: TextStyle(color: AppColors.infoText),
                             ),
+                          ),
+                        if (photo != null)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              left: 72,
+                              bottom: 10,
+                            ),
+                            child: photo,
                           ),
                         // Plus rien à rendre, ou pas le droit : pas de bouton.
                         if (_canAdd(2) && returnableItems(d).isNotEmpty)
@@ -690,10 +752,16 @@ class NewDispensationFlowPage extends StatefulWidget {
     super.key,
     required this.organizationId,
     required this.service,
+    this.picker,
+    this.vault,
   });
 
   final String organizationId;
   final ClinicalSupplyService service;
+
+  /// Seulement pour les tests : un faux appareil photo et un faux rangement.
+  final ImagePicker? picker;
+  final PhotoVault? vault;
 
   @override
   State<NewDispensationFlowPage> createState() =>
@@ -702,8 +770,12 @@ class NewDispensationFlowPage extends StatefulWidget {
 
 /// Ce que « NewDispensationFlowPage » retient pendant qu'on s'en sert.
 class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
+  /// Le poids le plus grand que le serveur accepte : 5 Mo.
+  static const _maxPhotoBytes = 5 * 1024 * 1024;
+
   final _pages = PageController();
-  final _picker = ImagePicker();
+  late final _picker = widget.picker ?? ImagePicker();
+  late final _vault = widget.vault ?? PhotoVault();
 
   /// La remise gardée pendant la photo (voir « DispensationDraft »).
   final _draft = DispensationDraft();
@@ -724,6 +796,9 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
   /// appartient, on n'y touche plus.
   bool _photoUsed = false;
   Uint8List? _attachmentPreview;
+
+  /// Vrai si la photo vient de la galerie : on rappelle d'effacer l'original.
+  bool _photoImported = false;
 
   /// Vrai si la personne peut créer un patient (pas l'Utilisateur du Site).
   bool _canCreatePatient = false;
@@ -748,7 +823,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
   void dispose() {
     // Remise abandonnée : sa photo ne reste pas sur le téléphone.
     final photo = _photoId;
-    if (photo != null && !_photoUsed) unawaited(PhotoVault().forget(photo));
+    if (photo != null && !_photoUsed) unawaited(_vault.forget(photo));
     _pages.dispose();
     _quantity.dispose();
     super.dispose();
@@ -799,7 +874,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     if (firstIncomplete != null) {
       _notice(switch (firstIncomplete) {
         0 => 'Sélectionnez un patient et une formation sanitaire.',
-        1 => 'Photographiez l’ordonnance.',
+        1 => 'Photographiez ou importez l’ordonnance.',
         _ => 'Ajoutez au moins un produit à dispenser.',
       });
       await _pages.animateToPage(
@@ -839,7 +914,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
         ? '$id'
         : null;
     final preview = photo == null ? null : await photo.readAsBytes();
-    final photoId = photo == null ? null : await PhotoVault().keep(photo);
+    final photoId = photo == null ? null : await _vault.keep(photo);
     if (!mounted) return;
     setState(() {
       _siteId = known('sites', draft['site_id']) ?? _siteId;
@@ -847,6 +922,7 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
       if (photoId != null) {
         _photoId = photoId;
         _attachmentPreview = preview;
+        _photoImported = draft['imported'] == true;
       }
     });
     if (_patientId == null || _siteId == null) return;
@@ -862,42 +938,67 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
     );
   }
 
-  /// Prend une photo de l'ordonnance.
-  Future<void> _capture() async {
+  /// Prend une photo de l'ordonnance, ou en importe une de la galerie.
+  Future<void> _choosePhoto(ImageSource source) async {
+    final imported = source == ImageSource.gallery;
     // Android peut fermer PharmaCare pendant la photo : on garde d'abord
     // la remise en cours pour pouvoir la reprendre.
     await _draft.save(
       organizationId: widget.organizationId,
       siteId: _siteId,
       patientId: _patientId,
+      imported: imported,
     );
     try {
       // 1 600 points et qualité 70 % : lisible, et environ trois fois plus
       // légère qu'avant.
       final selected = await _picker.pickImage(
-        source: ImageSource.camera,
+        source: source,
         imageQuality: 70,
         maxWidth: 1600,
       );
       await _draft.clear();
       if (selected == null) return;
       final preview = await selected.readAsBytes();
-      final photoId = await PhotoVault().keep(selected);
+      // Une image importée peut ne pas convenir : on le dit tout de suite,
+      // sinon le serveur la refuserait bien plus tard.
+      final problem = preview.length > _maxPhotoBytes
+          ? 'Cette photo est trop lourde : 5 Mo au plus.'
+          : _isJpegOrPng(preview)
+          ? null
+          : 'Cette image ne peut pas être lue. Choisissez une photo JPG ou PNG.';
+      if (problem != null) {
+        await _vault.discard(selected);
+        _notice(problem);
+        return;
+      }
+      final photoId = await _vault.keep(selected);
       if (!mounted) {
-        await PhotoVault().forget(photoId);
+        await _vault.forget(photoId);
         return;
       }
       final previous = _photoId;
       setState(() {
         _photoId = photoId;
         _attachmentPreview = preview;
+        _photoImported = imported;
       });
-      if (previous != null) await PhotoVault().forget(previous);
+      if (previous != null) await _vault.forget(previous);
     } catch (_) {
       await _draft.clear();
-      _notice('La photo n’a pas pu être prise. Réessayez.');
+      _notice(
+        imported
+            ? 'La photo n’a pas pu être importée. Réessayez.'
+            : 'La photo n’a pas pu être prise. Réessayez.',
+      );
     }
   }
+
+  /// Une photo JPG commence par FF D8, une image PNG par 89 50.
+  bool _isJpegOrPng(Uint8List bytes) =>
+      bytes.length > 2 &&
+      ((bytes[0] == 0xFF && bytes[1] == 0xD8) ||
+          (bytes[0] == 0x89 && bytes[1] == 0x50));
 
   /// Crée un patient sans quitter la remise.
   Future<void> _createPatient() async {
@@ -1170,11 +1271,12 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
 
   /// L'étape « Ordonnance ».
   Widget _prescriptionStep() => _stepBody(
-    'Scanner / Photographier l’ordonnance',
+    'Photo de l’ordonnance',
     'La photo est chiffrée sur ce téléphone, puis effacée après son envoi.',
     [
       Container(
-        height: 280,
+        // Petit tant qu'il est vide : les deux boutons restent visibles.
+        height: _attachmentPreview == null ? 170 : 280,
         width: double.infinity,
         decoration: BoxDecoration(
           color: AppTheme.surface,
@@ -1193,11 +1295,36 @@ class _NewDispensationFlowPageState extends State<NewDispensationFlowPage> {
             : Image.memory(_attachmentPreview!, fit: BoxFit.contain),
       ),
       const SizedBox(height: 14),
-      AppButton.primary(
-        label: _photoId == null ? 'Prendre la photo' : 'Reprendre la photo',
-        icon: Icons.camera_alt_outlined,
+      // PharmaCare n'efface que sa copie, jamais la galerie.
+      if (_photoId != null && _photoImported)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 14),
+          child: Text(
+            'L’original reste dans votre galerie. Pensez à l’effacer.',
+          ),
+        ),
+      if (_photoId == null)
+        AppButton.primary(
+          label: 'Prendre la photo',
+          icon: Icons.camera_alt_outlined,
+          expanded: true,
+          onPressed: () => _choosePhoto(ImageSource.camera),
+        )
+      else
+        AppButton.secondary(
+          label: 'Reprendre la photo',
+          icon: Icons.camera_alt_outlined,
+          expanded: true,
+          onPressed: () => _choosePhoto(ImageSource.camera),
+        ),
+      const SizedBox(height: 10),
+      AppButton.secondary(
+        label: _photoId == null
+            ? 'Importer une photo'
+            : 'Importer une autre photo',
+        icon: Icons.photo_library_outlined,
         expanded: true,
-        onPressed: _capture,
+        onPressed: () => _choosePhoto(ImageSource.gallery),
       ),
     ],
   );
@@ -1374,19 +1501,23 @@ class _WorkflowSteps extends StatelessWidget {
                           ),
                   ),
                   const SizedBox(height: 5),
-                  Text(
-                    const [
-                      'Patient',
-                      'Ordonnance',
-                      'Dispensation',
-                      'Résumé',
-                    ][index],
-                    maxLines: 1,
-                    // 12 au moins (charte).
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: active ? AppColors.text : AppTheme.muted,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  // Le nom de l'étape reste entier, même en grands textes.
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      const [
+                        'Patient',
+                        'Ordonnance',
+                        'Dispensation',
+                        'Résumé',
+                      ][index],
+                      maxLines: 1,
+                      // 12 au moins (charte).
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: active ? AppColors.text : AppTheme.muted,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      ),
                     ),
                   ),
                 ],

@@ -1,6 +1,7 @@
 // La page « Analyses » du téléphone : le stock et les livraisons, puis les
 // péremptions. Les filtres travaillent sur la copie gardée : ils marchent
 // aussi sans Internet.
+import '../../../core/widgets/app_tab.dart';
 import '../../../core/localization/material.dart';
 
 import '../../../core/localization/app_locale.dart';
@@ -136,15 +137,12 @@ class _AnalysesPageState extends State<AnalysesPage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     appBar: AppBar(
       title: Text(tr('Analyses')),
       bottom: TabBar(
         controller: _tabs,
-        tabs: [
-          Tab(text: tr('Stock et livraisons')),
-          Tab(text: tr('Péremptions')),
-        ],
+        tabs: [AppTab('Stock et livraisons'), AppTab('Péremptions')],
       ),
     ),
     // Téléphone couché : rien ne passe sous les boutons d'Android.

@@ -69,7 +69,7 @@
 </section>
 
 @foreach($categories as $key => $category)
-    <x-form-sheet id="configure-{{ $key }}" title="{{ $category['label'] }} — {{ $organization->name }}" description="Modifiez uniquement les paramètres autorisés pour cette organisation." width="720px">
+    <x-form-sheet id="configure-{{ $key }}" :title="$category['label'].' — '.$organization->name" description="Modifiez uniquement les paramètres autorisés pour cette organisation." width="720px">
         <form method="post" action="{{ route('configuration.platform-standards.manual.preview') }}">@csrf
             <input type="hidden" name="organization_id" value="{{ $organization->id }}">
             <input type="hidden" name="category" value="{{ $key }}">

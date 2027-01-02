@@ -61,7 +61,7 @@
 @endif
 @endsection
 @push('styles')<style>
-.lists{display:grid;gap:16px}.lists>*{min-width:0}.lists [hidden]{display:none!important}
+.lists{display:grid;gap:16px;container-type:inline-size}.lists>*{min-width:0}.lists [hidden]{display:none!important}
 .lists p{margin:0}.lists-summary{margin-top:-14px!important;color:var(--pc-color-text-muted)}
 .lists-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px}.lists-bar input{flex:1 1 220px;max-width:360px;min-width:0}.lists-filters{display:flex;flex-wrap:wrap;gap:8px}
 .lists-card{overflow:hidden;border:1px solid var(--pc-color-border);border-radius:16px;background:var(--pc-color-surface)}
@@ -70,5 +70,6 @@
 .lists-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.3fr) 70px 80px 150px;gap:16px;align-items:center;padding:13px 20px;border-top:1px solid var(--pc-color-border)}
 .lists-row strong{overflow-wrap:anywhere}.lists-row small{display:block;margin-top:2px;font-size:13px;color:var(--pc-color-text-muted)}.lists-row .app-button{width:100%}
 .lists .app-pagination{padding:12px 20px;border-top:1px solid var(--pc-color-border)}.lists-shown,.lists-empty{font-size:14px;color:var(--pc-color-text-muted)}
-@media(max-width:760px){.lists-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}.lists-name,.lists-state,.lists-action{grid-column:1/-1}.lists-state:empty{display:none}}
+/* C’est la place de la liste qui compte : le menu ouvert ou fermé la change. */
+@container (max-width:620px){.lists-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}.lists-name,.lists-state,.lists-action{grid-column:1/-1}.lists-row>div:empty{display:none}}
 </style>@endpush

@@ -14,8 +14,8 @@ flowchart LR
     X <--> B
 ```
 
-Le portail Web sera réalisé avec Laravel Livewire afin d'accélérer le MVP tout
-en conservant une architecture modulaire.
+Le portail Web est fait avec Laravel et ses pages Blade. Livewire était prévu,
+mais il n'a jamais servi : il a été enlevé le 02/01/2027, avec sa faille de sécurité.
 
 ## Backend
 

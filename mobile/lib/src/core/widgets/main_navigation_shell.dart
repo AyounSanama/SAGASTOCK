@@ -6,6 +6,7 @@ import '../access/application_access.dart';
 import '../localization/app_texts.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import 'app_choice_menu.dart';
 import 'app_navigation_drawer.dart';
 import 'pending_changes_bar.dart';
 
@@ -158,27 +159,32 @@ class _OperationalNavigation extends StatelessWidget {
                 ),
               if (actions.isNotEmpty)
                 Expanded(
-                  child: IconButton.filled(
-                    tooltip: tr('Actions disponibles'),
-                    icon: const Icon(Icons.add),
-                    onPressed: () => showModalBottomSheet<void>(
-                      context: context,
-                      useSafeArea: true,
-                      builder: (sheetContext) => ListView(
-                        shrinkWrap: true,
-                        children: [
-                          const ListTile(title: Text('Actions disponibles')),
-                          for (final item in actions)
-                            ListTile(
-                              leading: Icon(item.icon),
-                              title: Text(tr(item.label)),
-                              onTap: () {
-                                Navigator.pop(sheetContext);
-                                context.go(item.path);
-                              },
-                            ),
-                        ],
-                      ),
+                  child: Builder(
+                    builder: (context) => IconButton.filled(
+                      tooltip: tr('Actions disponibles'),
+                      icon: const Icon(Icons.add),
+                      onPressed: () async {
+                        final chosen = await showAppChoiceMenu<String>(
+                          context: context,
+                          showCheck: false,
+                          choices: [
+                            for (final item in actions)
+                              DropdownMenuItem(
+                                value: item.path,
+                                child: Row(
+                                  children: [
+                                    Icon(item.icon, color: AppTheme.gray),
+                                    const SizedBox(width: 12),
+                                    Flexible(child: Text(tr(item.label))),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        );
+                        if (chosen != null && context.mounted) {
+                          context.go(chosen.value!);
+                        }
+                      },
                     ),
                   ),
                 ),
@@ -285,14 +291,17 @@ class _NavigationItem extends StatelessWidget {
           children: [
             Icon(item.icon, size: 22, color: color),
             const SizedBox(height: 4),
-            Text(
-              tr(_compactLabel(item)),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: color,
-                fontSize: 12, // 12 au moins (charte).
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+            // Le nom reste entier : il rapetisse un peu s'il manque de place.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                tr(_compactLabel(item)),
+                maxLines: 1,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12, // 12 au moins (charte).
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                ),
               ),
             ),
           ],

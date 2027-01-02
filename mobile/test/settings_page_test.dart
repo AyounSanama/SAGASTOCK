@@ -76,6 +76,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(AppColors.dark, isFalse);
 
+    await tester.tap(find.text('Clair'));
+    await tester.pumpAndSettle();
+    // Un petit menu, jamais toute la largeur de l'écran.
+    expect(
+      tester
+          .getSize(find.byType(PopupMenuItem<DropdownMenuItem<String>>).first)
+          .width,
+      lessThanOrEqualTo(300),
+    );
     await tester.tap(find.text('Sombre'));
     await tester.pumpAndSettle();
     expect(AppColors.dark, isTrue);

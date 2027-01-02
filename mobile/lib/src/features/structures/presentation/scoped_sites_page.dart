@@ -518,7 +518,8 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          // En bas, la place du bouton « + » : il ne cache rien.
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           children: [
             Text(
               'Sites de dispensation',
@@ -565,9 +566,9 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
                   selected: _archived,
                   onSelected: (_) => setState(() => _archived = true),
                 ),
-                DropdownButton<String>(
-                  value: _facilityId,
-                  items: [
+                AppChoiceButton<String>(
+                  selected: _facilityId,
+                  choices: [
                     const DropdownMenuItem(
                       value: '',
                       child: Text('Toutes les formations'),
@@ -581,9 +582,9 @@ class _ScopedSitesPageState extends State<ScopedSitesPage> {
                   onChanged: (value) =>
                       setState(() => _facilityId = value ?? ''),
                 ),
-                DropdownButton<String>(
-                  value: _type,
-                  items: [
+                AppChoiceButton<String>(
+                  selected: _type,
+                  choices: [
                     const DropdownMenuItem(
                       value: '',
                       child: Text('Tous les types'),

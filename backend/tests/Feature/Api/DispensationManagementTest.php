@@ -289,6 +289,7 @@ class DispensationManagementTest extends TestCase
         // 4 unités : la remise est faite, avec une seule photo, la sienne.
         $send('DIS-OUI', 4)->assertCreated();
         $this->assertSame([\App\Models\Dispensation::firstOrFail()->prescription_attachment_path], Storage::allFiles());
+        $this->assertNotFalse(getimagesizefromstring(app(\App\Services\PrescriptionPhotos::class)->open(Storage::allFiles()[0])));
         // Un refus ensuite ne touche pas à la photo déjà gardée.
         $send('DIS-NON', 50)->assertUnprocessable();
         $this->assertCount(1, Storage::allFiles());
@@ -314,5 +315,6 @@ class DispensationManagementTest extends TestCase
         $broken = false;
         $send()->assertCreated();
         $this->assertSame([\App\Models\Prescription::firstOrFail()->attachment_path], Storage::allFiles());
+        $this->assertNotFalse(getimagesizefromstring(app(\App\Services\PrescriptionPhotos::class)->open(Storage::allFiles()[0])));
     }
 }

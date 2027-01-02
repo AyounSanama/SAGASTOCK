@@ -115,7 +115,7 @@
 </x-form-sheet>
 
 @if($editingOrganization)
-<x-form-sheet id="edit-organization-sheet" title="Modifier l’organisation" description="Les changements s’appliqueront uniquement à {{ $editingOrganization->name }}." width="860px">
+<x-form-sheet id="edit-organization-sheet" title="Modifier l’organisation" :description="str_replace('{}', $editingOrganization->name, 'Les changements s’appliqueront uniquement à {}.')" width="860px">
     <form method="post" action="{{ route('configuration.organization.update', ['organization'=>$editingOrganization, '_flow'=>$workflow->workflow_id]) }}" enctype="multipart/form-data" data-organization-mode="editOrganization">
         @csrf @method('PUT')
         <input type="hidden" name="_form_mode" value="editOrganization">

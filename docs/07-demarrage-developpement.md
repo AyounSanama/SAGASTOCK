@@ -2,7 +2,7 @@
 
 ## Structure
 
-- `backend` : Laravel 12, Livewire 4, Sanctum et API REST.
+- `backend` : Laravel 12, Sanctum et API REST.
 - `mobile` : Flutter Android/iOS, Riverpod, GoRouter, Dio et Drift.
 - `docs` : exigences, architecture et décisions.
 

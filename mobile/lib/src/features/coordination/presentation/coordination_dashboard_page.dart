@@ -118,7 +118,7 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage>
     final stats = Map<String, dynamic>.from(_data['stats'] as Map? ?? const {});
     return Scaffold(
       backgroundColor: AppColors.background,
-      drawer: const AppNavigationDrawer(),
+      drawer: AppNavigationDrawer.forPage(context),
       body: Column(
         children: [
           Material(
@@ -156,10 +156,8 @@ class _CoordinationDashboardPageState extends State<CoordinationDashboardPage>
                               _server == ServerState.online
                                   ? 'Données au ${dashboardStamp(_data['generated_at'])}'
                                   : '${_server.opening}, données au ${dashboardStamp(_data['generated_at'])}',
-                              style: TextStyle(
-                                color: _server == ServerState.online
-                                    ? AppColors.sidebarSuccess
-                                    : AppColors.sidebarText,
+                              style: const TextStyle(
+                                color: AppColors.sidebarText,
                                 fontSize: 13,
                               ),
                             ),

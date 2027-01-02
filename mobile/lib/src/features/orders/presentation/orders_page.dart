@@ -169,7 +169,8 @@ class _OrdersPageState extends State<OrdersPage> {
         : RefreshIndicator(
             onRefresh: _load,
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              // En bas, la place du bouton « + » : il ne cache rien.
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
               children: [
                 if (pending > 0)
                   Card(
@@ -376,7 +377,7 @@ class _OrderFormState extends State<OrderForm> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => SingleChildScrollView(
     padding: EdgeInsets.fromLTRB(
       20,
       8,

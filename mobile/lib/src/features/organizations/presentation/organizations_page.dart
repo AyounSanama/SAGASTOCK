@@ -125,7 +125,7 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      drawer: const AppNavigationDrawer(),
+      drawer: AppNavigationDrawer.forPage(context),
       appBar: AppBar(title: const Text('Organisations')),
       floatingActionButton: AppFab(
         onPressed: _create,
@@ -134,7 +134,8 @@ class _OrganizationsPageState extends State<OrganizationsPage> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 28),
+          // En bas, la place du bouton « + » : il ne cache rien.
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 96),
           children: [
             Text(
               'Organisations',

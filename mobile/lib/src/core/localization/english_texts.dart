@@ -1035,7 +1035,7 @@ const englishScreens = <String, String>{
   'Niveau de soins *': 'Level of care *',
   'Niveaux de soins': 'Levels of care',
   'Niveaux de soins *': 'Levels of care *',
-  'Nom *': 'Last name *',
+  'Nom *': 'Name *',
   'Nom de famille': 'Last name',
   'Nom de la liste': 'List name',
   'Nom de la mission': 'Mission name',
@@ -1135,7 +1135,6 @@ const englishScreens = <String, String>{
   'Photo enregistrée': 'Photo saved',
   'Photo récupérée : la remise reprend où elle en était.':
       'Photo recovered: dispensing resumes where it was.',
-  'Photographiez l’ordonnance.': 'Photograph the prescription.',
   'Placez le code-barres du produit dans le cadre.':
       'Place the product’s barcode in the frame.',
   'Point de dispensation': 'Dispensing point',
@@ -1353,7 +1352,6 @@ const englishScreens = <String, String>{
   'Sans les signes < et >.': 'Without the < and > signs.',
   'Sans téléphone': 'No phone',
   'Sans écart': 'No variance',
-  'Scanner / Photographier l’ordonnance': 'Scan / Photograph the prescription',
   'Scanner un produit': 'Scan a product',
   'Secondaire': 'Secondary',
   'Semaine {} · du {} au {}': 'Week {} · {} to {}',
@@ -2934,4 +2932,27 @@ const englishServer = <String, String>{
       'Draft to approve. Once approved, this list is used by all the project’s facilities.',
   'Tous': 'All',
   '{} FOSA': '{} facilities',
+  'Voir l’ordonnance': 'View prescription',
+  'Photo de l’ordonnance': 'Photo of the prescription',
+  'Écartez deux doigts pour agrandir.': 'Spread two fingers to zoom in.',
+  'Ce document est un PDF. Ouvrez-le sur le site.':
+      'This document is a PDF. Open it on the website.',
+  'Cette photo est introuvable.': 'This photo cannot be found.',
+  'La photo ne peut pas être ouverte. Réessayez.':
+      'The photo cannot be opened. Try again.',
+  'Pas de réseau. La photo n’est pas gardée sur ce téléphone : réessayez avec Internet.':
+      'No network. The photo is not kept on this phone: try again with Internet.',
+  'Réessayer': 'Try again',
+  'Photographiez ou importez l’ordonnance.':
+      'Photograph or import the prescription.',
+  'Importer une photo': 'Import a photo',
+  'Importer une autre photo': 'Import another photo',
+  'L’original reste dans votre galerie. Pensez à l’effacer.':
+      'The original stays in your gallery. Remember to delete it.',
+  'Cette photo est trop lourde : 5 Mo au plus.':
+      'This photo is too large: 5 MB maximum.',
+  'La photo n’a pas pu être importée. Réessayez.':
+      'The photo could not be imported. Try again.',
+  'Cette image ne peut pas être lue. Choisissez une photo JPG ou PNG.':
+      'This image cannot be read. Choose a JPG or PNG photo.',
 };

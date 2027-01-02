@@ -15,6 +15,7 @@ use App\Models\Site;
 use App\Services\AccountCountryService;
 use App\Services\AuditService;
 use App\Services\OperationalNotifier;
+use App\Services\PrescriptionPhotos;
 use App\Services\SiteProductScope;
 use App\Services\StockLedgerService;
 use App\Services\UserScopeService;
@@ -24,9 +25,9 @@ use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -41,6 +42,7 @@ class DispensationController extends Controller
         private UserScopeService $scopes,
         private StockLedgerService $ledger,
         private AuditService $audit,
+        private PrescriptionPhotos $photos,
     ) {
     }
 
@@ -242,6 +244,25 @@ class DispensationController extends Controller
     }
 
     /**
+     * Montre la photo d’une ordonnance.
+     *
+     * Adresse : GET /organizations/{organization}/prescriptions/{id}/photo.
+     * Qui : Admin FOSA et Agent FOSA (droit « prescriptions.view »).
+     * Téléphone : page « Ordonnances », bouton « Voir l’ordonnance ».
+     * Site : page « Dispensation », bouton « Voir l’ordonnance ».
+     * Change : rien, mais l’ouverture est notée dans le journal.
+     * Protection : droit et organisation vérifiés. Seulement les sites de la personne. Jamais gardée par le navigateur.
+     */
+    public function prescriptionPhoto(Request $request, Organization $organization, string $prescription): Response
+    {
+        $this->access($request, $organization, 'prescriptions.view');
+        $paper = Prescription::where('organization_id', $organization->id)
+            ->whereIn('site_id', $this->siteIds($request, $organization))->findOrFail($prescription);
+
+        return $this->photo($request, $paper, $paper->attachment_path, $paper->attachment_mime_type, 'prescription.photo_viewed');
+    }
+
+    /**
      * Crée une ordonnance, après avoir vérifié les informations.
      *
      * Adresse : POST /organizations/{organization}/prescriptions.
@@ -308,7 +329,7 @@ class DispensationController extends Controller
             'Un produit ne fait pas partie de la liste standard autorisée pour ce projet.',
         );
         $attachmentFile = $request->file('attachment');
-        $attachment = $attachmentFile?->storeAs('private/prescriptions', Str::uuid().'.'.$attachmentFile->extension());
+        $attachment = $this->photos->keep($attachmentFile, 'prescriptions');
         // On range l’ordonnance, ses lignes et sa photo : tout, ou rien.
         $prescription = $this->saveWithPhoto($attachment, function () use ($data, $organization, $patient, $site, $request, $attachment, $attachmentFile) {
             if ($patient->site_id === null) {
@@ -421,6 +442,40 @@ class DispensationController extends Controller
                 $request->input('status'),
                 fn ($q, $v) => $q->where('status', $v),
             )->latest('dispensed_at')->paginate(30));
+    }
+
+    /**
+     * Montre la photo gardée avec une remise.
+     *
+     * Adresse : GET /organizations/{organization}/dispensations/{id}/photo.
+     * Qui : Admin FOSA et Agent FOSA (droit « dispensations.view »).
+     * Téléphone : page « Dispensation », bouton « Voir l’ordonnance ».
+     * Site : page « Dispensation », bouton « Voir l’ordonnance ».
+     * Change : rien, mais l’ouverture est notée dans le journal.
+     * Protection : droit et organisation vérifiés. Seulement les sites de la personne. Jamais gardée par le navigateur.
+     */
+    public function dispensationPhoto(Request $request, Organization $organization, string $dispensation): Response
+    {
+        $this->access($request, $organization, 'dispensations.view');
+        $paper = Dispensation::where('organization_id', $organization->id)
+            ->whereIn('site_id', $this->siteIds($request, $organization))->findOrFail($dispensation);
+
+        return $this->photo($request, $paper, $paper->prescription_attachment_path, $paper->prescription_attachment_mime_type, 'dispensation.photo_viewed');
+    }
+
+    /** Ouvre la photo, note qui la regarde, puis la montre. */
+    private function photo(Request $request, Prescription|Dispensation $paper, ?string $path, ?string $type, string $event): Response
+    {
+        abort_unless($this->photos->visibleTo($request->user()), 403);
+        abort_unless($path && Storage::exists($path), 404);
+        $content = $this->photos->open($path);
+        $this->audit->record($request, $event, $paper);
+
+        return response($content, 200, [
+            'Content-Type' => in_array($type, ['image/jpeg', 'image/png', 'application/pdf'], true) ? $type : 'application/octet-stream',
+            'Content-Disposition' => 'inline',
+            'Cache-Control' => 'no-store, private',
+        ]);
     }
 
     /**
@@ -565,10 +620,7 @@ class DispensationController extends Controller
                 ->findOrFail($data['prescription_id']);
         $allowPartial = (bool) ($data['allow_partial'] ?? false);
         $attachmentFile = $request->file('attachment');
-        $attachmentPath = $attachmentFile?->storeAs(
-            'private/dispensations',
-            Str::uuid().'.'.$attachmentFile->extension(),
-        );
+        $attachmentPath = $this->photos->keep($attachmentFile, 'dispensations');
         // On fait sortir les boîtes et on écrit la remise : tout, ou rien.
         $dispensation = $this->saveWithPhoto($attachmentPath, function () use ($data, $organization, $patient, $site, $prescription, $request, $allowPartial, $attachmentFile, $attachmentPath) {
             $model = Dispensation::create([

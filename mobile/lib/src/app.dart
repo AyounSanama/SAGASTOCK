@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 
@@ -63,6 +64,16 @@ class _SagaStockAppState extends State<SagaStockApp>
     (context as Element).visitChildren(mark);
   }
 
+  /// Dit à Android qui s'occupe du geste « Retour ».
+  /// Quand un petit menu se ferme, une page peut encore être ouverte dessous :
+  /// sans ce contrôle, « Retour » fermait PharmaCare et la saisie était perdue.
+  bool _onNavigation(NavigationNotification notification) {
+    SystemNavigator.setFrameworkHandlesBack(
+      notification.canHandlePop || widget.router.canPop(),
+    );
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp.router(
     title: 'PharmaCare',
@@ -76,6 +87,7 @@ class _SagaStockAppState extends State<SagaStockApp>
     ],
     theme: AppColors.dark ? AppTheme.dark : AppTheme.light,
     routerConfig: widget.router,
+    onNavigationNotification: _onNavigation,
     // S-03 : verrouillage par PIN et reconnexion sans perte de données.
     // Lot C1 : un message clair si la base chiffrée ne peut pas s'ouvrir.
     builder: (context, child) => LocalDatabaseGate(

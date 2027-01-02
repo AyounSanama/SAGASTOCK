@@ -60,6 +60,5 @@ document.addEventListener('submit', (event) => {
 
 addEyes();
 document.addEventListener('DOMContentLoaded', () => addEyes());
-document.addEventListener('livewire:navigated', () => addEyes());
 // Les fenêtres ajoutées plus tard (formulaires ouverts au clic) reçoivent aussi leur œil.
 new MutationObserver(() => addEyes()).observe(document.documentElement, { childList: true, subtree: true });

@@ -214,7 +214,7 @@ class _BatchesPageState extends State<BatchesPage> with RefreshAfterSync {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     appBar: AppBar(title: const Text('Lots pharmaceutiques')),
     floatingActionButton: _canManage && _status != 'archived'
         ? AppFab(onPressed: _openForm, tooltip: tr('Ajouter un lot'))

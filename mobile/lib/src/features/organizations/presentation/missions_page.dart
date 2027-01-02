@@ -5,6 +5,7 @@ import '../../../core/data/never_loaded.dart';
 import '../../../core/theme/app_tokens.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_button.dart';
 import '../data/organization_service.dart';
 import 'mission_form_sheet.dart';
@@ -260,7 +261,8 @@ class _MissionsPageState extends State<MissionsPage> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          // En bas, la place du bouton « + » : il ne cache rien.
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           children: [
             Text(
               widget.readOnly
@@ -349,9 +351,9 @@ class _MissionsPageState extends State<MissionsPage> {
                     },
                   ),
                   if (!_archived)
-                    DropdownButton<String>(
-                      value: _status,
-                      items: const [
+                    AppChoiceButton<String>(
+                      selected: _status,
+                      choices: const [
                         DropdownMenuItem(
                           value: '',
                           child: Text('Tous les statuts'),
@@ -371,9 +373,9 @@ class _MissionsPageState extends State<MissionsPage> {
                       },
                     ),
                   if (!_archived && _countries.isNotEmpty)
-                    DropdownButton<String>(
-                      value: _countryId,
-                      items: [
+                    AppChoiceButton<String>(
+                      selected: _countryId,
+                      choices: [
                         const DropdownMenuItem(
                           value: '',
                           child: Text('Tous les pays'),

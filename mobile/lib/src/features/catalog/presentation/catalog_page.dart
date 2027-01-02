@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../../../core/widgets/app_tab.dart';
 import '../../../core/localization/material.dart';
 
 import '../../../core/localization/app_texts.dart';
@@ -1033,7 +1034,7 @@ class _CatalogPageState extends State<CatalogPage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     appBar: AppBar(
       title: Text(tr('Produits et listes')),
       bottom: TabBar(
@@ -1042,11 +1043,7 @@ class _CatalogPageState extends State<CatalogPage>
         isScrollable: false,
         tabAlignment: TabAlignment.fill,
         labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-        tabs: [
-          Tab(text: tr('Produits')),
-          Tab(text: tr('Référentiel')),
-          Tab(text: tr('Listes')),
-        ],
+        tabs: [AppTab('Produits'), AppTab('Référentiel'), AppTab('Listes')],
       ),
     ),
     body: RefreshIndicator(

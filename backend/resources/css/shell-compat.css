@@ -222,7 +222,7 @@
         outline-offset: 2px
     }
 
-    body.pc-app button:not(.secondary):not(.danger):not(.success):not(.green):not(.form-sheet-close):not(.logout-button):not(.nav-group-toggle):not(.oa-configure):not(.topbar-theme-toggle):not([data-toggle="password"]):not([data-password-toggle]):not([class*="btn-"]):not([class*="app-button--"]):not(.app-action-menu *):not(.form-stepper *),
+    body.pc-app button:not(.secondary):not(.danger):not(.success):not(.green):not(.form-sheet-close):not(.logout-button):not(.nav-group-toggle):not(.oa-configure):not(.topbar-theme-toggle):not([data-toggle="password"]):not([data-password-toggle]):not([data-password-reveal]):not([class*="btn-"]):not([class*="app-button--"]):not(.app-action-menu *):not(.form-stepper *),
     body.pc-app .button:not(.secondary):not(.danger):not(.success):not(.green):not([class*="btn-"]):not([class*="app-button--"]):not(.app-action-menu *):not(.form-stepper *),
     body.pc-app .btn-primary {
         background: var(--pc-color-primary-strong) !important;
@@ -1111,14 +1111,6 @@
             margin-left: 0 !important
         }
 
-        .logout-button {
-            font-size: 0
-        }
-
-        .logout-button:after {
-            content: "↪";
-            font-size: 18px
-        }
     }
 
     @media(max-width:760px) {

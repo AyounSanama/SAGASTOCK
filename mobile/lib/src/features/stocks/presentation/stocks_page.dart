@@ -537,7 +537,7 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
           sum + (double.tryParse('${row['theoretical_quantity']}') ?? 0),
     );
     return Scaffold(
-      drawer: const AppNavigationDrawer(),
+      drawer: AppNavigationDrawer.forPage(context),
       appBar: AppBar(
         title: const Text('Stocks'),
         actions: [
@@ -645,13 +645,15 @@ class _StocksPageState extends State<StocksPage> with RefreshAfterSync {
                 ),
               ),
               const SizedBox(height: 20),
-              Row(
+              // La pastille passe dessous quand la place manque.
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
                 children: [
-                  Expanded(
-                    child: Text(
-                      'À utiliser en premier',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
+                  Text(
+                    'À utiliser en premier',
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const Chip(label: Text('Premier expiré, premier sorti')),
                 ],

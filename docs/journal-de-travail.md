@@ -2331,3 +2331,192 @@ Trois défauts trouvés et corrigés : « 16385.0000 » s'écrit maintenant « 1
 - Corrigé sur l'ordinateur, **pas encore en ligne** : carte « Sauvegardes », le texte touchait les bords ; logo de 950 Ko réduit à 114 Ko ; images gardées un jour par le navigateur.
 - Pas un défaut : les messages rouges sur la copie 2. Ils disent vrai, aucune copie n'existe hors du VPS. À construire, avec l'accord du porteur.
 - Vu : un vrai e-mail « mot de passe oublié » a servi à changer le mot de passe. L'envoi d'e-mails marche.
+
+**EN LIGNE ET NOUVELLE ADRESSE (02/01/2027)** : les corrections (carte « Sauvegardes », logo, images gardées un jour) ont été mises en ligne par le porteur, version 372ecd20. Adresse choisie par le porteur : **https://medical.pharma-cares.com**. L'ancienne, `app`, ne mène plus nulle part. Contrôlé : site, certificat HTTPS (jusqu'au 02/04/2027, renouvelé tout seul), fichiers cachés refusés, réglages de production. Le guide donne la nouvelle adresse.
+
+## 02/01/2027 : préparer la version 1, étape 1, la sécurité
+
+**Demandé par le porteur** : vérifier toute l'application (sécurité, largeurs, formulaires, boutons sur téléphone, tablette et web), corriger, puis dire si la version 1 est prête. Reformulé en 6 étapes, accord : « Oui, commence ».
+
+**Décidé par le porteur** : commandes, transferts et articles hors liste passent en **version 1.1**. Pas de tablette : essais sur écrans simulés. La sécurité peut être mise en ligne dès qu'elle est prête et testée.
+
+**FAIT, sur l'ordinateur, pas encore en ligne** :
+- **Livewire enlevé.** Une faille classée critique le touche. PharmaCare ne s'en servait pas. Ses 9 adresses publiques disparaissent.
+- **4 bibliothèques mises à jour** : email-validator, commonmark, carbon, nette/utils. Plus aucune faille connue sur le site, ni dans les 126 bibliothèques du téléphone.
+- **Pages réparées** : Livewire cachait une faute dans 4 pages (deux instructions collées). Elles auraient planté sans lui. Un test lit maintenant toutes les pages.
+- **Ancien import de produits enlevé** (CSV et Excel) : il ne vérifiait pas les lignes. Le bouton mène à l'import sécurisé, qui existait déjà.
+- **Fichiers téléchargés** : un nom qui commence par « = » ne devient plus une formule dans Excel.
+- **Fichiers privés** : l'adresse `storage/…` du disque privé est fermée.
+- **Nouveau test** : il frappe à toutes les adresses, sans connexion, puis avec les 4 rôles d'une autre organisation. Aucune ne s'ouvre.
+
+## 02/01/2027 : préparer la version 1, étape 2, les petits menus du téléphone
+
+**Demandé par le porteur** : le choix clair ou sombre et celui de la langue prenaient toute la largeur du téléphone. Maquette montrée, accord : « Oui, code-les ».
+
+**FAIT, sur l'ordinateur, pas encore essayé sur le téléphone** :
+- Paramètres : un petit bouton montre le choix actuel. Le menu s'ouvre dessous, avec une coche.
+- Tous les choix courts (8 lignes ou moins) ouvrent le même petit menu : formulaires, filtres, bouton « + » du bas, format des rapports. Les longues listes gardent la fenêtre de recherche.
+- Le menu s'ouvre au-dessus quand il n'y a pas de place dessous. Il attend que le clavier soit fermé.
+- Un ancien test écrivait l'année 2026 en dur : il échouait depuis le 1er janvier. Corrigé.
+
+## 02/01/2027 — Étape 3 : les écrans du téléphone et de la tablette
+
+**Demande :** « Passe à l'étape 3 » : largeurs, formulaires, boutons et textes sur téléphone et tablette.
+
+**Méthode :** un outil d'essai (non livré) ouvre l'application avec chacun des 5 rôles, sur la copie d'essai du serveur (données inventées). Il ouvre chaque page permise et plusieurs formulaires, aux tailles : petit téléphone, téléphone, grands textes, téléphone couché, clavier ouvert, tablette debout, tablette couchée. Il note chaque débordement, les boutons de moins de 44 points et les textes trop pâles. Les images ont été regardées. Passes : français clair et anglais sombre.
+
+| Défaut trouvé | Correction | Statut |
+|---|---|---|
+| Onglet choisi orange sur bande bleue : illisible (Projet, Coordination) | Blanc, avec le trait blanc | FAIT |
+| Chiffres de l'accueil, des analyses et de Sago coupés (petit écran, grands textes) | La carte grandit avec le texte | FAIT |
+| Bande bleue trop basse en grands textes | Hauteur calculée avec le texte | FAIT |
+| Cartes des réceptions qui débordent à droite | Le texte prend la place restante | FAIT |
+| Mots coupés en deux (« Enregist-rer », « Dispensati ») : boutons, onglets, étapes, menu du bas | Un mot seul rapetisse un peu, il n'est plus coupé | FAIT |
+| Tablette : deux boutons de menu | Un seul menu, celui de gauche | FAIT |
+| Tablette : profil, paramètres, projet, rapports étirés | Largeur limitée (720 ; rapports 960), page centrée | FAIT |
+| Sago sur tablette : cartes géantes | Quatre cartes par ligne, hauteur normale | FAIT |
+| Menu : deux lignes allumées en même temps (Sago) | Seule l'adresse la plus précise s'allume | FAIT |
+| Le bouton « + » pouvait cacher les boutons de la dernière carte (7 listes) | Place laissée en bas | FAIT |
+| Accueil : « Aucune activité » affiché pendant le chargement | Une roue d'attente | FAIT |
+| Anglais : nom d'un projet « Last name », état « On » | « Name », « Active » | FAIT |
+
+**Tests :** 435 tests du téléphone réussis dans la copie, dont 5 nouveaux (`screen_widths_test.dart`) ; 14 tests ciblés relancés dans le vrai projet.
+
+**Non testé :** rien sur un vrai téléphone ni une vraie tablette. Les étapes suivantes des longs formulaires (après « Suivant ») n'ont pas été ouvertes par l'outil.
+
+**À savoir :** quelques petits textes de la charte ont un contraste de 4,2 à 4,4 (conseil : 4,5), par exemple « En ligne ». Ces couleurs sont communes au site : rien n'est changé sans accord.
+
+## 02/01/2027 — Étape 4 : les pages du site
+
+**Demande :** « Passe à l'étape 4 » : largeurs, cartes, tableaux, formulaires et boutons du site, sur ordinateur, tablette et téléphone.
+
+**Méthode :** un outil d'essai (non livré) ouvre, sur la copie d'essai (données inventées), toutes les pages que chaque rôle atteint par ses liens, et les fenêtres de saisie. Tailles : 1440, 1024, 768 et 375 points. Il note ce qui dépasse, se chevauche, est coupé, trop petit ou trop pâle. Passes : français clair et anglais sombre. Les images ont été regardées.
+
+| Défaut trouvé | Correction | Statut |
+|---|---|---|
+| Tableau de bord Sago : cinq cartes écrasées à droite sur grand écran | Une ligne de cinq cartes, blocs sur toute la largeur | FAIT |
+| Sago : « 0 % » sans organisation ; deux messages rouges pour la copie 2 | « — » ; un seul message, la raison si on la connaît | FAIT |
+| Tablette : onglets de la configuration des projets qui se chevauchent | Ils gardent leur largeur ; l'onglet choisi est toujours visible | FAIT |
+| Tablette : listes standard, une lettre par ligne | La liste se range selon sa vraie place | FAIT |
+| Rapports : page plus large que le téléphone ; choix poussés à droite et « Commandes » coupé sur tablette | Cases, date et chiffres rangés | FAIT |
+| Journal d'audit : dates sous le bouton « Filtrer » à 1024 | Deux lignes | FAIT |
+| Tablette : organisation, mission, projet coupés en haut | Seul le lieu le plus précis est montré | FAIT |
+| « Annuler » plein, comme le bouton principal ; « Filtrer » et « Annuler » sans cadre (FOSA) | Bouton blanc avec un cadre | FAIT |
+| Œil du mot de passe en carré orange (Paramètres) | Comme dans « Mon profil » | FAIT |
+| Titres « Accès &amp; rôles » | Texte normal ; un test surveille | FAIT |
+| Titres à ouvrir trop petits pour le doigt (« Comptages refusés »…) | 36 points de haut | FAIT |
+| Déconnexion : deux dessins ; profil : cases décalées ; fiche d'un compte : textes collés | Corrigé | FAIT |
+| Page « Accès refusé » : bouton de retour invisible (couleurs absentes) | Couleurs du site, clair et sombre | FAIT |
+| Anglais : « projets bailleurs », « PDF / Imprimer » restés en français | Traduits | FAIT |
+
+**Tests :** 694 tests du serveur lancés dans la copie : 693 réussis, 1 échec (trois phrases sans anglais). Corrigé, puis les tests touchés relancés : tous réussis. Un test de plus ensuite (page « Accès refusé »), réussi. La suite entière n'a pas été relancée après ces deux dernières corrections.
+
+**Non testé :** Safari et Firefox. Les fenêtres ont été ouvertes, pas remplies ni envoyées. Les pages qu'aucun lien ne montre n'ont pas été ouvertes.
+
+**À savoir :** les titres bleus dans la feuille des rapports ont un contraste de 4,2 (conseil : 4,5). C'est la couleur du modèle du porteur : rien n'est changé. Les interrupteurs des droits font 52 × 30, laissés comme validés.
+
+**Reste :** il n'existe pas de page française pour « introuvable » (404), « page expirée » (419) et « erreur » (500) : c'est une page blanche en anglais. À faire à l'étape 5, si le porteur est d'accord.
+
+**Essai sur le site local (02/01/2027, accord du porteur, rien enregistré) :** le porteur ouvre les comptes, l'assistant regarde les pages à 1440, 768 et 375.
+
+- Sago : tableau de bord, organisations, standards, journal d'audit, paramètres, « Accès refusé ». Rien ne dépasse.
+- Coordination : projets et onglets, listes standard, rapports, inventaires, Ma Coordination, paramètres. Rien ne dépasse.
+- Projet : tableau de bord seulement ; ses autres pages ont été vues dans la copie d'essai, pas ici.
+- Chaque page n'a pas été vue aux trois largeurs (Ma Coordination : tablette seulement). Analyses et Mon profil : pas ouverts ici. Pharmacie et Agent : pas essayés ici.
+- Étape 4 validée par le porteur le 02/01/2027.
+
+## 02/01/2027 — Étape 5, point 1 : les photos d'ordonnances fermées à clé sur le serveur
+
+**Demande :** « Je valide l'étape 4 », puis suite de l'étape 5 acceptée le 02/01/2027.
+
+- `PrescriptionPhotos` (nouveau) : chaque photo est chiffrée (outil de Laravel, AES-256) avant d'être rangée, relue pour vérifier, puis mise à sa place. Une panne n'efface jamais l'ancienne photo.
+- `pharmacare:photos:chiffrer` (nouveau) : ferme les anciennes photos. On peut la relancer sans risque. Elle est lancée à chaque démarrage en ligne et après une restauration.
+- Clé : `APP_KEY`, déjà dans les réglages. Pas de clé à part, pour ne pas ajouter un secret à garder. **Sans `APP_KEY`, les photos sont perdues, même avec une sauvegarde.** Guide mis à jour.
+- Limite : quelqu'un qui prend à la fois les photos et le fichier de réglages du serveur peut les ouvrir.
+
+**Tests :** 700 tests du serveur dans la copie, 700 réussis (dont 5 nouveaux). Sur le site local : sauvegarde faite et contrôlée avant, puis les 2 photos fermées ; rouvertes, elles sont identiques.
+
+**Non testé :** envoi d'une nouvelle photo depuis le navigateur ou le téléphone ; serveur en ligne (rien n'y est installé).
+
+**Constat :** aucun écran ne permet de revoir une photo d'ordonnance déjà envoyée, ni sur le site, ni sur le téléphone (point S-12 de l'audit). Décision du porteur (02/01/2027) : dans la V1, maquette d'abord. Maquette montrée le même jour, attend son accord ; rien n'est codé.
+
+## 02/01/2027 — Étape 5, point 1 bis : revoir la photo d'une ordonnance
+
+**Demande :** « donne moi la maquette et apret on implémente », puis « Oui, code-la ».
+
+- **Site**, page Dispensation : bouton « Voir l'ordonnance » dans les ordonnances et dans l'historique. La photo s'ouvre dans une fenêtre : agrandir, réduire, tourner. Un PDF s'y lit aussi. Sans photo : « Sans photo ».
+- **Téléphone** : même bouton dans « Ordonnances » et « Dispensations ». Deux doigts pour agrandir. Il faut du réseau : la photo n'est pas gardée. Un PDF se lit sur le site.
+- Une remise sans photo montre celle de son ordonnance, si elle en a une.
+- **Droits** : Admin FOSA et Agent FOSA, pour leur FOSA seulement. Sago, Coordination, Projet et une autre FOSA sont refusés.
+- **Trace** : chaque ouverture est écrite dans le journal (qui, quand, quelle ordonnance), sans nom de patient. Le journal de Sago cache les lignes de santé (règle S-05) : ces ouvertures sont donc gardées dans la base, mais aucun écran ne les montre au Responsable.
+
+**Tests :** serveur 704 réussis sur 704, puis 18 tests touchés relancés après la dernière retouche de la fenêtre. Téléphone 440 réussis sur 440. Dans la copie d'essai, avec Edge : photo, rotation, agrandissement, PDF, message de panne, à 1440, 768 et 375. Installé dans le projet local.
+
+**Non testé :** sur le site local avec un compte FOSA ; sur le vrai téléphone ; mode sombre et anglais de la fenêtre ; PDF dans le navigateur d'un téléphone ; Chrome, Safari, Firefox.
+
+## 02/01/2027 — Étape 5, point 1 ter : importer une photo d'ordonnance
+
+**Demande :** « on doit avoir la possibiliter d'importer une photo aussi », puis, après la maquette, « Oui, code-la ».
+
+**Règle changée par le porteur :** le lot C2 (25/12/2026) permettait seulement l'appareil photo. L'import depuis la galerie est de nouveau permis.
+
+- **Téléphone** : bouton « Importer une photo » sous « Prendre la photo ». La photo importée suit le même chemin : allégée, chiffrée, effacée de PharmaCare après l'envoi. L'original reste dans la galerie : l'écran rappelle de l'effacer. Plus de 5 Mo, ou ni JPG ni PNG : refusée tout de suite avec un message. Les copies WebP et HEIC du dossier temporaire sont effacées aussi.
+- **Site** : le champ « Photo de l'ordonnance » n'oblige plus l'appareil photo sur un téléphone. Son texte dit les deux choix.
+- Un PDF s'importe seulement sur le site.
+
+**Tests :** téléphone 441 réussis sur 441, serveur 704 sur 704 ; puis 35 tests touchés relancés après l'ajout du contrôle JPG ou PNG. Installé dans le projet local.
+
+**Non testé :** sur le vrai téléphone (la galerie, le retour après un arrêt d'Android), sur iPhone, et le champ du site ouvert sur un téléphone.
+
+## 02/01/2027 — Essai sur le vrai téléphone (Galaxy A15), compte Responsable FOSA
+
+**Accord :** « vas y sur le téléphone reel il est connecter ». Connexion faite par le porteur. Aucune remise enregistrée.
+
+| Essai | Résultat |
+|---|---|
+| « Voir l'ordonnance » : photo d'une remise | Bon |
+| PDF : « Ce document est un PDF. Ouvrez-le sur le site. » | Bon |
+| Câble coupé vers le serveur : la photo s'ouvre par le Wi-Fi | Bon |
+| Journal : chaque ouverture écrite, sans nom de patient | Bon |
+| Étape « Ordonnance » : deux boutons, refus sans photo | Bon |
+| Petits menus (apparence, langue, « + ») ; sombre ; anglais | Bon |
+| Accueil, menu, listes standards, stocks, entrées, inventaires, analyses, rapports | Bon |
+| **Touche « Retour » après le choix d'un patient : PharmaCare se fermait, la remise était perdue** | **Défaut trouvé, corrigé, réessayé : bon** |
+
+**Le défaut :** quand un petit menu se fermait, l'application disait à Android qu'il ne restait rien à fermer. Correction dans `app.dart` (`_onNavigation`), preuve dans `back_gesture_test.dart` : le test échoue sans la correction.
+
+**Tests :** téléphone 442 réussis sur 442.
+
+**À essayer par le porteur :** choisir une image avec « Importer une photo », prendre une photo, agrandir avec deux doigts (je n'ouvre ni sa galerie ni son appareil photo).
+**Non testé :** le message « Pas de réseau » sur le vrai téléphone ; les autres rôles ; l'envoi réel d'une photo importée.
+
+**Validation du porteur, 02/01/2027 :** « Je valide tout », après son essai : chiffrement des photos, « Voir l'ordonnance », import d'une photo, étapes 2 et 3 (téléphone).
+
+## 02/01/2027 — Étape 5, point 2 : les pages d'erreur du site
+
+**Accord :** maquette montrée, « Oui, code-les ».
+
+- Cinq pages en français et en anglais : page introuvable (404), page expirée (419), trop d'essais (429), panne (500), mise à jour (503). « Accès refusé » (403) prend la même présentation (`components/error-page.blade.php`).
+- Aucun détail technique affiché. Le bouton « Rouvrir » ou « Réessayer » ne mène jamais à un autre site.
+- Panne et mise à jour : la page ne demande rien à la base. Clair ou sombre suit l'appareil.
+- Le téléphone reçoit toujours ses réponses en JSON.
+- La page de mise à jour s'affiche seulement si l'on met le site en pause (`php artisan down`). L'installation actuelle relance les conteneurs sans cette pause.
+
+**Tests :** serveur, toute la suite réussie, dont 11 nouveaux. Base coupée pour de vrai dans la copie d'essai : les pages 500 et 404 s'affichent. Images regardées à 520 et 375 de large, clair et sombre. Installé en local : 404 et 419 vérifiées.
+
+**Validation du porteur : attendue.**
+
+**Validation du porteur, 02/01/2027 :** « Je valide » (pages d'erreur).
+
+## 02/01/2027 — Étape 5, point 3 : la copie des sauvegardes hors du serveur
+
+**Accord :** « ok je valide » (l'ordinateur va chercher les copies, le serveur n'a aucun accès à OneDrive).
+
+- Serveur : compte `pharmacare-copie`, clé à part, lecture des sauvegardes seulement.
+- Ordinateur : `docker/outils/copier-sauvegardes-en-ligne.ps1` et une tâche Windows. Chaque fichier est contrôlé par son empreinte.
+
+**Tests :** 5 copies prises par la tâche Windows, empreinte de la dernière identique à celle du serveur, et cette copie s'ouvre (`--verifier`). Refusés : commande, autre fichier, chemin avec `..`, tunnel. Essayés : deuxième passage, serveur introuvable, fichier abîmé, tri de 400 jours de copies.
+
+**Pas encore prouvé :** l'envoi par OneDrive chez Microsoft. Windows affiche « Synchronisation en attente » pour ces copies et pour celles de l'ordinateur.
+
+**Validation du porteur : attendue.**

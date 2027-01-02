@@ -117,7 +117,7 @@ Réception : 100 % de conformité aux maquettes Admin Projet, dans les deux mode
 ## Niveau 8 — Capture par téléphone
 
 - Ordonnance : photo ou scan de document (opencv_dart + camera), appareil photo uniquement, compression, stockage dans la base chiffrée, suppression après confirmation du serveur.
-- Compression validée le 02/10 : 1 600 px de large, qualité 70 %. Mesure de la taille réelle sur le téléphone avec des documents imprimés de test uniquement, jamais une vraie ordonnance. Bouton « Galerie » masqué.
+- Compression validée le 02/10 : 1 600 px de large, qualité 70 %. Mesure de la taille réelle sur le téléphone avec des documents imprimés de test uniquement, jamais une vraie ordonnance. Bouton « Galerie » masqué. **Changé le 02/01/2027 par le porteur : l'import depuis la galerie est permis.**
 - Codes-barres : flutter_zxing, scan simple à l'entrée, à la dispensation et à l'inventaire ; code inconnu = message clair et recherche manuelle.
 - Retrait de mobile_scanner seulement après essais réussis sur Android et iOS.
 - Taille de l'APK et découpage par architecture.

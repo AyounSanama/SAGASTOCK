@@ -1,3 +1,4 @@
+import '../../../core/widgets/app_centered.dart';
 import '../../../core/localization/material.dart';
 
 import '../../../core/access/session_scope.dart';
@@ -88,41 +89,43 @@ class _MyProjectPageState extends State<MyProjectPage> {
     appBar: widget.embedded ? null : AppBar(title: const Text('Mon projet')),
     body: RefreshIndicator(
       onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            _ErrorCard(message: _error!, retry: _load)
-          else ...[
-            // En onglet, le nom du projet est déjà dans la bande du haut.
-            if (!widget.embedded) ...[
-              _ProjectHeader(project: _project),
+      child: AppCentered(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(48),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              _ErrorCard(message: _error!, retry: _load)
+            else ...[
+              // En onglet, le nom du projet est déjà dans la bande du haut.
+              if (!widget.embedded) ...[
+                _ProjectHeader(project: _project),
+                const SizedBox(height: 16),
+              ],
+              _InfoSection(project: _project),
               const SizedBox(height: 16),
-            ],
-            _InfoSection(project: _project),
-            const SizedBox(height: 16),
-            _RelationsSection(
-              title: 'Bailleurs associés',
-              values: _maps(_project['donors']),
-            ),
-            const SizedBox(height: 16),
-            _RelationsSection(
-              title: 'Programmes associés',
-              values: _maps(_project['programs']),
-            ),
-            const SizedBox(height: 16),
-            if (_medical != null) ...[
-              MedicalConfigurationSection(configuration: _medical!),
+              _RelationsSection(
+                title: 'Bailleurs associés',
+                values: _maps(_project['donors']),
+              ),
               const SizedBox(height: 16),
+              _RelationsSection(
+                title: 'Programmes associés',
+                values: _maps(_project['programs']),
+              ),
+              const SizedBox(height: 16),
+              if (_medical != null) ...[
+                MedicalConfigurationSection(configuration: _medical!),
+                const SizedBox(height: 16),
+              ],
+              _SupplySection(project: _project),
             ],
-            _SupplySection(project: _project),
           ],
-        ],
+        ),
       ),
     ),
   );

@@ -354,8 +354,8 @@ const _english = <String, String>{
   'Langue gardée sur ce téléphone seulement : le serveur n’a pas répondu.':
       'Language saved on this phone only: the server did not respond.',
   'Double authentification': 'Two-factor authentication',
-  'Active': 'On',
-  'Inactive': 'Off',
+  'Active': 'Active',
+  'Inactive': 'Inactive',
   'En plus du mot de passe, un code de votre téléphone est demandé à chaque connexion.':
       'In addition to your password, a code from your phone is requested at each sign-in.',
   'La double authentification est obligatoire. Activez-la pour continuer.':

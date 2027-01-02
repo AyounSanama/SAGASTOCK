@@ -27,7 +27,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>PharmaCare utilise la photothèque pour sélectionner le logo officiel de l'organisation.</string>
+	<string>PharmaCare utilise la photothèque pour choisir le logo de l'organisation ou importer la photo d'une ordonnance.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>PharmaCare utilise la caméra pour photographier les ordonnances et scanner les produits.</string>
 	<key>UIApplicationSceneManifest</key>

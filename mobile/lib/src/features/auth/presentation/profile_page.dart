@@ -1,3 +1,4 @@
+import '../../../core/widgets/app_centered.dart';
 import '../../../core/localization/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/widgets/app_button.dart';
@@ -48,106 +49,110 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     appBar: AppBar(title: Text(tr('Mon profil'))),
     body: _loading
         ? const Center(child: CircularProgressIndicator())
-        : ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          const CircleAvatar(
-                            radius: 28,
-                            child: Icon(Icons.person_outline_rounded),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${_user?['name'] ?? 'Utilisateur'}',
-                                  style: Theme.of(context).textTheme.titleLarge
-                                      ?.copyWith(fontWeight: FontWeight.w800),
-                                ),
-                                // Le rôle en français, jamais le code technique.
-                                Text(roleDisplayName(_user?['role'])),
-                              ],
+        : AppCentered(
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const CircleAvatar(
+                              radius: 28,
+                              child: Icon(Icons.person_outline_rounded),
                             ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${_user?['name'] ?? 'Utilisateur'}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  // Le rôle en français, jamais le code technique.
+                                  Text(roleDisplayName(_user?['role'])),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 28),
+                        // Le prénom et le nom sont déjà écrits en haut de la carte.
+                        _information(
+                          'Adresse e-mail',
+                          _user?['email'],
+                          Icons.email_outlined,
+                        ),
+                        _information(
+                          'Téléphone',
+                          _user?['phone'],
+                          Icons.phone_outlined,
+                        ),
+                        _information(
+                          'Adresse',
+                          _user?['address'],
+                          Icons.home_outlined,
+                        ),
+                        _information(
+                          'Identifiant',
+                          _user?['username'],
+                          Icons.account_circle_outlined,
+                        ),
+                        if (_user?['organization'] is Map)
+                          _information(
+                            'Organisation',
+                            (_user!['organization'] as Map)['name'],
+                            Icons.apartment_outlined,
                           ),
-                        ],
-                      ),
-                      const Divider(height: 28),
-                      // Le prénom et le nom sont déjà écrits en haut de la carte.
-                      _information(
-                        'Adresse e-mail',
-                        _user?['email'],
-                        Icons.email_outlined,
-                      ),
-                      _information(
-                        'Téléphone',
-                        _user?['phone'],
-                        Icons.phone_outlined,
-                      ),
-                      _information(
-                        'Adresse',
-                        _user?['address'],
-                        Icons.home_outlined,
-                      ),
-                      _information(
-                        'Identifiant',
-                        _user?['username'],
-                        Icons.account_circle_outlined,
-                      ),
-                      if (_user?['organization'] is Map)
-                        _information(
-                          'Organisation',
-                          (_user!['organization'] as Map)['name'],
-                          Icons.apartment_outlined,
-                        ),
-                      if (_user?['coordination'] is Map)
-                        _information(
-                          'Coordination',
-                          (_user!['coordination'] as Map)['name'],
-                          Icons.public_outlined,
-                        ),
-                    ],
+                        if (_user?['coordination'] is Map)
+                          _information(
+                            'Coordination',
+                            (_user!['coordination'] as Map)['name'],
+                            Icons.public_outlined,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              // Langue, apparence et double authentification ont leur page.
-              AppButton.view(
-                expanded: true,
-                label: 'Paramètres',
-                icon: Icons.settings_outlined,
-                onPressed: () => context.go('/profile/settings'),
-              ),
-              const SizedBox(height: 16),
-              AppButton.edit(
-                expanded: true,
-                label: 'Changer mon mot de passe',
-                icon: Icons.password_rounded,
-                onPressed: () => context.push('/change-password'),
-              ),
-              const SizedBox(height: 20),
-              AppButton.delete(
-                expanded: true,
-                label: 'Se déconnecter',
-                icon: Icons.logout_rounded,
-                onPressed: () async {
-                  await _auth.logout();
-                  if (context.mounted) context.go('/login');
-                },
-              ),
-            ],
+                const SizedBox(height: 16),
+                // Langue, apparence et double authentification ont leur page.
+                AppButton.view(
+                  expanded: true,
+                  label: 'Paramètres',
+                  icon: Icons.settings_outlined,
+                  onPressed: () => context.go('/profile/settings'),
+                ),
+                const SizedBox(height: 16),
+                AppButton.edit(
+                  expanded: true,
+                  label: 'Changer mon mot de passe',
+                  icon: Icons.password_rounded,
+                  onPressed: () => context.push('/change-password'),
+                ),
+                const SizedBox(height: 20),
+                AppButton.delete(
+                  expanded: true,
+                  label: 'Se déconnecter',
+                  icon: Icons.logout_rounded,
+                  onPressed: () async {
+                    await _auth.logout();
+                    if (context.mounted) context.go('/login');
+                  },
+                ),
+              ],
+            ),
           ),
   );
 }

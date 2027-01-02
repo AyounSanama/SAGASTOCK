@@ -137,6 +137,8 @@ body.pc-app .badge { font-weight:500 !important; padding:4px 8px !important; }
 body.pc-app .app-kpi-grid { @apply grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4; }
 .app-kpi-card { min-height:124px; box-shadow:var(--pc-shadow-card); }
 a.app-kpi-card .app-kpi-card__content { flex:1; padding-right:18px; }
+/* Cinq cartes sur une ligne : la flèche descend, le texte garde toute la largeur. */
+@media(min-width:1280px) { .pc-kpi-grid--five a.app-kpi-card .app-kpi-card__content { padding-right:0; } .pc-kpi-grid--five .app-kpi-card__arrow { top:auto; bottom:12px; } }
 .app-kpi-card__content strong { font-size:24px; font-weight:600; overflow:visible; overflow-wrap:anywhere; }
 .app-kpi-card__content small { font-size:13px; }
 /* L'icône d'un compteur reste au milieu de son carré. */
@@ -252,11 +254,13 @@ body.pc-app .topbar-locale select { width:auto; min-height:38px; height:38px; pa
 .audit-table :is(th,td) { text-align:left!important; }
 /* La loupe garde sa place à gauche du texte. */
 body.pc-app .audit-filters input[name=search] { padding-left:42px!important; }
+/* Un titre qui s'ouvre : assez haut pour le doigt. */
+body.pc-app main details > summary { min-height:36px; align-content:center; }
 .audit-changes summary { cursor:pointer; color:var(--pc-color-primary-text); font-weight:600; }
 .audit-changes dl { display:grid; gap:6px; margin:8px 0 0; max-width:420px; }
 .audit-changes dt { font-size:12px; color:var(--pc-color-text-muted); }
 .audit-changes dd { margin:0; overflow-wrap:anywhere; }
-@media(max-width:1000px) { .audit-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:1200px) { .audit-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:600px) { .settings-choices, .audit-filters { grid-template-columns:minmax(0,1fr); } .settings-card { padding:16px; } }
 
 @media(max-width:600px) {
@@ -265,7 +269,7 @@ body.pc-app .audit-filters input[name=search] { padding-left:42px!important; }
 
 /* AM-160 — Survol / appui des boutons principaux : toujours plus foncé que #B85D00. */
 body.pc-app :is(.btn-primary,.button.primary,.app-button--primary):is(:hover,:active),
-body.pc-app button:not(.secondary):not(.danger):not(.success):not(.form-sheet-close):not(.logout-button):not(.nav-group-toggle):not(.oa-configure):not(.topbar-theme-toggle):not([data-toggle="password"]):not([data-password-toggle]):not([class*="btn-"]):not([class*="app-"]):is(:hover,:active) {
+body.pc-app button:not(.secondary):not(.danger):not(.success):not(.form-sheet-close):not(.logout-button):not(.nav-group-toggle):not(.oa-configure):not(.topbar-theme-toggle):not([data-toggle="password"]):not([data-password-toggle]):not([data-password-reveal]):not([class*="btn-"]):not([class*="app-"]):is(:hover,:active) {
     background:var(--pc-color-primary-strong-hover)!important;
 }
 /* Menu latéral sombre : compte et déconnexion. */
@@ -282,8 +286,8 @@ body.pc-app :is(.badge,.status-badge,.app-badge):is(.inactive,.off,.muted,.archi
 body.pc-app .topbar-theme-toggle { background:transparent!important; color:var(--pc-color-text-muted)!important; box-shadow:none!important; }
 body.pc-app .topbar-theme-toggle:hover { background:var(--pc-color-background)!important; color:var(--pc-color-text)!important; }
 /* Bouton « afficher le mot de passe » : icône neutre, pas une action principale. */
-body.pc-app :is([data-toggle="password"],[data-password-toggle]) { background:transparent!important; color:var(--pc-color-text-muted)!important; border:0!important; box-shadow:none!important; }
-body.pc-app :is([data-toggle="password"],[data-password-toggle]):hover { background:var(--pc-color-background)!important; color:var(--pc-color-text)!important; }
+body.pc-app :is([data-toggle="password"],[data-password-toggle],[data-password-reveal]) { background:transparent!important; color:var(--pc-color-text-muted)!important; border:0!important; box-shadow:none!important; }
+body.pc-app :is([data-toggle="password"],[data-password-toggle],[data-password-reveal]):hover { background:var(--pc-color-background)!important; color:var(--pc-color-text)!important; }
 /* Encarts d’aide dans un formulaire : information. Les confirmations (.notice hors formulaire) restent en succès. */
 body.pc-app form :is(.notice,.message):not(.error):not(.success) { background:var(--pc-status-info-bg)!important; color:var(--pc-status-info-text)!important; border-color:var(--pc-status-info-bg)!important; }
 /* AM-161 — Onglets « Projet & FOSA » de l'Admin Projet (soulignement de marque). */
@@ -305,6 +309,8 @@ body.pc-app form :is(.notice,.message):not(.error):not(.success) { background:va
 .sidebar-collapsed .app-sidebar-context { display:none; }
 /* Sur grand écran, la barre du haut dit déjà où l'on travaille. */
 @media(min-width:761px) { .app-sidebar-context { display:none; } }
+/* Tablette : on garde seulement le lieu le plus précis, pour tenir sur une ligne. */
+@media (max-width:1050px) { .topbar-breadcrumb { flex-wrap:nowrap; } .topbar-breadcrumb span:not(:last-child), .topbar-breadcrumb span + span::before { display:none; } }
 @media (max-width:760px) { .topbar-breadcrumb, .topbar-profile-copy { display:none; } }
 
 /* LE MENU À TROIS POINTS */

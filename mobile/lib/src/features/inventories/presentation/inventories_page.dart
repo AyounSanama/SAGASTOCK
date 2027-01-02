@@ -274,7 +274,7 @@ class _InventoriesPageState extends State<InventoriesPage>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     appBar: AppBar(title: const Text('Inventaires physiques')),
     floatingActionButton: !canManage
         ? null
@@ -342,7 +342,8 @@ class _InventoriesPageState extends State<InventoriesPage>
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView(
-                    padding: const EdgeInsets.all(16),
+                    // En bas, la place du bouton « + » : il ne cache rien.
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                     children: [
                       AppPagedList(
                         name: 'inventories-$organizationId',

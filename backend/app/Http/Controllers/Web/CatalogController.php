@@ -23,12 +23,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
-use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use App\Support\FormFields;
+use App\Support\TextCleaner;
 use App\Services\AccountCountryService;
 
 /** Le catalogue : références, fournisseurs, produits, lots, kits et listes. */
@@ -394,53 +394,15 @@ class CatalogController extends Controller
             fputcsv($out, ['code', 'name', 'generic_name', 'product_type', 'strength', 'barcode'], ';');
             $o->products()->with('codes')->orderBy('name')->chunk(200, function ($products) use ($out) {
                 foreach ($products as $product) {
-                    fputcsv($out, [
+                    fputcsv($out, array_map(TextCleaner::cell(...), [
                         $product->code, $product->name, $product->generic_name,
                         $product->product_type, $product->strength,
                         $product->codes->firstWhere('code_type', 'barcode')?->value,
-                    ], ';');
+                    ]), ';');
                 }
             });
             fclose($out);
         }, 'produits-'.$o->code.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
-    }
-
-    /** Lit un fichier CSV de produits (ancien import). */
-    public function importProducts(Request $r, Organization $o): RedirectResponse
-    {
-        $this->manage($r, $o);
-        $r->validate(['file' => ['required', 'file', 'mimes:csv,txt', 'max:5120']]);
-        $handle = fopen($r->file('file')->getRealPath(), 'r');
-        $header = fgetcsv($handle, 0, ';');
-        $header = array_map(fn ($value) => trim(str_replace("\xEF\xBB\xBF", '', $value)), $header ?: []);
-        abort_unless(empty(array_diff(['code', 'name', 'product_type'], $header)), 422, 'Colonnes requises : code, name, product_type.');
-        $count = 0;
-        DB::transaction(function () use ($handle, $header, $o, &$count) {
-            while (($row = fgetcsv($handle, 0, ';')) !== false) {
-                if (count($row) !== count($header)) {
-                    continue;
-                }
-                $data = array_combine($header, $row);
-                if (empty($data['code']) || empty($data['name'])) {
-                    continue;
-                }
-                $product = $o->products()->updateOrCreate(['code' => $data['code']], [
-                    'name' => $data['name'],
-                    'generic_name' => ($data['generic_name'] ?? '') ?: null,
-                    'product_type' => $data['product_type'],
-                    'strength' => ($data['strength'] ?? '') ?: null,
-                    'is_active' => true,
-                ]);
-                if (! empty($data['barcode'] ?? null)) {
-                    $product->codes()->updateOrCreate(['code_type' => 'barcode'], ['value' => $data['barcode'], 'is_primary' => true]);
-                }
-                $count++;
-            }
-        });
-        fclose($handle);
-        $this->audit->record($r, 'products.imported', $o, [], ['count' => $count]);
-
-        return back()->with('status', "{$count} produit(s) importé(s).");
     }
 
     /** Télécharge les produits dans un fichier Excel. */
@@ -456,11 +418,11 @@ class CatalogController extends Controller
         $row = 2;
         $o->products()->with('codes')->orderBy('name')->chunk(200, function ($products) use ($sheet, &$row) {
             foreach ($products as $product) {
-                $sheet->fromArray([
+                $sheet->fromArray(array_map(TextCleaner::cell(...), [
                     $product->code, $product->name, $product->generic_name,
                     $product->product_type, $product->strength,
                     $product->codes->firstWhere('code_type', 'barcode')?->value,
-                ], null, "A{$row}");
+                ]), null, "A{$row}");
                 $row++;
             }
         });
@@ -477,40 +439,6 @@ class CatalogController extends Controller
         return response()->download($path, 'produits-'.$o->code.'.xlsx', [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         ])->deleteFileAfterSend(true);
-    }
-
-    /** Lit un fichier Excel de produits (ancien import). */
-    public function importProductsExcel(Request $r, Organization $o): RedirectResponse
-    {
-        $this->manage($r, $o);
-        $r->validate(['file' => ['required', 'file', 'mimes:xlsx,xls', 'max:10240']]);
-        $rows = IOFactory::load($r->file('file')->getRealPath())->getActiveSheet()->toArray();
-        $header = array_map(fn ($value) => trim((string) $value), array_shift($rows) ?: []);
-        abort_unless(empty(array_diff(['code', 'name', 'product_type'], $header)), 422, 'Colonnes requises : code, name, product_type.');
-        $count = 0;
-        DB::transaction(function () use ($rows, $header, $o, &$count) {
-            foreach ($rows as $row) {
-                $row = array_slice(array_pad($row, count($header), null), 0, count($header));
-                $data = array_combine($header, $row);
-                if (blank($data['code'] ?? null) || blank($data['name'] ?? null) || blank($data['product_type'] ?? null)) {
-                    continue;
-                }
-                $product = $o->products()->updateOrCreate(['code' => trim((string) $data['code'])], [
-                    'name' => trim((string) $data['name']),
-                    'generic_name' => blank($data['generic_name'] ?? null) ? null : trim((string) $data['generic_name']),
-                    'product_type' => trim((string) $data['product_type']),
-                    'strength' => blank($data['strength'] ?? null) ? null : trim((string) $data['strength']),
-                    'is_active' => true,
-                ]);
-                if (! blank($data['barcode'] ?? null)) {
-                    $product->codes()->updateOrCreate(['code_type' => 'barcode'], ['value' => trim((string) $data['barcode']), 'is_primary' => true]);
-                }
-                $count++;
-            }
-        });
-        $this->audit->record($r, 'products.imported', $o, [], ['count' => $count, 'format' => 'xlsx']);
-
-        return back()->with('status', "{$count} produit(s) importé(s) depuis Excel.");
     }
 
     /** Vérifie les informations d’une référence. */

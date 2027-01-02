@@ -240,6 +240,10 @@ Route::prefix('v1')->group(function (): void {
             '/organizations/{organization}/prescriptions',
             [DispensationController::class, 'prescriptions'],
         )->middleware('permission:prescriptions.view');
+        Route::get(
+            '/organizations/{organization}/prescriptions/{prescription}/photo',
+            [DispensationController::class, 'prescriptionPhoto'],
+        )->middleware('permission:prescriptions.view');
         Route::post(
             '/organizations/{organization}/prescriptions',
             [DispensationController::class, 'storePrescription'],
@@ -253,6 +257,10 @@ Route::prefix('v1')->group(function (): void {
         Route::get(
             '/organizations/{organization}/dispensations',
             [DispensationController::class, 'dispensations'],
+        )->middleware('permission:dispensations.view');
+        Route::get(
+            '/organizations/{organization}/dispensations/{dispensation}/photo',
+            [DispensationController::class, 'dispensationPhoto'],
         )->middleware('permission:dispensations.view');
         Route::middleware('permission:dispensations.manage')->group(function (): void {
             Route::get('/organizations/{organization}/dispensations/options', [DispensationController::class, 'options']);

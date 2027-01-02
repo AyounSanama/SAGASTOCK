@@ -1154,9 +1154,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                 },
               ),
               if (!_archived)
-                DropdownButton<String>(
-                  value: _status,
-                  items: const [
+                AppChoiceButton<String>(
+                  selected: _status,
+                  choices: const [
                     DropdownMenuItem(
                       value: '',
                       child: Text('Tous les statuts'),
@@ -1173,9 +1173,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                   },
                 ),
               if (_missions.isNotEmpty && !_coordinationMode)
-                DropdownButton<String>(
-                  value: _missionId,
-                  items: [
+                AppChoiceButton<String>(
+                  selected: _missionId,
+                  choices: [
                     const DropdownMenuItem(
                       value: '',
                       child: Text('Toutes les missions'),
@@ -1357,9 +1357,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                   },
                 ),
                 if (!_archived)
-                  DropdownButton<String>(
-                    value: _status,
-                    items: const [
+                  AppChoiceButton<String>(
+                    selected: _status,
+                    choices: const [
                       DropdownMenuItem(
                         value: '',
                         child: Text('Tous les statuts'),
@@ -1376,9 +1376,9 @@ class _ScopedProjectsPageState extends State<ScopedProjectsPage>
                     },
                   ),
                 if (_missions.isNotEmpty && !_coordinationMode)
-                  DropdownButton<String>(
-                    value: _missionId,
-                    items: [
+                  AppChoiceButton<String>(
+                    selected: _missionId,
+                    choices: [
                       const DropdownMenuItem(
                         value: '',
                         child: Text('Toutes les missions'),

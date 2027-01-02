@@ -18,7 +18,8 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Aucune adresse Internet ne mène aux fichiers privés (photos d'ordonnances).
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

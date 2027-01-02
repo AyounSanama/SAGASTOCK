@@ -2,6 +2,7 @@
 // On choisit un rapport et une période (jour, semaine, mois, année), on voit
 // les chiffres et les tableaux, puis on peut le télécharger en Excel,
 // Word, CSV ou PDF — même sans Internet, avec la copie gardée.
+import '../../../core/widgets/app_centered.dart';
 import '../../../core/localization/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +10,7 @@ import '../../../core/access/application_access.dart';
 import '../../../core/access/session_scope.dart';
 import '../../../core/theme/app_tokens.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/app_choice_menu.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/pharmacare_wordmark.dart';
@@ -171,49 +173,49 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   /// Ouvre le choix du format, puis fabrique et enregistre le fichier.
-  Future<void> _download() async {
+  Future<void> _download(BuildContext button) async {
     final report = _result?.report;
     if (report == null) return;
     // On retire le message d'un fichier précédent : il cacherait le choix.
     ScaffoldMessenger.of(context).clearSnackBars();
-    final format = await showModalBottomSheet<ReportFileFormat>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text(
-                  'Télécharger le rapport',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+    final chosen = await showAppChoiceMenu<ReportFileFormat>(
+      context: button,
+      showCheck: false,
+      itemHeight: 64,
+      choices: [
+        for (final format in ReportFileFormat.values)
+          DropdownMenuItem(
+            value: format,
+            child: Row(
+              children: [
+                Icon(_formatIcon(format), color: AppColors.primaryText),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${format.label} (.${format.extension})',
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                      Text(
+                        _formatHint(format),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w400,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              for (final format in ReportFileFormat.values)
-                ListTile(
-                  leading: Icon(
-                    _formatIcon(format),
-                    color: AppColors.primaryText,
-                  ),
-                  title: Text(
-                    '${format.label} (.${format.extension})',
-                    style: const TextStyle(fontSize: 16),
-                  ),
-                  subtitle: Text(
-                    _formatHint(format),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                  onTap: () => Navigator.of(sheetContext).pop(format),
-                ),
-              const SizedBox(height: 8),
-            ],
+              ],
+            ),
           ),
-        ),
-      ),
+      ],
     );
+    final format = chosen?.value;
     if (format == null || !mounted) return;
     setState(() => _exporting = true);
     final messenger = ScaffoldMessenger.of(context);
@@ -277,50 +279,55 @@ class _ReportsPageState extends State<ReportsPage> {
   Widget build(BuildContext context) {
     final report = _result?.report;
     return Scaffold(
-      drawer: const AppNavigationDrawer(),
+      drawer: AppNavigationDrawer.forPage(context),
       appBar: AppBar(title: const Text('Rapports')),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: [
-            _Filters(
-              type: _type,
-              period: _period,
-              sites: _sites,
-              siteId: _siteId,
-              onSite: _chooseSite,
-              onType: _chooseType,
-              onKind: _chooseKind,
-              onMove: _move,
-              onPick: _pickDate,
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            if (_canExport && report != null && !_loading) ...[
-              AppButton.primary(
-                label: 'Télécharger',
-                icon: Icons.download_rounded,
-                loading: _exporting,
-                expanded: true,
-                onPressed: _download,
+        child: AppCentered(
+          maxWidth: 960,
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            children: [
+              _Filters(
+                type: _type,
+                period: _period,
+                sites: _sites,
+                siteId: _siteId,
+                onSite: _chooseSite,
+                onType: _chooseType,
+                onKind: _chooseKind,
+                onMove: _move,
+                onPick: _pickDate,
               ),
               const SizedBox(height: AppSpacing.lg),
+              if (_canExport && report != null && !_loading) ...[
+                Builder(
+                  builder: (context) => AppButton.primary(
+                    label: 'Télécharger',
+                    icon: Icons.download_rounded,
+                    loading: _exporting,
+                    expanded: true,
+                    onPressed: () => _download(context),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(AppSpacing.xxl),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_error != null)
+                _Message(icon: Icons.error_outline, text: _error!)
+              else if (report == null)
+                const _Message(
+                  icon: Icons.cloud_off_outlined,
+                  text: neverOpenedMessage,
+                )
+              else
+                _ReportPreview(report: report, offline: _result!.offline),
             ],
-            if (_loading)
-              const Padding(
-                padding: EdgeInsets.all(AppSpacing.xxl),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_error != null)
-              _Message(icon: Icons.error_outline, text: _error!)
-            else if (report == null)
-              const _Message(
-                icon: Icons.cloud_off_outlined,
-                text: neverOpenedMessage,
-              )
-            else
-              _ReportPreview(report: report, offline: _result!.offline),
-          ],
+          ),
         ),
       ),
     );
@@ -648,7 +655,7 @@ class _Facts extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  width: 104,
+                  width: MediaQuery.textScalerOf(context).scale(104),
                   child: Text(
                     fact.key,
                     style: TextStyle(fontSize: 13, color: AppColors.textMuted),

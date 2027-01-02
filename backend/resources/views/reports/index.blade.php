@@ -19,12 +19,15 @@ Rapports
 .reports-page .period-label:hover{background:var(--pc-color-surface)!important}
 .reports-page .period-label .material-symbols-outlined{font-size:20px}
 /* La vraie case date reste cachée sous le bouton : le calendrier s'ouvre à cet endroit. */
-.reports-page .period-date input[type=date]{position:absolute;left:50%;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none}
+.reports-page .period-date input[type=date]{position:absolute;left:50%;bottom:0;width:1px!important;min-width:0!important;height:1px;opacity:0;border:0;padding:0;pointer-events:none}
 .reports-page .report-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0}
 .reports-page .downloads{display:flex;gap:8px;flex-wrap:wrap}
 .reports-page .report-picker{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
 .reports-page .report-picker label{display:grid;gap:4px;font-size:13px;font-weight:600;color:var(--pc-color-text-muted)}
 .reports-page .report-picker select{min-width:220px}
+/* Petit écran : les cases prennent toute la ligne, la date se serre entre les flèches. */
+@media(max-width:1000px){.reports-page .report-picker{align-items:stretch}.reports-page .report-picker .app-filter-bar__fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));width:100%}.reports-page .report-picker label{min-width:0}.reports-page .report-picker select{width:100%;min-width:0}}
+@media(max-width:600px){.reports-page .period-nav{flex-wrap:nowrap;width:100%}.reports-page .period-date{flex:1;min-width:0}.reports-page .period-label{width:100%;min-width:0}}
 </style>@endpush
 @section('content')
 @php($link = fn (array $change) => route('modules.reports', array_filter([...$choice, ...$change], fn ($v) => $v !== null && $v !== '')))

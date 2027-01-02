@@ -105,13 +105,12 @@ S'il crée un autre compte Coordination, ce compte est en **lecture seule**.
 
 - Le serveur vérifie à chaque demande : compte actif, rôle, droit, et bon endroit.
 - Mots de passe brouillés, jamais lisibles. Compte bloqué après 5 erreurs, jusqu’à ce que la Coordination le débloque. Double authentification possible.
-- Base et photos du téléphone chiffrées.
+- Base et photos du téléphone chiffrées. Photos d'ordonnances chiffrées aussi sur le serveur.
 - Journal des actions importantes.
 
 ## À dire honnêtement si on te le demande
 
 - C'est une version en essai sur un ordinateur, pas encore un serveur en ligne en HTTPS.
-- Les photos d'ordonnances ne sont pas encore chiffrées sur le serveur.
 - Les sauvegardes automatiques ne sont pas encore faites.
 - La traduction anglaise est incomplète : présente en français.
 - Les commandes existent, mais ne sont pas dans le menu de la FOSA. Les transferts sont fermés. L'iPhone n'a jamais été essayé.

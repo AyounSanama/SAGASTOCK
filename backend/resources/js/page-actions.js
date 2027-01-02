@@ -76,3 +76,9 @@ document.addEventListener('change', (event) => {
     if (mode === undefined || (mode === 'filled' && !event.target.value)) return;
     event.target.form.submit();
 });
+
+/* Les onglets qui débordent : on montre tout de suite celui qui est choisi. */
+document.addEventListener('DOMContentLoaded', () => {
+    const chosen = document.querySelector('.project-config-tabs a.active');
+    if (chosen) chosen.parentElement.scrollLeft = chosen.offsetLeft - chosen.parentElement.offsetLeft - 12;
+});

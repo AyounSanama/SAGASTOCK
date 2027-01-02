@@ -3,9 +3,10 @@ import '../localization/material.dart';
 import '../localization/app_texts.dart';
 import '../text/plain_text.dart';
 import '../theme/app_tokens.dart';
+import 'app_choice_menu.dart';
 import 'app_form_sheet.dart';
 
-/// Une liste à choisir. Courte, elle se déroule. Longue (produits, pays,
+/// Une liste à choisir. Courte, elle ouvre un petit menu. Longue (produits, pays,
 /// fuseaux horaires…), elle s'ouvre avec une case pour écrire.
 class AppSelectField<T> extends StatelessWidget {
   const AppSelectField({
@@ -33,22 +34,6 @@ class AppSelectField<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final choices = items ?? <DropdownMenuItem<T>>[];
-    if (choices.length <= longList) {
-      return DropdownButtonFormField<T>(
-        initialValue: initialValue,
-        decoration: decoration,
-        items: items,
-        // On lâche le champ texte en cours : sinon, une fois le choix fait, le
-        // clavier revenait sur lui et la page remontait (vu le 22/12/2026).
-        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-        // Le message rouge disparaît dès qu'une valeur est choisie.
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        onChanged: onChanged,
-        validator: validator,
-        isExpanded: isExpanded,
-        hint: hint,
-      );
-    }
     final enabled = onChanged != null;
     return FormField<T>(
       // Si l'écran change la valeur, le champ repart de cette valeur.
@@ -64,15 +49,14 @@ class AppSelectField<T> extends StatelessWidget {
           onTap: !enabled
               ? null
               : () async {
-                  // Même chose ici : on lâche le champ texte avant de choisir.
+                  // On lâche le champ texte en cours : sinon, une fois le choix fait, le
+                  // clavier revenait sur lui et la page remontait (vu le 22/12/2026).
                   FocusManager.instance.primaryFocus?.unfocus();
-                  final chosen = await showAppFormSheet<DropdownMenuItem<T>>(
-                    context: context,
-                    title: decoration.labelText ?? tr('Choisir'),
-                    builder: (_) => _SearchableChoices<T>(
-                      choices: choices,
-                      selected: field.value,
-                    ),
+                  final chosen = await _choose<T>(
+                    context: field.context,
+                    title: decoration.labelText,
+                    choices: choices,
+                    selected: field.value,
                   );
                   if (chosen == null || !field.mounted) return;
                   field.didChange(chosen.value);
@@ -87,7 +71,6 @@ class AppSelectField<T> extends StatelessWidget {
               enabled: enabled,
               suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
             ),
-            // La même écriture que la liste courte, juste à côté.
             child: DefaultTextStyle.merge(
               style: Theme.of(context).textTheme.titleMedium,
               child: selected?.child ?? hint ?? const SizedBox.shrink(),
@@ -97,6 +80,72 @@ class AppSelectField<T> extends StatelessWidget {
       },
     );
   }
+}
+
+/// Courte liste : un petit menu à côté. Longue liste : la fenêtre où l'on cherche.
+Future<DropdownMenuItem<T>?> _choose<T>({
+  required BuildContext context,
+  required List<DropdownMenuItem<T>> choices,
+  required T? selected,
+  String? title,
+}) => choices.length <= AppSelectField.longList
+    ? showAppChoiceMenu<T>(
+        context: context,
+        choices: choices,
+        selected: selected,
+      )
+    : showAppFormSheet<DropdownMenuItem<T>>(
+        context: context,
+        title: title ?? tr('Choisir'),
+        builder: (_) =>
+            _SearchableChoices<T>(choices: choices, selected: selected),
+      );
+
+/// Un petit bouton qui montre le choix actuel. On le touche pour en changer.
+class AppChoiceButton<T> extends StatelessWidget {
+  const AppChoiceButton({
+    required this.choices,
+    required this.selected,
+    required this.onChanged,
+    this.icon,
+    super.key,
+  });
+
+  final List<DropdownMenuItem<T>> choices;
+  final T selected;
+  final ValueChanged<T?> onChanged;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton(
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+    ),
+    onPressed: () async {
+      final chosen = await _choose<T>(
+        context: context,
+        choices: choices,
+        selected: selected,
+      );
+      if (chosen != null && chosen.value != selected) onChanged(chosen.value);
+    },
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[Icon(icon, size: 20), const SizedBox(width: 8)],
+        Flexible(
+          child:
+              choices
+                  .where((item) => item.value == selected)
+                  .firstOrNull
+                  ?.child ??
+              Text(tr('Choisir')),
+        ),
+        const Icon(Icons.arrow_drop_down_rounded, size: 24),
+      ],
+    ),
+  );
 }
 
 /// Retrouve le texte affiché par une ligne, pour chercher dedans.

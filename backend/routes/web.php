@@ -279,6 +279,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/organizations/{organization}/patients', [DispensationController::class, 'storePatient'])->name('organizations.patients.store');
     Route::post('/organizations/{organization}/patients/complete', [DispensationController::class, 'completePatient'])->name('organizations.patients.complete');
     Route::post('/organizations/{organization}/prescriptions', [DispensationController::class, 'storePrescription'])->name('organizations.prescriptions.store');
+    Route::get('/organizations/{organization}/prescriptions/{prescription}/photo', [DispensationController::class, 'prescriptionPhoto'])->name('organizations.prescriptions.photo');
+    Route::get('/organizations/{organization}/dispensations/{dispensation}/photo', [DispensationController::class, 'dispensationPhoto'])->name('organizations.dispensations.photo');
     Route::post('/organizations/{organization}/prescriptions/{prescription}/validate', [DispensationController::class, 'validatePrescription'])->name('organizations.prescriptions.validate');
     Route::post('/organizations/{organization}/dispensations', [DispensationController::class, 'storeDispensation'])->name('organizations.dispensations.store');
     Route::post('/organizations/{organization}/dispensations/{dispensation}/return', [DispensationController::class, 'returnDispensation'])->name('organizations.dispensations.return');
@@ -325,7 +327,5 @@ Route::middleware('auth')->group(function () {
     Route::post('/organizations/{o}/catalog/lists/{list}/versions', [CatalogController::class, 'newVersion'])->name('organizations.catalog.lists.versions.store');
     Route::post('/organizations/{o}/catalog/lists/{list}/versions/{version}/publish', [CatalogController::class, 'publish'])->name('organizations.catalog.lists.versions.publish');
     Route::get('/organizations/{o}/catalog/products/export', [CatalogController::class, 'exportProducts'])->name('organizations.catalog.products.export');
-    Route::post('/organizations/{o}/catalog/products/import', [CatalogController::class, 'importProducts'])->name('organizations.catalog.products.import');
     Route::get('/organizations/{o}/catalog/products/export-xlsx', [CatalogController::class, 'exportProductsExcel'])->name('organizations.catalog.products.export-xlsx');
-    Route::post('/organizations/{o}/catalog/products/import-xlsx', [CatalogController::class, 'importProductsExcel'])->name('organizations.catalog.products.import-xlsx');
 });

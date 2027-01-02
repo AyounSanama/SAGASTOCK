@@ -93,6 +93,11 @@ void main() {
     final big = write(cache('rx.jpg'), photo('PALU'));
     // L'ancienne « Galerie » laissait une copie dans un sous-dossier.
     final hidden = write(cache(p.join('abc', '100.jpg')), photo('PALU'));
+    // Une photo importée peut avoir un autre format.
+    final imported = [
+      for (final end in ['webp', 'heic', 'heif'])
+        write(cache(p.join('def', 'photo.$end')), photo('PALU')),
+    ];
     // Un logo choisi sans Internet attend encore son envoi : on n'y touche pas.
     final logo = write(cache('logo.png'), photo('LOGO'));
     await queue('ong', {'_attachment_path': logo.path});
@@ -102,6 +107,9 @@ void main() {
     expect(small.existsSync(), isFalse);
     expect(big.existsSync(), isFalse, reason: 'la grande photo aussi');
     expect(hidden.existsSync(), isFalse);
+    for (final copy in imported) {
+      expect(copy.existsSync(), isFalse, reason: copy.path);
+    }
     expect(logo.existsSync(), isTrue);
   });
 

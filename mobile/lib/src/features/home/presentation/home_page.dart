@@ -57,7 +57,7 @@ class _HomePageState extends State<HomePage> with RefreshAfterSync {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     body: SafeArea(
       child: FutureBuilder<List<dynamic>>(
         future: _data,
@@ -94,21 +94,27 @@ class _HomePageState extends State<HomePage> with RefreshAfterSync {
                       const _ResumeDispensation(),
                       _Welcome(user: user, server: server),
                       const SizedBox(height: AppSpacing.xl),
-                      _SummaryCards(
-                        role: '${user?['role'] ?? ''}',
-                        stats: stats,
-                        widgets: widgets,
-                      ),
-                      const SizedBox(height: AppSpacing.xl),
-                      const _SectionTitle('Actions rapides'),
-                      const SizedBox(height: AppSpacing.md),
-                      _QuickActions(user: user, navigation: navigation),
-                      if (projects.isNotEmpty && !isProjectAdmin) ...[
+                      // Pas encore de réponse : on ne dit pas « aucune activité ».
+                      if (snapshot.connectionState == ConnectionState.waiting &&
+                          !snapshot.hasData)
+                        const Center(child: CircularProgressIndicator())
+                      else ...[
+                        _SummaryCards(
+                          role: '${user?['role'] ?? ''}',
+                          stats: stats,
+                          widgets: widgets,
+                        ),
                         const SizedBox(height: AppSpacing.xl),
-                        _RecentProjects(projects: projects),
+                        const _SectionTitle('Actions rapides'),
+                        const SizedBox(height: AppSpacing.md),
+                        _QuickActions(user: user, navigation: navigation),
+                        if (projects.isNotEmpty && !isProjectAdmin) ...[
+                          const SizedBox(height: AppSpacing.xl),
+                          _RecentProjects(projects: projects),
+                        ],
+                        const SizedBox(height: AppSpacing.xl),
+                        _RecentActivities(activities: activities),
                       ],
-                      const SizedBox(height: AppSpacing.xl),
-                      _RecentActivities(activities: activities),
                     ],
                   ),
                 ),
@@ -141,13 +147,15 @@ class _DashboardHeader extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
     child: Row(
       children: [
-        Builder(
-          builder: (context) => _HeaderButton(
-            icon: Icons.menu_rounded,
-            tooltip: tr('Menu principal'),
-            onPressed: Scaffold.of(context).openDrawer,
+        // Sur tablette, le menu est déjà affiché à gauche.
+        if (MediaQuery.sizeOf(context).width < AppBreakpoints.tablet)
+          Builder(
+            builder: (context) => _HeaderButton(
+              icon: Icons.menu_rounded,
+              tooltip: tr('Menu principal'),
+              onPressed: Scaffold.of(context).openDrawer,
+            ),
           ),
-        ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Text(

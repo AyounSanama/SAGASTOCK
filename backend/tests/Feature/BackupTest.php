@@ -12,6 +12,7 @@ use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
 use PDO;
 use Tests\TestCase;
 
@@ -28,6 +29,8 @@ class BackupTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // La restauration ferme les photos à clé : jamais les vraies pendant un test.
+        Storage::fake();
         $this->home = sys_get_temp_dir().'/essai-sauvegarde-'.bin2hex(random_bytes(6));
         foreach (['copie-1', 'copie-2', 'photos/prescriptions', 'logos'] as $folder) {
             mkdir("{$this->home}/{$folder}", 0700, true);
@@ -160,7 +163,8 @@ class BackupTest extends TestCase
         $sago = app(BackupStatus::class)->forSago();
         $this->assertNotNull($sago['last']);
         $this->assertNull($sago['second']);
-        $this->assertContains('Le dossier de la copie 2 est absent ou fermé à l’écriture.', $sago['alerts']);
+        // Un seul message pour la copie 2 : la raison.
+        $this->assertSame(['Le dossier de la copie 2 est absent ou fermé à l’écriture.'], $sago['alerts']);
     }
 
     public function test_without_a_good_password_nothing_is_written(): void
@@ -204,6 +208,8 @@ class BackupTest extends TestCase
 
         // Sans le mot exact, rien ne change.
         $this->artisan("pharmacare:restaurer {$name}")->expectsQuestion('Écrivez RESTAURER pour continuer', 'oui')->assertFailed();
+        // Une vieille photo, encore sans cadenas.
+        Storage::put('private/prescriptions/a.jpg', 'ancienne photo');
         $this->assertSame(['Après'], $this->names());
 
         $this->artisan("pharmacare:restaurer {$name}")->expectsQuestion('Écrivez RESTAURER pour continuer', 'RESTAURER')->assertSuccessful();
@@ -216,6 +222,7 @@ class BackupTest extends TestCase
         $rescue = collect(array_keys($this->backups()->all()))->first(fn ($file) => str_contains($file, 'avant-restauration'));
         $this->assertNotNull($rescue);
         $this->travel(1)->minutes();
+        $this->assertSame('ancienne photo', app(\App\Services\PrescriptionPhotos::class)->open('private/prescriptions/a.jpg'));
         $this->artisan("pharmacare:restaurer {$rescue}")->expectsQuestion('Écrivez RESTAURER pour continuer', 'RESTAURER')->assertSuccessful();
         $this->assertSame(['Après'], $this->names());
     }
@@ -248,7 +255,9 @@ class BackupTest extends TestCase
         $this->seed(DatabaseSeeder::class);
         $sago = User::factory()->create(['is_active' => true, 'must_change_password' => false]);
         $sago->roles()->attach(Role::where('code', 'sago_admin')->firstOrFail(), ['scope_type' => 'platform']);
-        $this->actingAs($sago)->get('/dashboard')->assertOk()->assertSee('Aucune sauvegarde automatique n’a encore réussi.');
+        $this->actingAs($sago)->get('/dashboard')->assertOk()->assertSee('Aucune sauvegarde automatique n’a encore réussi.')
+            // Sans organisation, il n'y a rien à compter : « — », pas « 0 % ».
+            ->assertSeeInOrder(['Configurations synchronisées', '—'])->assertDontSee('0 %');
         $this->backups()->create();
         $this->get('/dashboard')->assertOk()->assertSee('Les sauvegardes sont à jour.')->assertDontSee(self::PASSWORD);
         $this->travel(25)->hours();

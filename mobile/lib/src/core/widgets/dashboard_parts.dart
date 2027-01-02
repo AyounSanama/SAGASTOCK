@@ -130,7 +130,8 @@ class DashboardKpiGrid extends StatelessWidget {
         crossAxisCount: constraints.maxWidth >= 700 ? 4 : 2,
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
-        mainAxisExtent: 140,
+        // Plus haut quand le téléphone est réglé sur « grands textes ».
+        mainAxisExtent: 30 + MediaQuery.textScalerOf(context).scale(116),
       ),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),

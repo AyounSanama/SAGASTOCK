@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:sagastock_mobile/src/core/files/photo_vault.dart';
+import 'package:sagastock_mobile/src/core/widgets/app_select_field.dart';
 import 'package:sagastock_mobile/src/features/dispensations/data/clinical_supply_service.dart';
 import 'package:sagastock_mobile/src/features/dispensations/presentation/clinical_supply_page.dart';
 import 'package:sagastock_mobile/src/features/inventories/data/inventory_service.dart';
@@ -279,37 +283,153 @@ void main() {
     expect(find.text('Nouveau patient'), findsNothing);
   });
 
-  testWidgets('Ordonnance : l’appareil photo seulement, pas la galerie', (
+  testWidgets(
+    'Ordonnance : prendre ou importer, et le rappel pour la galerie',
+    (tester) async {
+      final picker = _FakePicker(), vault = _FakeVault();
+      await _openPhotoStep(tester, picker, vault);
+      expect(find.text('Prendre la photo'), findsOne);
+      expect(find.text('Importer une photo'), findsOne);
+      // Sans photo, on ne passe pas à la suite.
+      await tester.tap(find.text('Continuer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Photographiez ou importez l’ordonnance.'), findsOne);
+
+      // Galerie fermée sans choisir : rien ne change.
+      await _tap(tester, 'Importer une photo');
+      expect(vault.kept, 0);
+      expect(find.text('Importer une photo'), findsOne);
+
+      // Photo importée : on la voit, et on rappelle d'effacer l'original.
+      picker.next = _image;
+      await _tap(tester, 'Importer une photo');
+      expect(picker.asked, [ImageSource.gallery, ImageSource.gallery]);
+      expect(find.byType(Image), findsOne);
+      expect(find.textContaining('reste dans votre galerie'), findsOne);
+      await tester.drag(find.byType(ListView).last, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      expect(find.text('Importer une autre photo'), findsOne);
+
+      // Photo prise à la place : l'ancienne est oubliée, le rappel disparaît.
+      await _tap(tester, 'Reprendre la photo');
+      expect(picker.asked.last, ImageSource.camera);
+      expect(vault.forgotten, ['photo-1']);
+      expect(find.textContaining('reste dans votre galerie'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Photo importée trop lourde ou illisible : refusée et dite', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    _signIn(['dispensations.manage']);
-    final service = _FakeClinicalService()
-      ..sent.addAll([
-        {},
-        {'code': 'P1', 'last_name': 'ABENA', 'first_name': 'Essai'},
-      ]);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: NewDispensationFlowPage(organizationId: 'o1', service: service),
-      ),
-    );
+    final picker = _FakePicker(), vault = _FakeVault();
+    await _openPhotoStep(tester, picker, vault);
+    picker.next = Uint8List(5 * 1024 * 1024 + 1);
+    await _tap(tester, 'Importer une photo');
+    expect(find.textContaining('trop lourde'), findsOne);
+    expect(vault.discarded, 1);
+    expect(vault.kept, 0);
+
+    // Un format que le serveur refuse (ici une image WebP).
+    picker.next = utf8.encode('RIFF1234WEBP');
+    await _tap(tester, 'Importer une photo');
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+    expect(find.textContaining('JPG ou PNG'), findsOne);
+    expect(vault.discarded, 2);
+
+    picker.broken = true;
+    await _tap(tester, 'Importer une photo');
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('ABENA').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Continuer'));
-    await tester.pumpAndSettle();
-    expect(find.text('Prendre la photo'), findsOne);
-    expect(find.text('Galerie'), findsNothing);
-    // Sans photo, on ne passe pas à la suite.
-    await tester.tap(find.text('Continuer'));
-    await tester.pumpAndSettle();
-    expect(find.text('Photographiez l’ordonnance.'), findsOne);
+    expect(find.textContaining('pas pu être importée'), findsOne);
+    expect(vault.kept, 0);
   });
+}
+
+/// Une toute petite image, d'un seul point.
+final _image = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+);
+
+/// Un faux choix de photo : il rend l'image qu'on lui donne.
+class _FakePicker extends ImagePicker {
+  Uint8List? next;
+  bool broken = false;
+  final asked = <ImageSource>[];
+
+  @override
+  Future<XFile?> pickImage({
+    required ImageSource source,
+    double? maxWidth,
+    double? maxHeight,
+    int? imageQuality,
+    CameraDevice preferredCameraDevice = CameraDevice.rear,
+    bool requestFullMetadata = true,
+  }) async {
+    asked.add(source);
+    if (broken) throw StateError('image illisible');
+    return next == null ? null : XFile.fromData(next!);
+  }
+}
+
+/// Un faux rangement : il compte les photos.
+class _FakeVault implements PhotoVault {
+  int kept = 0, discarded = 0;
+  final forgotten = <String>[];
+
+  @override
+  Future<String> keep(XFile photo) async => 'photo-${++kept}';
+  @override
+  Future<void> forget(String id) async => forgotten.add(id);
+  @override
+  Future<void> discard(XFile photo) async => discarded++;
+  @override
+  Future<void> tidy() async {}
+}
+
+/// Touche ce bouton, puis attend la fin.
+Future<void> _tap(WidgetTester tester, String label) async {
+  if (find.text(label).evaluate().isEmpty) {
+    await tester.drag(find.byType(ListView).last, const Offset(0, -400));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(find.text(label));
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
+/// Ouvre une remise sur un petit téléphone, jusqu'à l'étape de la photo.
+Future<void> _openPhotoStep(
+  WidgetTester tester,
+  ImagePicker picker,
+  PhotoVault vault,
+) async {
+  tester.view.physicalSize = const Size(360, 740);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  _signIn(['dispensations.manage']);
+  final service = _FakeClinicalService()
+    ..sent.addAll([
+      {},
+      {'code': 'P1', 'last_name': 'ABENA', 'first_name': 'Essai'},
+    ]);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: NewDispensationFlowPage(
+        organizationId: 'o1',
+        service: service,
+        picker: picker,
+        vault: vault,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byType(AppSelectField<String>).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.textContaining('ABENA').last);
+  await tester.pumpAndSettle();
+  await _tap(tester, 'Continuer');
 }
 
 /// Simule une personne connectée avec ces droits.

@@ -21,4 +21,15 @@ final class TextCleaner
 
         return trim(implode("\n", $lines));
     }
+
+    /**
+     * Un texte pour une case de tableur. Excel prend « =… », « +… », « -… » ou « @… » pour une formule :
+     * une apostrophe devant, et cela reste un simple texte. Les nombres ne changent pas.
+     */
+    public static function cell(mixed $value): mixed
+    {
+        $isFormula = is_string($value) && preg_match('/^[=+\-@\t\r]/', $value) && ! preg_match('/^[+-]?[\d\s.,]+%?$/', $value);
+
+        return $isFormula ? "'".$value : $value;
+    }
 }

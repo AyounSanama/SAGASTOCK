@@ -8,7 +8,7 @@ socle technique peut avancer aprÃ¨s validation de l'architecture.
 | ID | Question | Proposition initiale | Statut |
 |---|---|---|---|
 | PRD-001 | Plateformes mobiles V1 | Android et iOS simultanÃ©ment | ValidÃ© par le porteur |
-| PRD-002 | Portail Web | Laravel Livewire pour le MVP | ValidÃ© |
+| PRD-002 | Portail Web | Laravel et pages Blade (Livewire enlevé le 02/01/2027 : jamais utilisé) | ValidÃ© |
 | PRD-003 | Langue initiale | FranÃ§ais, architecture multilingue | ValidÃ© |
 | PRD-004 | Dispensation dans le MVP | Dispensation simple incluse | ValidÃ© |
 | PRD-005 | Patient dans le MVP | IdentitÃ© minimale et historique de dispensation | ValidÃ© |

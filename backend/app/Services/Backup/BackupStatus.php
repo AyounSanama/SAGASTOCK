@@ -43,16 +43,17 @@ class BackupStatus
         } elseif ($last->lt(now()->subHours((int) config('backups.alert_hours')))) {
             $alerts[] = 'La dernière bonne sauvegarde a plus de 24 heures.';
         }
-        if (! $second) {
+        // Pour la copie 2, un seul message : la raison du problème si on la connaît.
+        if (filled($data['second_error'] ?? null)) {
+            $alerts[] = $data['second_error'];
+        } elseif (! $second) {
             $alerts[] = 'La copie 2 (OneDrive) n’a encore jamais réussi.';
         } elseif ($second->lt(now()->subDays((int) config('backups.alert_second_days')))) {
             $alerts[] = 'La copie 2 (OneDrive) a plus de 7 jours.';
         }
         // La raison du dernier problème, s'il n'est pas encore réglé.
-        foreach (['error', 'second_error'] as $key) {
-            if (filled($data[$key] ?? null)) {
-                $alerts[] = $data[$key];
-            }
+        if (filled($data['error'] ?? null)) {
+            $alerts[] = $data['error'];
         }
 
         return ['last' => $last, 'second' => $second, 'alerts' => $alerts];

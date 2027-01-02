@@ -59,9 +59,6 @@ abstract final class AppColors {
   static const sidebarText = Color(0xFFFFFFFF);
   static Color get sidebarActiveText => _pick(0xFF335CB0, 0xFFFFFFFF);
 
-  /// Vert clair, lisible sur le menu bleu (« En ligne » de la Coordination).
-  static const sidebarSuccess = Color(0xFFC8F0B0);
-
   // États (texte / fond), toujours avec un libellé.
   static Color get successText => _pick(0xFF2E7D32, 0xFF8FD694);
   static Color get successSurface => _pick(0xFFEDF6EE, 0xFF1B3320);

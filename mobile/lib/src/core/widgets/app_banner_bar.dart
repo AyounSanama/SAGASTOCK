@@ -26,9 +26,19 @@ class AppBannerBar extends StatelessWidget implements PreferredSizeWidget {
   /// Un bouton à gauche du titre, par exemple le menu (facultatif).
   final Widget? leading;
 
+  /// Au-delà, le titre ne grandit plus : il ne tiendrait plus sur sa ligne.
+  static const _largestText = 1.34;
+
+  /// La hauteur en plus quand le téléphone est réglé sur « grands textes ».
+  static double get _extraHeight {
+    final scale = WidgetsBinding.instance.platformDispatcher.textScaleFactor;
+    return 66 * (scale.clamp(1, _largestText) - 1);
+  }
+
   @override
   Size get preferredSize => Size.fromHeight(
     (overline == null ? 58 : 78) +
+        _extraHeight +
         (subtitle == null ? 0 : 22) +
         (tabs == null ? 0 : 50),
   );
@@ -37,6 +47,14 @@ class AppBannerBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     // Une flèche de retour seulement si on peut revenir en arrière.
     final canPop = Navigator.of(context).canPop();
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: _largestText,
+      child: _band(context, canPop),
+    );
+  }
+
+  /// La bande elle-même.
+  Widget _band(BuildContext context, bool canPop) {
     return Material(
       color: AppColors.sidebar,
       child: SafeArea(
@@ -116,10 +134,12 @@ class AppBannerBar extends StatelessWidget implements PreferredSizeWidget {
             if (tabs != null)
               Theme(
                 data: Theme.of(context).copyWith(
-                  tabBarTheme: const TabBarThemeData(
-                    labelColor: AppColors.primary,
+                  // Blanc sur bleu : l'orange ne se lisait pas.
+                  tabBarTheme: Theme.of(context).tabBarTheme.copyWith(
+                    labelColor: Colors.white,
                     unselectedLabelColor: AppColors.sidebarText,
-                    indicatorColor: AppColors.primary,
+                    indicatorColor: Colors.white,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 16),
                     dividerColor: Colors.transparent,
                     tabAlignment: TabAlignment.start,
                   ),

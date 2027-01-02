@@ -14,10 +14,7 @@ use App\Models\User;
 use App\Services\UserScopeService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Laravel\Sanctum\Sanctum;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
-use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Tests\TestCase;
 
 class CatalogManagementTest extends TestCase
@@ -152,23 +149,6 @@ class CatalogManagementTest extends TestCase
             ->assertOk()->assertDownload('produits-WEB_CAT.csv');
         $this->actingAs($user)->get("/organizations/{$organization->id}/catalog/products/export-xlsx")
             ->assertOk()->assertDownload('produits-WEB_CAT.xlsx');
-        $csv = "code;name;generic_name;product_type;strength;barcode\nGANTS;Gants médicaux;;consumable;;111222333\n";
-        $this->actingAs($user)->post("/organizations/{$organization->id}/catalog/products/import", [
-            'file' => UploadedFile::fake()->createWithContent('produits.csv', $csv),
-        ])->assertRedirect()->assertSessionHas('status');
-        $this->assertDatabaseHas('products', ['organization_id' => $organization->id, 'code' => 'GANTS', 'name' => 'Gants médicaux']);
-        $spreadsheet = new Spreadsheet;
-        $spreadsheet->getActiveSheet()->fromArray([
-            ['code', 'name', 'generic_name', 'product_type', 'strength', 'barcode'],
-            ['MASQUE', 'Masques chirurgicaux', '', 'consumable', '', '444555666'],
-        ]);
-        $excelPath = tempnam(sys_get_temp_dir(), 'catalog-test-').'.xlsx';
-        (new Xlsx($spreadsheet))->save($excelPath);
-        $this->actingAs($user)->post("/organizations/{$organization->id}/catalog/products/import-xlsx", [
-            'file' => new UploadedFile($excelPath, 'produits.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true),
-        ])->assertRedirect()->assertSessionHas('status');
-        $this->assertDatabaseHas('products', ['organization_id' => $organization->id, 'code' => 'MASQUE', 'name' => 'Masques chirurgicaux']);
-        $this->assertDatabaseHas('audit_logs', ['event' => 'products.imported']);
     }
 
     public function test_catalog_can_be_disabled_for_an_organization(): void

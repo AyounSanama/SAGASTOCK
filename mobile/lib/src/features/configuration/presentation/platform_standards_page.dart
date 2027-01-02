@@ -174,39 +174,44 @@ class _Home extends StatelessWidget {
           style: TextStyle(color: AppTheme.muted),
         ),
         const SizedBox(height: 18),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.35,
-          children: [
-            AppKpiCard(
-              label: 'Organisations',
-              value: '${stats['organizations'] ?? 0}',
-              icon: Icons.domain_outlined,
-              tone: AppKpiTone.blue,
+        // Deux cartes par ligne sur téléphone, quatre sur tablette.
+        LayoutBuilder(
+          builder: (context, constraints) => GridView(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: constraints.maxWidth >= 700 ? 4 : 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              mainAxisExtent: AppKpiCard.heightFor(context),
             ),
-            AppKpiCard(
-              label: 'Actives',
-              value: '${stats['active'] ?? 0}',
-              icon: Icons.verified_user_outlined,
-              tone: AppKpiTone.green,
-            ),
-            AppKpiCard(
-              label: 'Interventions',
-              value: '${stats['interventions'] ?? 0}',
-              icon: Icons.history,
-              tone: AppKpiTone.blue,
-            ),
-            AppKpiCard(
-              label: 'En attente',
-              value: '${stats['pending'] ?? 0}',
-              icon: Icons.sync,
-              tone: AppKpiTone.orange,
-            ),
-          ],
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              AppKpiCard(
+                label: 'Organisations',
+                value: '${stats['organizations'] ?? 0}',
+                icon: Icons.domain_outlined,
+                tone: AppKpiTone.blue,
+              ),
+              AppKpiCard(
+                label: 'Actives',
+                value: '${stats['active'] ?? 0}',
+                icon: Icons.verified_user_outlined,
+                tone: AppKpiTone.green,
+              ),
+              AppKpiCard(
+                label: 'Interventions',
+                value: '${stats['interventions'] ?? 0}',
+                icon: Icons.history,
+                tone: AppKpiTone.blue,
+              ),
+              AppKpiCard(
+                label: 'En attente',
+                value: '${stats['pending'] ?? 0}',
+                icon: Icons.sync,
+                tone: AppKpiTone.orange,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
         _ActionCard(

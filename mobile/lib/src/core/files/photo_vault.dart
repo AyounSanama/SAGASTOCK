@@ -22,9 +22,14 @@ class PhotoVault {
   /// Rend son numéro.
   Future<String> keep(XFile photo) async {
     final id = await _store(await photo.readAsBytes());
+    await discard(photo);
+    return id;
+  }
+
+  /// Efface les copies en clair de PharmaCare. La galerie n'est pas touchée.
+  Future<void> discard(XFile photo) async {
     await files.deletePhotoFile(photo.path);
     await _deleteUnused(await files.cameraLeftovers());
-    return id;
   }
 
   /// Oublie une photo qui ne servira pas (photo reprise, remise abandonnée).

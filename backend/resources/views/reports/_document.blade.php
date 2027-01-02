@@ -42,6 +42,7 @@
 .pc-report table .nowrap{white-space:nowrap}
 .pc-report table tfoot td{font-weight:600;background:var(--r-panel)!important;border-bottom:0}
 .pc-report .pc-report__notes{margin:0;white-space:pre-line;color:var(--r-ink)!important}
+@media screen and (max-width:1000px){.pc-report__panel-items{flex-wrap:wrap;row-gap:10px}.pc-report__panel-items div{flex:1 1 40%}}
 @media (max-width:700px){.pc-report__panel-items{flex-wrap:wrap;row-gap:10px}.pc-report__panel-items div{flex:1 1 40%}.pc-report{padding:20px 16px}.pc-report .pc-report__title{font-size:20px}}
 </style>
 @endonce

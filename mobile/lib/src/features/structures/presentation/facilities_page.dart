@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import '../../../core/widgets/app_tab.dart';
 import '../../../core/localization/material.dart';
 
 import '../../../core/access/application_access.dart';
@@ -395,8 +396,8 @@ class _FacilitiesPageState extends State<FacilitiesPage>
     final stateTabs = TabBar(
       controller: _tabs,
       tabs: [
-        Tab(text: 'Actives (${_active.length})'),
-        Tab(text: 'Archivées (${_archived.length})'),
+        AppTab('Actives (${_active.length})'),
+        AppTab('Archivées (${_archived.length})'),
       ],
     );
     return Scaffold(

@@ -40,3 +40,6 @@ elif php artisan migrate:status --pending | grep -q Pending; then
 else
     echo "La base est déjà à jour."
 fi
+
+# Les anciennes photos d'ordonnances sont fermées à clé, si elles ne le sont pas encore.
+php artisan pharmacare:photos:chiffrer

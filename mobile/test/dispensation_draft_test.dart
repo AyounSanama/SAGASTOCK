@@ -15,6 +15,7 @@ void main() {
     expect(saved?['organization_id'], 'o1');
     expect(saved?['site_id'], 's1');
     expect(saved?['patient_id'], 'p1');
+    expect(saved?['imported'], isFalse);
     await draft.clear();
     expect(await draft.read(), isNull);
   });

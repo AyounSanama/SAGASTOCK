@@ -85,7 +85,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      drawer: const AppNavigationDrawer(),
+      drawer: AppNavigationDrawer.forPage(context),
       appBar: AppBar(title: const Text('Centre de contrôle')),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -216,42 +216,53 @@ class _FlowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final start = AppButton(
+      label: 'Démarrer',
+      icon: Icons.arrow_forward_rounded,
+      onPressed: loading ? null : onStart,
+      loading: loading,
+    );
+    // Écran étroit ou grands textes : le bouton passe sous le nom.
+    final narrow =
+        MediaQuery.sizeOf(context).width <
+        MediaQuery.textScalerOf(context).scale(360);
+    final title = Row(
+      children: [
+        Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            color: AppTheme.orange.withValues(alpha: .10),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(Icons.add_task_rounded, color: AppTheme.orange),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                flow['label']?.toString() ?? '',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              Text(
+                'Démarre à l’étape ${flow['start_step']}',
+                style: TextStyle(color: AppTheme.gray, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        if (!narrow) start,
+      ],
+    );
     return _Panel(
-      child: Row(
-        children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: AppTheme.orange.withValues(alpha: .10),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(Icons.add_task_rounded, color: AppTheme.orange),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  flow['label']?.toString() ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                Text(
-                  'Démarre à l’étape ${flow['start_step']}',
-                  style: TextStyle(color: AppTheme.gray, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          AppButton(
-            label: 'Démarrer',
-            icon: Icons.arrow_forward_rounded,
-            onPressed: loading ? null : onStart,
-            loading: loading,
-          ),
-        ],
-      ),
+      child: narrow
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [title, const SizedBox(height: 12), start],
+            )
+          : title,
     );
   }
 }

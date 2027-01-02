@@ -1,3 +1,4 @@
+import '../../../core/widgets/app_tab.dart';
 import '../../../core/localization/material.dart';
 
 import '../../auth/data/auth_service.dart';
@@ -58,9 +59,9 @@ class _ProjectConfigurationPageState extends State<ProjectConfigurationPage>
         bottom: TabBar(
           controller: _tabs,
           tabs: const [
-            Tab(text: 'Projets'),
-            Tab(text: 'Bailleurs'),
-            Tab(text: 'Programmes'),
+            AppTab('Projets'),
+            AppTab('Bailleurs'),
+            AppTab('Programmes'),
           ],
         ),
       ),

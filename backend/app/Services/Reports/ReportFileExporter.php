@@ -2,6 +2,7 @@
 
 namespace App\Services\Reports;
 
+use App\Support\TextCleaner;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
@@ -156,7 +157,7 @@ class ReportFileExporter
     {
         $out = fopen('php://temp', 'r+');
         fwrite($out, "\u{FEFF}");
-        $put = fn (array $row) => fputcsv($out, $row, ';', '"', '');
+        $put = fn (array $row) => fputcsv($out, array_map(TextCleaner::cell(...), $row), ';', '"', '');
         $put(['PharmaCare', $report['title']]);
         $put([isset($report['facts']) ? 'Référence' : 'Période', $report['period']['label']]);
         // La même fiche que dans les autres fichiers, une ligne par information.
@@ -237,9 +238,9 @@ class ReportFileExporter
         // Le titre et la période à gauche, la fiche d'identité à droite.
         // Le titre occupe deux lignes (il est grand) ; la fiche à droite garde des lignes égales.
         $sheet->mergeCells('A'.$row.':'.$this->col(max(2, $width - 2)).($row + 1));
-        $sheet->setCellValue('A'.$row, $report['title']);
+        $sheet->setCellValue('A'.$row, TextCleaner::cell($report['title']));
         $sheet->getStyle('A'.$row)->getFont()->setBold(true)->setSize(18)->setName('Poppins');
-        $sheet->setCellValue('A'.($row + 2), $report['period']['label']);
+        $sheet->setCellValue('A'.($row + 2), TextCleaner::cell($report['period']['label']));
         $sheet->getStyle('A'.($row + 2))->getFont()->setBold(true)->setSize(12)->setName('Poppins')->getColor()->setRGB(self::ORANGE);
         $labelColumn = $this->col($width - 1);
         foreach (self::facts($report) as $label => $value) {
@@ -284,7 +285,7 @@ class ReportFileExporter
 
         // Les tableaux.
         foreach ($report['sections'] as $section) {
-            $sheet->setCellValue('A'.$row, $section['title']);
+            $sheet->setCellValue('A'.$row, TextCleaner::cell($section['title']));
             $sheet->getStyle('A'.$row)->getFont()->setBold(true)->setSize(14)->getColor()->setRGB(self::FOREST);
             $sheet->getRowDimension($row)->setRowHeight(22);
             $row++;
@@ -292,7 +293,7 @@ class ReportFileExporter
             if ($section['rows'] === []) {
                 // Le message « aucun… » dans un bandeau clair, sans en-tête de tableau.
                 $sheet->mergeCells('A'.$row.':'.$last.$row);
-                $sheet->setCellValue('A'.$row, $section['empty']);
+                $sheet->setCellValue('A'.$row, TextCleaner::cell($section['empty']));
                 $sheet->getStyle('A'.$row)->getFont()->getColor()->setRGB(self::GREY);
                 $sheet->getStyle('A'.$row)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB(self::PANEL);
                 $sheet->getStyle('A'.$row)->getAlignment()->setIndent(1);

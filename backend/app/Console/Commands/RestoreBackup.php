@@ -81,7 +81,9 @@ class RestoreBackup extends Command
         // Une vieille copie reçoit les cases ajoutées depuis. Les réglages gardés en mémoire sont relus.
         $updated = $this->callSilently('migrate', ['--force' => true]);
         $this->callSilently('cache:clear');
-        if ($updated !== self::SUCCESS) {
+        // Une vieille copie peut contenir des photos sans cadenas : on les ferme à clé.
+        $locked = $this->callSilently('pharmacare:photos:chiffrer');
+        if ($updated !== self::SUCCESS || $locked !== self::SUCCESS) {
             $this->error('La sauvegarde est en place, mais sa mise à jour a échoué. Le site reste fermé.');
 
             return self::FAILURE;

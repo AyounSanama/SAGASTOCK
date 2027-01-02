@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../../../core/widgets/whole_word.dart';
 import '../../../core/localization/material.dart';
 
 import '../../../core/data/never_loaded.dart';
@@ -275,7 +276,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
         .where((item) => item['status'] == 'draft')
         .length;
     return Scaffold(
-      drawer: const AppNavigationDrawer(),
+      drawer: AppNavigationDrawer.forPage(context),
       appBar: AppBar(title: const Text('Entrées en stock')),
       // Seul qui peut gérer les réceptions voit ce bouton (pas l'Utilisateur
       // du Site, que le serveur refuserait ; vu le 22/12/2026).
@@ -288,7 +289,8 @@ class _ReceiptsPageState extends State<ReceiptsPage> with RefreshAfterSync {
       body: RefreshIndicator(
         onRefresh: _loadReceipts,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          // En bas, la place du bouton « + » : il ne cache rien.
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           children: [
             // Une seule organisation : on ne la répète pas (règle du porteur).
             if (_organizations.length > 1)
@@ -434,21 +436,26 @@ class _Summary extends StatelessWidget {
               child: Icon(icon),
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    value,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
-                ),
-                Text(
-                  label,
-                  style: TextStyle(fontSize: 12, color: AppTheme.muted),
-                ),
-              ],
+                  WholeWord(
+                    text: tr(label),
+                    child: Text(
+                      label,
+                      style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

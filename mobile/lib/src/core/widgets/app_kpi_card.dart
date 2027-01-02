@@ -2,6 +2,7 @@ import '../localization/app_texts.dart';
 import '../localization/material.dart';
 
 import '../theme/app_tokens.dart';
+import 'whole_word.dart';
 
 /// Les couleurs possibles d'un chiffre.
 enum AppKpiTone { orange, green, red, blue }
@@ -25,6 +26,10 @@ class AppKpiCard extends StatelessWidget {
   final VoidCallback? onTap;
   final AppKpiTone tone;
 
+  /// La hauteur de la carte : plus haute avec les « grands textes ».
+  static double heightFor(BuildContext context) =>
+      34 + MediaQuery.textScalerOf(context).scale(94);
+
   /// Choisit la couleur.
   Color get _color => switch (tone) {
     AppKpiTone.orange => AppColors.primaryText,
@@ -36,6 +41,9 @@ class AppKpiCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = _color;
+    // « Grands textes » : l'image laisse plus de place aux mots.
+    final bigText = MediaQuery.textScalerOf(context).scale(10) > 11.5;
+    final iconBox = bigText ? 30.0 : 42.0;
     return Semantics(
       button: onTap != null,
       label: '${tr(label)} : ${tr(value)}',
@@ -43,7 +51,7 @@ class AppKpiCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppRadius.lg),
         child: Ink(
-          height: 128,
+          height: heightFor(context),
           padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
             color: AppColors.surface,
@@ -61,25 +69,28 @@ class AppKpiCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: iconBox,
+                height: iconBox,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: .10),
                   borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
                 child: Icon(icon, color: color, size: AppSizes.icon),
               ),
-              const SizedBox(width: AppSpacing.md),
+              SizedBox(width: bigText ? AppSpacing.sm : AppSpacing.md),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.label.copyWith(
-                        color: AppColors.textMuted,
+                    WholeWord(
+                      text: tr(label),
+                      child: Text(
+                        label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.label.copyWith(
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ),
                     const Spacer(),

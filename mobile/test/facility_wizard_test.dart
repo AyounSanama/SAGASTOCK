@@ -1,5 +1,6 @@
 // Vérifie l'assistant de création d'une FOSA (Admin Projet, règles « V1 »).
 import 'package:drift/native.dart';
+import 'package:sagastock_mobile/src/core/widgets/app_select_field.dart';
 import 'package:sagastock_mobile/src/core/localization/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sagastock_mobile/src/core/database/app_database.dart';
@@ -126,7 +127,7 @@ void main() {
       'Il manque : une catégorie, une population cible, une pathologie.',
     );
     await tester.tap(
-      find.byWidgetPredicate((w) => w is DropdownButtonFormField<String>),
+      find.byWidgetPredicate((w) => w is AppSelectField<String>),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Hôpital de district').last);

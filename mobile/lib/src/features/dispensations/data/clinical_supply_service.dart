@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/data/session_organizations.dart';
@@ -85,6 +88,21 @@ class ClinicalSupplyService {
           ),
         ),
     ];
+  }
+
+  /// La photo d'une ordonnance ou d'une remise, demandée au serveur.
+  /// [kind] : « prescriptions » ou « dispensations ». Rien n'est gardé ici.
+  Future<Uint8List> photo(String id, String kind, String paperId) async {
+    final response = await _client.dio.get<List<int>>(
+      '/organizations/$id/$kind/$paperId/photo',
+      options: Options(
+        responseType: ResponseType.bytes,
+        headers: {
+          'Authorization': 'Bearer ${await _storage.read(key: 'auth_token')}',
+        },
+      ),
+    );
+    return Uint8List.fromList(response.data!);
   }
 
   /// L'adresse où l'on rend les boîtes de cette remise.

@@ -156,7 +156,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          // En bas, la place du bouton « + » : il ne cache rien.
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           children: [
             Text(
               'Projets de la mission',

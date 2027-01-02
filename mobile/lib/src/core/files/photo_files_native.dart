@@ -25,7 +25,7 @@ Future<List<String>> oldPrescriptionFiles() async {
   return _files(Directory(p.join(root.path, 'private', 'prescriptions')));
 }
 
-/// Les copies en clair que l'appareil photo laisse dans le dossier temporaire
+/// Les copies en clair que l'appareil photo ou l'import laisse dans le dossier temporaire
 /// de PharmaCare (jamais la galerie du téléphone).
 Future<List<String>> cameraLeftovers({
   Duration olderThan = Duration.zero,
@@ -40,6 +40,9 @@ Future<List<String>> cameraLeftovers({
             '.jpg',
             '.jpeg',
             '.png',
+            '.webp',
+            '.heic',
+            '.heif',
           }.contains(p.extension(path).toLowerCase()) &&
           (olderThan == Duration.zero ||
               File(path).lastModifiedSync().isBefore(limit)))
@@ -48,7 +51,7 @@ Future<List<String>> cameraLeftovers({
 }
 
 /// Les fichiers d'un dossier, et de ses sous-dossiers avec [inside] (une image
-/// choisie dans l'ancienne « Galerie » est copiée dans un sous-dossier).
+/// importée est copiée dans un sous-dossier).
 Future<List<String>> _files(Directory directory, {bool inside = false}) async {
   if (!await directory.exists()) return const [];
   return [

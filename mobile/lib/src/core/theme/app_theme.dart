@@ -150,6 +150,8 @@ abstract final class AppTheme {
         indicatorColor: primary,
         indicatorSize: TabBarIndicatorSize.label,
         dividerColor: border,
+        // Peu de vide autour du mot, pour qu'il ne soit pas coupé.
+        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
         // Onglets : 14, comme sur le site ; le choisi un peu plus gras.
         labelStyle: const TextStyle(
           fontFamily: AppTypography.family,

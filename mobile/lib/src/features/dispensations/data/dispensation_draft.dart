@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Une remise de médicaments commencée, gardée sur le téléphone pendant que
-/// l'appareil photo est ouvert.
+/// l'appareil photo ou la galerie est ouvert.
 ///
 /// Pourquoi : sur un téléphone qui manque de mémoire, Android ferme PharmaCare
 /// pendant la photo. Au retour, l'application redémarre et tout était perdu
@@ -18,17 +18,20 @@ class DispensationDraft {
   /// Le nom de la case de rangement sur le téléphone.
   static const _key = 'dispensation_draft';
 
-  /// Garde la remise en cours (organisation, site et patient choisis).
+  /// Garde la remise en cours (organisation, site et patient choisis), et si
+  /// la photo vient de la galerie.
   Future<void> save({
     required String organizationId,
     String? siteId,
     String? patientId,
+    bool imported = false,
   }) => _storage.write(
     key: _key,
     value: jsonEncode({
       'organization_id': organizationId,
       'site_id': siteId,
       'patient_id': patientId,
+      'imported': imported,
       'saved_at': DateTime.now().toIso8601String(),
     }),
   );

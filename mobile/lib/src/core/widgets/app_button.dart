@@ -3,6 +3,7 @@ import '../localization/material.dart';
 import '../localization/app_texts.dart';
 import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
+import 'whole_word.dart';
 
 /// Les sortes de boutons.
 enum AppButtonVariant {
@@ -256,7 +257,12 @@ class AppButton extends StatelessWidget {
                 Icon(icon, size: 18),
                 const SizedBox(width: AppSpacing.sm),
               ],
-              Flexible(child: Text(tr(label), textAlign: TextAlign.center)),
+              Flexible(
+                child: WholeWord(
+                  text: tr(label),
+                  child: Text(tr(label), textAlign: TextAlign.center),
+                ),
+              ),
               if (icon != null && trailingIcon) ...[
                 const SizedBox(width: AppSpacing.sm),
                 Icon(icon, size: 18),

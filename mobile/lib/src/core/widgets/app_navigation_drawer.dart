@@ -19,6 +19,27 @@ class AppNavigationDrawer extends StatelessWidget {
   final bool persistent;
   final VoidCallback? onToggle;
 
+  /// Le menu caché d'une page. Sur tablette, le menu est déjà affiché à
+  /// gauche : la page n'en a pas un deuxième, ni son bouton.
+  static Widget? forPage(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= AppBreakpoints.tablet
+      ? null
+      : const AppNavigationDrawer();
+
+  /// La ligne du menu où l'on se trouve : l'adresse la plus précise gagne,
+  /// pour ne jamais allumer deux lignes à la fois.
+  static String? _currentPath(
+    List<ApplicationNavigationItem> items,
+    String location,
+  ) {
+    String? best;
+    for (final ApplicationNavigationItem(:path) in items) {
+      final here = location == path || location.startsWith('$path/');
+      if (here && path.length > (best?.length ?? 0)) best = path;
+    }
+    return best;
+  }
+
   @override
   Widget build(BuildContext context) {
     return NavigationDrawer(
@@ -101,16 +122,24 @@ class AppNavigationDrawer extends StatelessWidget {
         if (!compact) const _DrawerSection('NAVIGATION'),
         FutureBuilder<Map<String, dynamic>?>(
           future: AuthService().cachedUser(),
-          builder: (context, snapshot) => Column(
-            children: [
-              for (final item in ApplicationAccess.navigation(snapshot.data))
-                _NavigationTile(
-                  item: item,
-                  compact: compact,
-                  persistent: persistent,
-                ),
-            ],
-          ),
+          builder: (context, snapshot) {
+            final items = ApplicationAccess.navigation(snapshot.data);
+            final current = _currentPath(
+              items,
+              GoRouterState.of(context).uri.path,
+            );
+            return Column(
+              children: [
+                for (final item in items)
+                  _NavigationTile(
+                    item: item,
+                    selected: item.path == current,
+                    compact: compact,
+                    persistent: persistent,
+                  ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -160,19 +189,18 @@ class _BrandHeader extends StatelessWidget {
 class _NavigationTile extends StatelessWidget {
   const _NavigationTile({
     required this.item,
+    required this.selected,
     required this.compact,
     required this.persistent,
   });
 
   final ApplicationNavigationItem item;
+  final bool selected;
   final bool compact;
   final bool persistent;
 
   @override
   Widget build(BuildContext context) {
-    final location = GoRouterState.of(context).uri.path;
-    final selected =
-        location == item.path || location.startsWith('${item.path}/');
     if (compact) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),

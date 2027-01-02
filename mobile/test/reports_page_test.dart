@@ -169,7 +169,14 @@ void main() {
     expect(find.text('Année ${DateTime.now().year}'), findsWidgets);
     await tester.tap(find.byTooltip('Période précédente'));
     await tester.pumpAndSettle();
-    expect(find.text('Année ${DateTime.now().year - 1}'), findsOneWidget);
+    // Dans la case de la période : le faux rapport, lui, garde son année à lui.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-period-picker')),
+        matching: find.text('Année ${DateTime.now().year - 1}'),
+      ),
+      findsOneWidget,
+    );
     expect(
       service.asked.last,
       'o1/activity/year/${DateTime.now().year - 1}-01-01',

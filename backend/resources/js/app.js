@@ -12,4 +12,5 @@ import './ui-preferences';
 import './action-menu';
 import './suggestions';
 import './password-reveal';
+import './photo-view';
 import './single-submit';

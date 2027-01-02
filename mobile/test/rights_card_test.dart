@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sagastock_mobile/src/core/widgets/app_select_field.dart';
 import 'package:sagastock_mobile/src/core/database/app_database.dart';
 import 'package:sagastock_mobile/src/core/localization/app_locale.dart';
 import 'package:sagastock_mobile/src/core/network/api_client.dart';
@@ -140,7 +141,7 @@ void main() {
   }
 
   Future<void> choose(WidgetTester tester, String name) async {
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.tap(find.byType(AppSelectField<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text(name).last);
     await tester.pumpAndSettle();

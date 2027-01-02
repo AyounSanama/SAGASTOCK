@@ -9,10 +9,12 @@ use App\Models\Dispensation;
 use App\Models\Organization;
 use App\Models\Prescription;
 use App\Models\Site;
+use App\Services\PrescriptionPhotos;
 use App\Services\UserScopeService;
 use App\Support\ListPages;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use App\Support\FormFields;
@@ -20,7 +22,7 @@ use App\Support\FormFields;
 /** Les patients, leurs ordonnances et les médicaments remis. */
 class DispensationController extends Controller
 {
-    public function __construct(private UserScopeService $scopes, private ClinicalApiController $clinical) {}
+    public function __construct(private UserScopeService $scopes, private ClinicalApiController $clinical, private PrescriptionPhotos $photos) {}
 
     /** Montre les patients, ordonnances et remises. */
     public function index(Request $request): View
@@ -45,7 +47,8 @@ class DispensationController extends Controller
             'dispensationRows' => ListPages::of($dispensations, 'remises'),
             'patientRows' => ListPages::of($patients, 'patients'),
         ];
-        return view('dispensations.index', compact('organizations', 'organization', 'patients', 'prescriptions', 'dispensations', 'sites', 'products') + $pages);
+        $seesPhotos = $this->photos->visibleTo($request->user());
+        return view('dispensations.index', compact('organizations', 'organization', 'patients', 'prescriptions', 'dispensations', 'sites', 'products', 'seesPhotos') + $pages);
     }
 
     /** Crée un patient, après avoir vérifié les informations. */
@@ -69,6 +72,16 @@ class DispensationController extends Controller
             return back()->with('status', 'Ordonnance enregistrée. Attention : elle a plus de 3 mois.');
         }
         return back()->with('status', 'Ordonnance enregistrée et transmise pour validation clinique.');
+    }
+    /** Montre la photo d'une ordonnance. */
+    public function prescriptionPhoto(Request $request, Organization $organization, string $prescription): Response
+    {
+        return $this->clinical->prescriptionPhoto($request, $organization, $prescription);
+    }
+    /** Montre la photo gardée avec une remise. */
+    public function dispensationPhoto(Request $request, Organization $organization, string $dispensation): Response
+    {
+        return $this->clinical->dispensationPhoto($request, $organization, $dispensation);
     }
     /** Dit oui à une ordonnance. */
     public function validatePrescription(Request $request, Organization $organization, Prescription $prescription): RedirectResponse

@@ -144,7 +144,7 @@ class _AuditPageState extends State<AuditPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     appBar: AppBar(title: Text(tr('Journal d’audit'))),
     body: RefreshIndicator(
       onRefresh: () => _load(reset: true),

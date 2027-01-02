@@ -42,7 +42,7 @@ details.mc-row>summary{list-style:none;cursor:pointer}details.mc-row>summary::-w
 
     @if($tab === 'projects')
         <section class="mc-kpis">
-            <article class="mc-kpi"><small>Projets et programmes</small><strong>{{ $stats['projects'] }}</strong><span>{{ $stats['donor_projects'] }} {{ $stats['donor_projects'] > 1 ? 'projets bailleurs' : 'projet bailleur' }}, {{ $stats['national_programs'] }} {{ $stats['national_programs'] > 1 ? 'programmes nationaux' : 'programme national' }}</span></article>
+            <article class="mc-kpi"><small>Projets et programmes</small><strong>{{ $stats['projects'] }}</strong><span>{{ $stats['donor_projects'] }} <bdi>{{ $stats['donor_projects'] > 1 ? 'projets bailleurs' : 'projet bailleur' }}</bdi>, {{ $stats['national_programs'] }} <bdi>{{ $stats['national_programs'] > 1 ? 'programmes nationaux' : 'programme national' }}</bdi></span></article>
             <article class="mc-kpi"><small>FOSA validées</small><strong>{{ $stats['validated'] }}</strong><span>dans {{ $stats['validated_projects'] }} {{ $stats['validated_projects'] > 1 ? 'projets' : 'projet' }}</span></article>
             <article class="mc-kpi"><small>FOSA en attente</small><strong class="info">{{ $stats['pending'] }}</strong><span>à valider par vous</span></article>
             <article class="mc-kpi"><small>Comptes actifs</small><strong>{{ $stats['active_accounts'] }}</strong><span>{{ $stats['active_coordination_accounts'] }} coordination, {{ $stats['active_facility_accounts'] }} FOSA</span></article>

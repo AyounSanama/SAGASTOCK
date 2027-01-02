@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../../../core/widgets/app_centered.dart';
 import '../../../core/localization/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -12,12 +13,12 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_card.dart';
 import '../../../core/widgets/app_navigation_drawer.dart';
 import '../../../core/widgets/app_password_field.dart';
+import '../../../core/widgets/app_select_field.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../data/auth_service.dart';
 import '../data/rights_service.dart';
 import '../../coordination/data/coordination_service.dart';
 import '../../coordination/presentation/blocked_accounts_card.dart';
-import '../../../core/widgets/app_select_field.dart';
 import 'rights_card.dart';
 
 /// Les réglages de la personne : apparence, langue, double authentification,
@@ -178,80 +179,86 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    drawer: const AppNavigationDrawer(),
+    drawer: AppNavigationDrawer.forPage(context),
     appBar: AppBar(title: Text(tr('Paramètres'))),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        if (_required) ...[
-          Text(
-            tr(
-              'La double authentification est obligatoire. Activez-la pour continuer.',
+    body: AppCentered(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_required) ...[
+            Text(
+              tr(
+                'La double authentification est obligatoire. Activez-la pour continuer.',
+              ),
+              style: TextStyle(
+                color: AppColors.dangerText,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            style: TextStyle(
-              color: AppColors.dangerText,
-              fontWeight: FontWeight.w600,
+            const SizedBox(height: 16),
+          ],
+          AppCard(
+            title: tr('Apparence'),
+            description: tr('« Système » suit le réglage de votre téléphone.'),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AppChoiceButton<String>(
+                icon: switch (AppAppearance.choice.value) {
+                  'light' => Icons.light_mode_outlined,
+                  'dark' => Icons.dark_mode_outlined,
+                  _ => Icons.smartphone_outlined,
+                },
+                choices: [
+                  DropdownMenuItem(value: 'light', child: Text(tr('Clair'))),
+                  DropdownMenuItem(value: 'dark', child: Text(tr('Sombre'))),
+                  DropdownMenuItem(value: 'system', child: Text(tr('Système'))),
+                ],
+                selected: AppAppearance.choice.value,
+                onChanged: (value) => _setTheme(value!),
+              ),
             ),
           ),
           const SizedBox(height: 16),
-        ],
-        AppCard(
-          title: tr('Apparence'),
-          description: tr('« Système » suit le réglage de votre téléphone.'),
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<String>(
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(value: 'light', label: Text(tr('Clair'))),
-                ButtonSegment(value: 'dark', label: Text(tr('Sombre'))),
-                ButtonSegment(value: 'system', label: Text(tr('Système'))),
-              ],
-              selected: {AppAppearance.choice.value},
-              onSelectionChanged: (values) => _setTheme(values.first),
+          AppCard(
+            title: tr('Langue'),
+            description: tr(
+              'Toute l’application suit ce choix. Les e-mails et les rapports téléchargés restent en français.',
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: AppChoiceButton<String>(
+                icon: Icons.language_outlined,
+                choices: const [
+                  DropdownMenuItem(value: 'fr', child: Text('FR (Français)')),
+                  DropdownMenuItem(value: 'en', child: Text('EN (English)')),
+                ],
+                selected: AppLocale.preferredCode.value,
+                onChanged: _setLanguage,
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        AppCard(
-          title: tr('Langue'),
-          description: tr(
-            'Toute l’application suit ce choix. Les e-mails et les rapports téléchargés restent en français.',
-          ),
-          child: AppSelectField<String>(
-            initialValue: AppLocale.preferredCode.value,
-            decoration: InputDecoration(
-              labelText: tr('Langue de l’application'),
-              prefixIcon: const Icon(Icons.language_outlined),
+          const SizedBox(height: 16),
+          AppCard(
+            title: tr('Double authentification'),
+            description: tr(
+              'En plus du mot de passe, un code de votre téléphone est demandé à chaque connexion.',
             ),
-            items: const [
-              DropdownMenuItem(value: 'fr', child: Text('FR (Français)')),
-              DropdownMenuItem(value: 'en', child: Text('EN (English)')),
-            ],
-            onChanged: _setLanguage,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _twoFactor(),
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        AppCard(
-          title: tr('Double authentification'),
-          description: tr(
-            'En plus du mot de passe, un code de votre téléphone est demandé à chaque connexion.',
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: _twoFactor(),
-          ),
-        ),
-        // Tant que la double authentification manque, le serveur refuse le reste.
-        if (_isCoordination && !_required) ...[
-          const SizedBox(height: 16),
-          BlockedAccountsCard(service: _coordination),
+          // Tant que la double authentification manque, le serveur refuse le reste.
+          if (_isCoordination && !_required) ...[
+            const SizedBox(height: 16),
+            BlockedAccountsCard(service: _coordination),
+          ],
+          if (_isChief && !_required) ...[
+            const SizedBox(height: 16),
+            RightsCard(service: _rights),
+          ],
         ],
-        if (_isChief && !_required) ...[
-          const SizedBox(height: 16),
-          RightsCard(service: _rights),
-        ],
-      ],
+      ),
     ),
   );
 

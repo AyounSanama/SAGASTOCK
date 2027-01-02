@@ -1,6 +1,6 @@
 #!/bin/sh
 # CRÉE LE FICHIER DE RÉGLAGES, avec des secrets neufs. Il n'affiche aucun secret.
-# Exemple : sh creer-reglages.sh app.pharma-cares.com moi@exemple.com
+# Exemple : sh creer-reglages.sh medical.pharma-cares.com moi@exemple.com
 set -eu
 cd "$(dirname "$0")"
 

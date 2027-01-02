@@ -130,7 +130,7 @@ class _ProjectDashboardPageState extends State<ProjectDashboardPage>
     );
     return Scaffold(
       backgroundColor: AppColors.background,
-      drawer: const AppNavigationDrawer(),
+      drawer: AppNavigationDrawer.forPage(context),
       appBar: AppBannerBar(
         leading: const BannerMenuButton(),
         actions: const [NotificationBell(onBanner: true)],

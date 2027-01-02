@@ -274,8 +274,10 @@ class _CoordinationPageState extends State<CoordinationPage>
                     controller: _tabs,
                     isScrollable: true,
                     tabAlignment: TabAlignment.start,
-                    indicatorColor: AppColors.primary,
-                    labelColor: AppColors.primary,
+                    // Blanc sur bleu : l'orange ne se lisait pas.
+                    indicatorColor: Colors.white,
+                    labelColor: Colors.white,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 16),
                     unselectedLabelColor: AppColors.sidebarText,
                     dividerColor: Colors.transparent,
                     onTap: (_) => setState(() {}),

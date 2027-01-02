@@ -8,7 +8,7 @@ Sources : pages pub.dev de chaque paquet et conditions de traitement des donnée
 - Traitement 100 % sur l'appareil, sans envoi d'image ni de donnée.
 - Fonctionnement entièrement hors ligne, **dès l'installation**.
 - Android et iOS.
-- Appareil photo uniquement, jamais la galerie.
+- Appareil photo uniquement, jamais la galerie. **Changé le 02/01/2027 par le porteur : l'import depuis la galerie est permis.**
 - Licence connue.
 - Maintenance active.
 

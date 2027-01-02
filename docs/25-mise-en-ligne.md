@@ -9,13 +9,13 @@ Il ne touche pas à l'installation de l'ordinateur de travail.
 
 - Un VPS sous Linux (les commandes sont écrites pour Ubuntu 24.04), avec au moins 2 Go de mémoire et 20 Go de disque libre (conseillé : 4 Go).
 - Docker et Docker Compose, installés avec le guide officiel : https://docs.docker.com/engine/install/ubuntu/
-- Une adresse, par exemple `app.pharma-cares.com`.
+- Une adresse, par exemple `medical.pharma-cares.com`.
 - Une boîte e-mail qui peut envoyer (serveur, nom, mot de passe).
 
 ## Étape 1 : l'adresse
 
-Chez le vendeur du nom de domaine, créer une ligne **A** : nom `app`, valeur = l'adresse IP du VPS.
-Attendre que cette commande réponde l'adresse du VPS : `getent hosts app.pharma-cares.com`.
+Chez le vendeur du nom de domaine, créer une ligne **A** : nom `medical`, valeur = l'adresse IP du VPS.
+Attendre que cette commande réponde l'adresse du VPS : `getent hosts medical.pharma-cares.com`.
 Sans cela, le HTTPS ne peut pas être créé.
 
 ## Étape 2 : protéger le VPS
@@ -43,12 +43,13 @@ Le dossier des copies, ouvert à PharmaCare (utilisateur 33) :
 
 Le fichier de réglages, avec des secrets neufs :
 
-    sudo sh creer-reglages.sh app.pharma-cares.com votre-adresse@exemple.com
+    sudo sh creer-reglages.sh medical.pharma-cares.com votre-adresse@exemple.com
 
 Puis ouvrir le fichier avec `sudo nano .env` et remplir les deux parties « À REMPLIR » : les e-mails et le mot de passe des sauvegardes. Écrire chaque valeur entre les apostrophes, sans apostrophe dedans.
 Enregistrer : Ctrl+O, Entrée. Quitter : Ctrl+X.
 
 **Garder hors du serveur, dans un endroit sûr : `APP_KEY` et `SAUVEGARDE_MOT_DE_PASSE`.**
+Sans `APP_KEY`, les photos d'ordonnances ne s'ouvrent plus, même avec une sauvegarde. Sur un nouveau serveur, remettre la même `APP_KEY`.
 
 ## Étape 5 : démarrer
 
@@ -63,7 +64,7 @@ Il ne doit rester aucune ligne « À CORRIGER ».
 
 ## Étape 6 : le premier compte
 
-1. Ouvrir `https://app.pharma-cares.com`.
+1. Ouvrir `https://medical.pharma-cares.com`.
 2. Entrer avec `SAGASTOCK_ADMIN_EMAIL` et `SAGASTOCK_ADMIN_PASSWORD`, écrits dans `.env`.
 3. Activer la double authentification, puis changer le mot de passe.
 4. Effacer la valeur de `SAGASTOCK_ADMIN_PASSWORD` dans `.env` : elle ne sert plus. Puis relancer `sudo docker compose up -d`.
@@ -84,7 +85,7 @@ Si la base doit changer, une copie est faite d'abord, toute seule. Si cette copi
 ## Les sauvegardes
 
 - Une copie chiffrée toutes les 4 heures dans `docker/production/sauvegardes`.
-- **À régler : une copie hors du VPS.** Si le VPS disparaît, les copies qui sont dessus disparaissent aussi.
+- Une deuxième copie hors du VPS, dans OneDrive : voir « La copie vers OneDrive » juste après.
 
 Voir la liste :
 
@@ -99,6 +100,28 @@ La remettre en place (le site se ferme, la base actuelle est gardée) :
     sudo docker compose exec application php artisan pharmacare:restaurer NOM
 
 **Toujours dans la pièce `application`** : ailleurs, le site resterait ouvert pendant l'échange.
+
+## La copie vers OneDrive
+
+L'ordinateur du porteur va chercher les copies. Le serveur ne connaît rien de OneDrive.
+
+- **Quand :** 2 minutes après l'ouverture de la session Windows, puis toutes les 4 heures. Ordinateur éteint : il rattrape plus tard.
+- **Où :** `OneDrive/PharmaCare-Sauvegardes-En-Ligne`. Le fichier `carnet.txt` raconte chaque passage.
+- **Alerte :** Windows prévient si la dernière copie a plus de 2 jours. Cette alerte ne voit pas si OneDrive envoie bien les fichiers chez Microsoft : regarder le nuage OneDrive.
+- **Sur le serveur :** le compte `pharmacare-copie` lance seulement `/usr/local/bin/pharmacare-donner-sauvegardes` (fichier `docker/production/donner-sauvegardes.sh`). Il montre la liste ou donne une copie. Il ne peut rien écrire ni effacer.
+- **Sur l'ordinateur :** la clé `.ssh/pharmacare_sauvegardes` et l'empreinte du serveur `.ssh/pharmacare_serveur`.
+
+Créer de nouveau la tâche Windows :
+
+    powershell -ExecutionPolicy RemoteSigned -File docker/outils/copier-sauvegardes-en-ligne.ps1 -Installer
+
+Si `donner-sauvegardes.sh` change, le reposer sur le serveur :
+
+    sudo install -o root -g root -m 755 docker/production/donner-sauvegardes.sh /usr/local/bin/pharmacare-donner-sauvegardes
+
+Ordinateur perdu ou volé : fermer l'accès sur le serveur.
+
+    sudo rm /var/lib/pharmacare-copie/.ssh/authorized_keys
 
 ## En cas de problème
 
